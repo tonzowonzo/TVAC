@@ -1,2 +1,2 @@
-# TAC
-Thermal video animal classifier based on JEPA
+# TVAC
+Thermal Video Animal Classifier based on JEPA
