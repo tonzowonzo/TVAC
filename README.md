@@ -1,2 +1,111 @@
 # TVAC
-Thermal Video Animal Classifier based on JEPA
+
+**Thermal Video Animal Classifier**: species classification of New Zealand thermal wildlife video with a fine-tuned
+[V-JEPA 2.1](https://github.com/facebookresearch/vjepa2) video encoder.
+
+TVAC classifies the tracked animals in the [Cacophony Project](https://cacophony.org.nz)'s thermal camera clips,
+published on LILA as
+[New Zealand Wildlife Thermal Imaging](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
+(121k clips, 160×120 px, 9 fps, ~470 sites). It also audits and repairs the dataset's track labels, with a ledger
+that records every label change and the reason for it.
+
+## Results
+
+Cacophony's official test split, 16 classes, mean per-class recall:
+
+| model | mean recall |
+|---|---|
+| Cacophony's published classifier | 71.1 |
+| Cacophony, best case (abstentions removed) | 75.5 |
+| TVAC v2 (trained on tracks in both splits' train sets) | 76.8 |
+| **TVAC B (trained on Cacophony's full train split)** | **81.7** |
+
+TVAC B beats Cacophony on 13 of 16 classes. It still loses on bird (75 vs 82), false-positive (82 vs 97) and rodent
+(84 vs 87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
+[docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites unseen in training), v2 scores
+72.7. Full numbers, intervals and caveats are in [docs/results.md](docs/results.md).
+
+## How it works
+
+```
+raw HDF5 clip (uint16 thermals + Cacophony's track boxes)
+  │  ΔT crops: frame-median-subtracted temperature on a fixed [-2, 14] K scale, 48 px, 32 frames per track
+  ▼
+V-JEPA 2.1 ViT-B, top 8 blocks fine-tuned ──► full-token attentive head ──► 17-class log-probs ─┐
+track physics (speed, size, heat, gait) ──► LightGBM ──────────────────────────────────────────┤
+                                                                                               ▼
+                    late fusion → one-knob prior correction → clip pooling → visit smoothing (±5 min)
+```
+
+- **Inputs** are the raw radiometric HDF5 frames, not the MP4s. Lepton 3.5 frames are centi-kelvin. Lepton 3 frames
+  are raw counts, scaled at 49.5 counts per kelvin.
+- **Classes** follow Cacophony's own label mapping: their 16 classes (bird, cat, deer, dog, false-positive, hedgehog,
+  human, kiwi, leporidae, mustelid, penguin, possum, rodent, sheep, vehicle, wallaby) plus insect.
+- **Fine-tuning** is a linear probe followed by a fine-tune (LP-FT), with layer-wise LR decay 0.75, EMA weights and
+  a sampler balanced by class and site. It runs one epoch at a time and continues only while validation improves.
+- **Labels** are repaired without using the labels themselves (heat change-point splits, fragment merges), then
+  transferred back onto the repaired tracks by rule. [docs/labels.md](docs/labels.md) describes the rules and the
+  provenance ledger.
+
+[docs/experiments.md](docs/experiments.md) is the log of what was tried and what did and didn't help.
+
+## Setup
+
+Requires Linux, Python 3.12, [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU (developed on a 24 GB RTX 3090).
+
+```bash
+git clone git@github.com:tonzowonzo/TVAC.git
+cd TVAC
+uv sync
+```
+
+Run the linters and tests with:
+
+```bash
+uv run ruff check && uv run ruff format --check && uv run pytest
+```
+
+### Data
+
+| what | source | size |
+|---|---|---|
+| clip metadata + MP4s | [LILA dataset page](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/) | 36 GB zip |
+| official train/val/test split | `new-zealand-wildlife-thermal-imaging-splits.zip` on the same page | 1 MB |
+| raw HDF5 clips | `https://storage.googleapis.com/public-datasets-lila/nz-thermal/hdf/<clip_id>.hdf5` | ~560 GB |
+
+Everything goes under `data/`, which is git-ignored.
+
+## Layout
+
+| package | contents |
+|---|---|
+| `tvac.data` | LILA metadata, HDF5 track reading, class mapping, splits |
+| `tvac.features` | track physics and blob features |
+| `tvac.models` | V-JEPA 2.1 loading, attentive head, fine-tuning, inference |
+| `tvac.fusion` | late fusion, prior correction, clip and visit pooling |
+| `tvac.evaluation` | balanced accuracy, site bootstrap, Cacophony comparison |
+| `tvac.labels` | track repair, label transfer, provenance ledger |
+| `tvac.tracking` | tracker diagnostics, full-frame V-JEPA animal-ness |
+| `tvac.tools` | review galleries and the local vote server |
+
+## Status
+
+The code is being ported from a research workspace, one pull request per package, each with tests.
+
+- [x] scaffold and docs
+- [ ] `tvac.data` with split reproduction tests
+- [ ] `tvac.features`
+- [ ] `tvac.models` with a synthetic smoke test
+- [ ] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions (81.7 / 76.8)
+- [ ] `tvac.labels` with identity and fragment tests
+- [ ] `tvac.tracking` + `tvac.tools`
+- [ ] end-to-end reproduction guide
+
+## Acknowledgements
+
+Data: The Cacophony Project, via [LILA BC](https://lila.science). Backbone: Meta's V-JEPA 2.1 (MIT licence). The
+dataset is distributed under its own licence; see the LILA page.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
