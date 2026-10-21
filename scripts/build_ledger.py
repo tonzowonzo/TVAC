@@ -10,6 +10,7 @@ Writes `ledger.parquet`, `ledger_params.json` and `transition_matrix.csv`.
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import multiprocessing
 import pathlib
@@ -46,6 +47,14 @@ def _clip(job: tuple) -> list[dict]:
         return [dict(clip=clip_id, error=repr(e)[:200])]
 
 
+def _sha256(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _trajectories(path: pathlib.Path) -> dict[int, dict]:
     table = pd.read_parquet(path)
     out: dict[int, dict] = {}
@@ -76,6 +85,8 @@ def main() -> None:
     rules = RULES[args.rules]
     if rules.min_animalness is not None and args.animalness is None:
         ap.error(f"--rules {args.rules} needs --animalness")
+    if rules.min_animalness is None and args.animalness is not None:
+        ap.error(f"--rules {args.rules} does not use --animalness")
 
     official = splits.official_split(args.data / OFFICIAL)
     ours = splits.our_split_sites()
@@ -127,6 +138,11 @@ def main() -> None:
             hot_k=transfer.HOT_K,
         ),
         code_commit=commit,
+        animalness=(
+            dict(path=str(args.animalness), sha256=_sha256(args.animalness))
+            if args.animalness
+            else None
+        ),
     )
     params["rules"] = {
         k: sorted(v) if isinstance(v, frozenset) else v

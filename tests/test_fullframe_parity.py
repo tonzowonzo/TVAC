@@ -15,7 +15,7 @@ from tvac.tracking import fullframe
 
 RUNS = pathlib.Path(os.environ.get("TVAC_RUNS", "runs"))
 SAVED = RUNS / "stage3a" / "clips"
-CLIPS = (1001431,)
+CLIPS = (1001431, 1090758)
 
 
 @pytest.mark.parametrize("clip_id", CLIPS)

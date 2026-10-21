@@ -55,13 +55,15 @@ def main() -> None:
                 if len(steps):
                     trajectories[k] = (steps, feats)
                     labels[k], ids[k] = track.label, track.id
+            partial = out.with_suffix(".partial.npz")
             fullframe.save_trajectories(
-                str(out),
+                str(partial),
                 trajectories,
                 labels,
                 ids,
                 tokens.mean((1, 2)).numpy().astype("float16"),
             )
+            partial.replace(out)
         except Exception as e:  # noqa: BLE001 - listed at the end
             failed.append(clip_id)
             print(f"failed {clip_id}: {e!r}"[:200], flush=True)

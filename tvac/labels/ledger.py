@@ -229,8 +229,8 @@ def clip_rows(
                 orig_raw_tags="|".join(
                     "|".join(s.human_tags) for s in src_tracks
                 ),
-                orig_tag_conf=src_tracks[0].human_confidence,
-                orig_cacophony_ai_tag=src_tracks[0].ai_tag or "",
+                orig_tag_conf=clip.tracks[main].human_confidence,
+                orig_cacophony_ai_tag=clip.tracks[main].ai_tag or "",
                 orig_label_cacophony=first.label,
                 orig_label=orig,
                 orig_labels_all="|".join(sorted({old[k].label for k in p.src})),
@@ -259,7 +259,7 @@ def clip_rows(
                     len(p.src),
                     was_split=was_split,
                     species=species,
-                    animalness=piece_animalness[i],
+                    animalness=np.nan if v1 else piece_animalness[i],
                 ),
                 **(
                     {}

@@ -229,3 +229,16 @@ def test_unmatched_tracks_need_no_prediction():
     t = _pool_table()
     matched = np.array([True, False, True, True, True])
     splits.check_scorable(t, np.array([0, 2]), matched, np.array([4]), "ours")
+
+
+@pytest.mark.parametrize(
+    ("official", "ours", "expected"),
+    [
+        ("train", "train", True),
+        ("train", "test", False),
+        ("test", "train", False),
+        ("none", "train", False),
+    ],
+)
+def test_in_both_train(official, ours, expected):
+    assert splits.in_both_train(official, ours) is expected

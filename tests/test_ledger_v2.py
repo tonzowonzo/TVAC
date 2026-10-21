@@ -47,3 +47,59 @@ def test_v2_rows_explain_a_verified_flip(tmp_path):
     )
     assert {r["rule"] for r in v1_rows} == {"animal", "clip-animal"}
     assert "rules_version" not in v1_rows[0]
+
+
+def _rows(tmp_path, tracks, tags, n_frames, rules, trajectories=None):
+    th, regions = scene(n_frames, tracks)
+    _write_clip(tmp_path / "1.hdf5", th, regions, tags)
+    meta = {"labels": [], "location": 7, "tracks": []}
+    return ledger.clip_rows(
+        meta,
+        tmp_path / "1.hdf5",
+        "train",
+        "train",
+        rules=rules,
+        trajectories=trajectories or {},
+    )
+
+
+def test_v2_merged_piece_takes_its_longest_sources_label(tmp_path):
+    short = [(f, 20 + 2 * f, 60, 4.0) for f in range(6)]
+    long = [(f, 20 + 2 * f, 60, 4.0) for f in range(10, 30)]
+    tracks, tags = [short, long], ["rat", "possum"]
+    (v1,) = _rows(tmp_path, tracks, tags, 30, transfer.RULES_V1)
+    (v2,) = _rows(tmp_path, tracks, tags, 30, transfer.RULES_V2)
+    assert v1["op"] == v2["op"] == "merged"
+    assert v1["orig_label"] == "rodent"
+    assert v2["orig_label"] == "possum"
+
+
+def test_v2_split_ignores_boxes_past_the_clip(tmp_path):
+    track = [(f, 40, 40, 4.0) for f in range(20)]
+    th, regions = scene(20, [track])
+    beyond = np.array([[37, 37, 43, 43, f, 36, 0] for f in range(20, 30)])
+    regions = [np.concatenate([regions[0], beyond])]
+    _write_clip(tmp_path / "1.hdf5", th, regions, ["possum"])
+    meta = {"labels": ["possum"], "location": 7, "tracks": []}
+    args = (meta, tmp_path / "1.hdf5", "train", "train")
+    (v1,) = ledger.clip_rows(*args, rules=transfer.RULES_V1)
+    (v2,) = ledger.clip_rows(*args, rules=transfer.RULES_V2, trajectories={})
+    assert v1["op"] == "split"
+    assert v2["op"] == "unchanged"
+
+
+def test_v1_reasons_ignore_animalness(tmp_path):
+    blob = [(f, 120, 90, 4.0) for f in range(5, 15)]
+    th, regions = scene(20, [blob])
+    _write_clip(tmp_path / "1.hdf5", th, regions, ["false-positive"])
+    meta = {"labels": ["possum"], "location": 7, "tracks": []}
+    (row,) = ledger.clip_rows(
+        meta,
+        tmp_path / "1.hdf5",
+        "train",
+        "train",
+        rules=transfer.RULES_V1,
+        trajectories={0: (np.arange(2, 8), np.full(6, 0.9))},
+    )
+    assert row["rule"] == "clip-animal"
+    assert "animal-ness" not in row["reason"]

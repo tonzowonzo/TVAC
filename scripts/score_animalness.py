@@ -47,11 +47,12 @@ def main() -> None:
     ours = splits.our_split_sites()
     md_dir = args.data / "full" / "individual-metadata"
     keys, feats, targets, groups, in_train = [], [], [], [], []
-    for path in sorted(args.features.glob("*.npz")):
+    paths = sorted(args.features.glob("*.npz"))
+    for path in (p for p in paths if not p.name.endswith(".partial.npz")):
         clip_id = int(path.stem)
         site = metadata.load_clip_metadata(md_dir, clip_id)["location"]
-        train_clip = (
-            official.get(clip_id) == "train" and ours.get(site) == "train"
+        train_clip = splits.in_both_train(
+            official.get(clip_id, "none"), ours.get(site, "test")
         )
         for k, (steps, f, label) in fullframe.load_trajectories(path).items():
             n = len(steps)

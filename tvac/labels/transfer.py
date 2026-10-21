@@ -99,7 +99,8 @@ class Transfer:
     Attributes:
         label: Class, or `EXCLUDED`.
         rule: Which rule decided it.
-        cover: Largest fraction of the track's frames on a matching track.
+        cover: Largest fraction of the track's frames matched by one
+            original track (v1) or by any track of one class (v2).
         hot_k: The track's heat (K, from `hotness`); NaN if no frames were
             given, 0.0 if none of its boxes is inside the clip.
     """
