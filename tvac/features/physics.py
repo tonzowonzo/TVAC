@@ -1,0 +1,118 @@
+"""All hand-made track features for one clip, in the published column order."""
+
+import os
+from collections.abc import Iterable
+from typing import Any
+
+import numpy as np
+
+from tvac.data import crops
+from tvac.data import hdf5
+from tvac.data import thermal
+from tvac.features import blobs
+from tvac.features import heat
+from tvac.features import motion
+
+MOTION_COLUMNS = (
+    "n_points",
+    "duration",
+    "gap_frac",
+    "v_mean",
+    "v_med",
+    "v_p10",
+    "v_p90",
+    "v_max",
+    "v_std",
+    "acc_med",
+    "acc_p90",
+    "turn_mean",
+    "turn_med",
+    "straightness",
+    "path_len",
+    "still_frac",
+    "x_range",
+    "y_range",
+    "y_mean",
+    "x_mean",
+    "vert_ratio",
+    "start_edge",
+    "end_edge",
+    "start_t",
+    "n_tracks_clip",
+)
+BLOB_COLUMNS = (
+    "blob_found_frac",
+    *(f"{s}_{q}" for s in blobs.STATS for q in ("med", "p10", "p90", "cv")),
+    "gait_hz",
+    "gait_power",
+)
+HEAT_COLUMNS = (
+    "hdf_radiometric",
+    "hdf_model_35",
+    "hdf_hour_sin",
+    "hdf_hour_cos",
+    "hdf_month",
+    "hdf_dt_max_med",
+    "hdf_dt_max_p90",
+    "hdf_dt_mean_med",
+    "hdf_t_abs_max_c",
+    "hdf_ambient_c",
+    "hdf_mass_med",
+    "hdf_mass_p90",
+    "hdf_mass_cv",
+    "hdf_box_w_med",
+    "hdf_box_h_med",
+    "hdf_box_aspect_med",
+    "hdf_ffc_frac",
+)
+PHYSICS_COLUMNS = MOTION_COLUMNS + BLOB_COLUMNS + HEAT_COLUMNS
+MIN_MATCHED_BOXES = 3
+
+
+def clip_physics(
+    meta: dict[str, Any],
+    hdf_path: str | os.PathLike,
+    video_dir: str | os.PathLike,
+    track_indices: Iterable[int],
+) -> dict[int, dict[str, float]]:
+    """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
+
+    Features that cannot be computed (no HDF5 match, too few blobs) are left
+    out of a track's dict, so they become NaN in a table.
+
+    Args:
+        meta: The clip's LILA metadata.
+        hdf_path: The clip's raw HDF5 file.
+        video_dir: Directory holding the clip's MP4s.
+        track_indices: Indices into `meta["tracks"]`.
+
+    Returns:
+        Track index → feature name → value.
+    """
+    fps = meta["frame_rate"]
+    clip = hdf5.read_clip(hdf_path)
+    scale = thermal.kelvin_scale(clip.thermals[0])
+    context = heat.clip_context(clip.start_time, clip.model, clip.thermals[0])
+    filtered = blobs.read_gray_video(
+        os.path.join(video_dir, meta["filtered_video_filename"])
+    )
+    raw = blobs.read_gray_video(os.path.join(video_dir, meta["video_filename"]))
+    out = {}
+    for i in track_indices:
+        points = meta["tracks"][i]["points"]
+        f = motion.point_features(points, fps, meta["width"], meta["height"])
+        f["n_tracks_clip"] = len(meta["tracks"])
+        f.update(blobs.track_blob_features(filtered, raw, points, fps))
+        f.update(context)
+        match = hdf5.match_track(clip.tracks, points[0])
+        if match is not None and len(match.regions) >= MIN_MATCHED_BOXES:
+            regions = crops.usable_regions(
+                match.regions, len(clip.thermals), clip.ffc_frames
+            )
+            f.update(
+                heat.track_heat_features(
+                    clip.thermals, regions, clip.ffc_frames, scale
+                )
+            )
+        out[i] = {k: float(v) for k, v in f.items() if not np.isnan(v)}
+    return out

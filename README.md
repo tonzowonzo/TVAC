@@ -96,7 +96,7 @@ The code is being ported from a research workspace, one pull request per package
 
 - [x] scaffold and docs
 - [x] `tvac.data` with split reproduction tests
-- [ ] `tvac.features`
+- [x] `tvac.features` with a golden test against the published features
 - [ ] `tvac.models` with a synthetic smoke test
 - [ ] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions (81.7 / 76.8)
 - [ ] `tvac.labels` with identity and fragment tests

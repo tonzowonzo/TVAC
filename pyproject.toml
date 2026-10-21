@@ -12,6 +12,7 @@ dependencies = [
     "lightgbm>=4.5",
     "matplotlib>=3.9",
     "numpy>=2.0",
+    "opencv-python-headless>=4.10",
     "pandas>=2.2",
     "pillow>=11",
     "pyarrow>=18",
