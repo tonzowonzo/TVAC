@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from tvac.data import crops
 from tvac.data import thermal
 
 MAX_FRAMES = 64
@@ -61,7 +62,7 @@ def track_heat_features(
     for x1, y1, x2, y2, frame in sub[:, :5]:
         f = thermals[frame].astype(np.float32)
         median = np.median(f)
-        box = f[max(0, y1) : max(y1 + 1, y2), max(0, x1) : max(x1 + 1, x2)]
+        box = crops.box_pixels(f, x1, y1, x2, y2)
         if box.size == 0:
             continue
         hot = box[box >= np.percentile(box, 50)]

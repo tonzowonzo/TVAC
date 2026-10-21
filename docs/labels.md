@@ -155,6 +155,6 @@ leakage.
 | cold piece V-JEPA would rescue (4) | 0 | 3 | 1 |
 
 Where they disagree, V-JEPA is right: 24 of 30 heat-only flips were not on an animal. The rejection rule therefore
-goes into the ledger and the rescue rule does not. These thresholds and the probe were fitted on test clips. The
+will go into the ledger (not applied yet) and the rescue rule will not. These thresholds and the probe were fitted on test clips. The
 ledger version will use a probe trained on training-split clips only. Neither v2 nor B was trained on ledger labels;
 both use the original Cacophony labels.

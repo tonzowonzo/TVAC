@@ -82,3 +82,10 @@ def test_unmodelled_tag_is_other():
         regions, _old(regions, ["unidentified"]), set(), th
     )
     assert (t.label, t.rule) == (transfer.EXCLUDED, "other")
+
+
+def test_box_above_the_frame_is_not_read_from_the_far_edge():
+    th, _ = scene(5, [])
+    th[:, 100:105, 10:20] = th[0, 0, 0] + 900
+    above = np.array([[10, -5, 20, -1, f, 1, 0] for f in range(5)])
+    assert transfer.hotness(above, th, 100.0) == 0.0

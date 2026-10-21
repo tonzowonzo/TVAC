@@ -44,3 +44,18 @@ def test_track_crops_rejects_empty_track():
         crops.track_crops(
             np.zeros((2, 120, 160), np.uint16), _regions([]), 100.0
         )
+
+
+@pytest.mark.parametrize(
+    ("box", "shape"),
+    [
+        ((10, 20, 30, 25), (5, 20)),
+        ((-5, -5, 3, 2), (2, 3)),
+        ((-8, -6, -2, -1), (0, 0)),
+        ((150, 110, 170, 130), (10, 10)),
+        ((50, 50, 50, 50), (1, 1)),
+    ],
+)
+def test_box_pixels_clamps_without_wrapping(box, shape):
+    frame = np.zeros((120, 160), np.uint16)
+    assert crops.box_pixels(frame, *box).shape == shape

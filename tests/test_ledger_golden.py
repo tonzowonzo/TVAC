@@ -1,7 +1,9 @@
 """Rebuilds ledger rows and compares them with the published ledger.
 
 Runs when both `TVAC_DATA` and `TVAC_RUNS` (with labels/ledger.parquet) are
-set.
+set. Clips are sampled per rule. The published `fp-but-hot` reason said
+"several or no species"; that rule only fires for several, so the port says
+"several species" and the comparison normalises the old wording.
 """
 
 import os
@@ -42,12 +44,30 @@ def published():
         pytest.skip("published ledger not found; set TVAC_RUNS")
     led = pd.read_parquet(PUBLISHED, columns=["clip", *COLUMNS])
     led = led[led["rule"].notna()].astype({"changed": bool})
-    changed = led.loc[led["changed"], "clip"].drop_duplicates()
-    rest = led.loc[~led["clip"].isin(changed), "clip"].drop_duplicates()
+    by_rule = led[["clip", "rule"]].drop_duplicates()
     clips = pd.concat(
-        [changed.sample(40, random_state=0), rest.sample(40, random_state=0)]
+        g["clip"].sample(min(12, len(g)), random_state=0)
+        for _, g in by_rule.groupby("rule")
     )
-    return led[led["clip"].isin(clips)]
+    clips = pd.concat(
+        [clips, led["clip"].drop_duplicates().sample(20, random_state=0)]
+    )
+    led = led[led["clip"].isin(clips)].copy()
+    led["reason"] = led["reason"].str.replace(
+        "names several or no species", "names several species"
+    )
+    return led
+
+
+def test_sample_covers_every_rule(published):
+    assert set(published["rule"]) >= {
+        "animal",
+        "clip-animal",
+        "fp",
+        "fp-but-hot",
+        "other",
+        "unmatched",
+    }
 
 
 def test_rows_match_published_ledger(data_dir, published):

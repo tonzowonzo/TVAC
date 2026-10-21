@@ -22,15 +22,15 @@ class HdfTrack:
         id: Cacophony track id.
         regions: int64 array (n_frames, 7) of boxes, one row per frame.
         human_tags: Raw human tags, possibly empty.
-        human_confidence: Confidence of the human tag, NaN if absent.
         ai_tag: Cacophony's own classifier tag, if any.
+        human_confidence: Confidence of the human tag, NaN if absent.
     """
 
     id: int
     regions: np.ndarray
     human_tags: tuple[str, ...]
-    human_confidence: float
     ai_tag: str | None
+    human_confidence: float = float("nan")
 
 
 @dataclasses.dataclass(frozen=True, eq=False)

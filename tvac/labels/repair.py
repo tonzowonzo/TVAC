@@ -10,6 +10,8 @@ import dataclasses
 
 import numpy as np
 
+from tvac.data import crops
+
 MIN_TRACK_BOXES = 3
 SD_FLOOR_K = 0.15
 VELOCITY_BOXES = 4
@@ -86,9 +88,7 @@ def frame_heat(
         if frame >= thermals.shape[0]:
             h[i] = np.nan
             continue
-        box = thermals[
-            frame, max(0, y1) : max(y1 + 1, y2), max(0, x1) : max(x1 + 1, x2)
-        ]
+        box = crops.box_pixels(thermals[frame], x1, y1, x2, y2)
         h[i] = (
             (float(box.max()) - frame_medians[frame]) / scale
             if box.size
