@@ -2,7 +2,9 @@
 
 import functools
 import json
+import types
 from collections.abc import Iterable
+from collections.abc import Mapping
 from importlib import resources
 
 CACOPHONY_CLASSES = (
@@ -28,14 +30,14 @@ ANIMALS = frozenset(CLASSES) - {"false-positive", "insect"}
 
 
 @functools.cache
-def regroup() -> dict[str, str]:
+def regroup() -> Mapping[str, str]:
     """Returns Cacophony's tag-to-class mapping.
 
     Generated from `get_mappings` in Cacophony's classifier-pipeline, e.g.
     rat and mouse map to rodent, stoat and ferret to mustelid.
     """
     path = resources.files("tvac.data").joinpath("cacophony_regroup.json")
-    return json.loads(path.read_text())
+    return types.MappingProxyType(json.loads(path.read_text()))
 
 
 def map_tag(tag: str) -> str:

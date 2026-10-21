@@ -61,3 +61,8 @@ def test_match_track_prefers_longest_track_at_the_point(clip_file):
 def test_match_track_none_when_no_box_at_point(clip_file, point):
     tracks = hdf5.read_clip(clip_file, frames=False).tracks
     assert hdf5.match_track(tracks, point) is None
+
+
+def test_tracks_compare_by_identity(clip_file):
+    clip = hdf5.read_clip(clip_file, frames=False)
+    assert clip.tracks[2] in clip.tracks

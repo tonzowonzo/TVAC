@@ -14,7 +14,7 @@ import numpy as np
 CENTRE_TOLERANCE_PX = 1.01
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, eq=False)
 class HdfTrack:
     """One Cacophony track as stored in the HDF5 file.
 
@@ -31,7 +31,7 @@ class HdfTrack:
     ai_tag: str | None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, eq=False)
 class Clip:
     """One raw thermal clip.
 
@@ -41,7 +41,8 @@ class Clip:
         ffc_frames: Frames recorded during flat-field correction.
         start_time: ISO 8601 start time with the camera's UTC offset.
         model: Camera model, e.g. "lepton3" or "lepton3.5".
-        tracks: The clip's tracks, in file order.
+        tracks: The clip's tracks in HDF5 key order, i.e. sorted by id as
+            a string ("10" before "2").
     """
 
     id: int
@@ -110,8 +111,9 @@ def match_track(
         first_point: `(x, y, frame)` of the metadata track's first point.
 
     Returns:
-        The longest matching track, or None if no track has a box centred
-        within `CENTRE_TOLERANCE_PX` of the point on that frame.
+        The longest matching track (the first in `tracks` on a tie), or None
+        if no track has a box centred within `CENTRE_TOLERANCE_PX` of the
+        point on that frame.
     """
     x0, y0, f0 = first_point
     best = None

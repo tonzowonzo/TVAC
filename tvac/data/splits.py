@@ -3,19 +3,22 @@
 Two test splits are used:
 
 * **ours**: site-disjoint. Half of all camera sites are held out; the site
-  lists are frozen in `splits/our_split_sites.json`.
+  lists are frozen in `split_files/our_split_sites.json`.
 * **official**: LILA's `new-zealand-wildlife-thermal-imaging-splits.json`,
   assigned by clip. It is not site-disjoint.
 
 The validation splits used by the published models are frozen in
-`splits/val_<model>.csv.gz` because the code that made them iterated over a
-Python set and so depended on the process's hash seed.
+`split_files/val_<model>.csv.gz` because the code that made them iterated
+over a Python set and so depended on the process's hash seed.
 """
 
 import functools
 import json
 import os
+import types
+from collections.abc import Mapping
 from importlib import resources
+from importlib.resources.abc import Traversable
 from typing import Literal
 
 import numpy as np
@@ -24,15 +27,24 @@ import pandas as pd
 ModelName = Literal["v2", "b"]
 
 
-def _split_file(name: str) -> resources.abc.Traversable:
-    return resources.files("tvac.data").joinpath("splits", name)
+def _split_file(name: str) -> Traversable:
+    return resources.files("tvac.data").joinpath("split_files", name)
 
 
 @functools.cache
-def our_split_sites() -> dict[int, str]:
-    """Returns site → "train" or "test" for our site-disjoint split."""
+def our_split_sites() -> Mapping[int, str]:
+    """Returns site → "train" or "test" for our site-disjoint split.
+
+    Raises:
+        ValueError: If a site is listed as both train and test.
+    """
     sites = json.loads(_split_file("our_split_sites.json").read_text())
-    return {s: part for part in ("train", "test") for s in sites[part]}
+    both = set(sites["train"]) & set(sites["test"])
+    if both:
+        raise ValueError(f"sites in both train and test: {sorted(both)}")
+    return types.MappingProxyType(
+        {s: part for part in ("train", "test") for s in sites[part]}
+    )
 
 
 def official_split(path: str | os.PathLike) -> dict[int, str]:
@@ -50,7 +62,7 @@ def official_split(path: str | os.PathLike) -> dict[int, str]:
 
 
 def assign_splits(
-    tracks: pd.DataFrame, official: dict[int, str]
+    tracks: pd.DataFrame, official: Mapping[int, str]
 ) -> pd.DataFrame:
     """Adds our and the official split to a track table.
 
@@ -59,10 +71,16 @@ def assign_splits(
         official: Output of `official_split`.
 
     Returns:
-        A copy with `test` (bool, our split; sites not in the frozen lists
-        count as train) and `official` ("train", "test" or "none").
+        A copy with `test` (bool, our split) and `official` ("train",
+        "test" or "none").
+
+    Raises:
+        ValueError: If a site is not in our frozen split.
     """
     sites = our_split_sites()
+    unknown = set(tracks["site"]) - set(sites)
+    if unknown:
+        raise ValueError(f"sites not in our split: {sorted(unknown)[:10]}")
     out = tracks.copy()
     out["test"] = out["site"].map(sites).eq("test")
     out["official"] = (
@@ -74,9 +92,17 @@ def assign_splits(
 def frozen_val_tracks(model: ModelName) -> set[tuple[int, int]]:
     """Returns the (clip, track) pairs in a published model's validation set.
 
+    Both sets were made by the old, hash-seed-dependent version of
+    `balanced_val_split`, so some clips have tracks on both sides.
+
     Args:
-        model: "v2" (trained on both splits' train sets) or "b" (trained on
-            the official train split).
+        model: "v2" or "b". v2 trained on tracks in the train part of both
+            splits plus the official-train wallaby tracks, which all sit at
+            the 3 wallaby sites excluded from our split's evaluation. b
+            trained on the whole official train split.
+
+    Returns:
+        The validation tracks.
     """
     with _split_file(f"val_{model}.csv.gz").open("rb") as f:
         df = pd.read_csv(f, compression="gzip")
@@ -91,19 +117,22 @@ def balanced_val_split(
     stop: float = 0.12,
     seed: int = 0,
 ) -> np.ndarray:
-    """Splits training tracks into train and validation.
+    """Splits training tracks into train and validation by whole clips.
 
     Classes seen at fewer than `rare_sites` sites would vanish from training
-    if whole sites went to validation, so for those a random `rare_frac` of
-    their clips goes to validation instead. For every other class, whole
-    sites are added in random order while no class exceeds `cap` of its
-    tracks in validation, until every class has at least `stop`.
+    if whole sites went to validation. Sites holding a rare class are
+    therefore never sent to validation whole; instead a random `rare_frac`
+    of each rare class's clips is. The remaining sites are added in random
+    order while no class exceeds `cap` of its tracks in validation, until
+    every class has at least `stop`. Every track of a validation clip goes to
+    validation.
 
     Args:
         tracks: Track table with `clip`, `site` and `label` columns.
         rare_sites: Site count below which a class is split by clip.
-        rare_frac: Fraction of a rare class's clips sent to validation.
-        cap: Maximum validation fraction of any common class.
+        rare_frac: Fraction of a rare class's clips sent to validation. A
+            class with a single clip keeps it in training.
+        cap: Maximum validation fraction of any class from site selection.
         stop: Stop adding sites once every common class reaches this.
         seed: Random seed.
 
@@ -113,31 +142,37 @@ def balanced_val_split(
     rng = np.random.default_rng(seed)
     n_sites = tracks.groupby("label")["site"].nunique()
     rare = sorted(n_sites[n_sites < rare_sites].index)
-    split = np.full(len(tracks), "train", dtype=object)
-    for label in rare:
-        clips = np.sort(tracks.loc[tracks["label"] == label, "clip"].unique())
-        n_val = max(1, round(rare_frac * len(clips)))
-        val_clips = rng.choice(clips, n_val, replace=False)
-        is_val = (tracks["label"] == label) & tracks["clip"].isin(val_clips)
-        split[is_val.to_numpy()] = "val"
+    is_rare = tracks["label"].isin(rare)
 
-    common = tracks[~tracks["label"].isin(rare)]
-    total = common["label"].value_counts()
+    total = tracks.loc[~is_rare, "label"].value_counts()
     in_val = pd.Series(0, index=total.index)
     per_site = (
-        common.groupby("site")["label"].value_counts().unstack(fill_value=0)
+        tracks[~is_rare]
+        .groupby("site")["label"]
+        .value_counts()
+        .unstack(fill_value=0)
     )
-    sites = np.sort(common["site"].unique())
+    sites = np.setdiff1d(
+        np.sort(tracks["site"].unique()), tracks.loc[is_rare, "site"]
+    )
     rng.shuffle(sites)
-    chosen = []
+    val_sites = []
     for site in sites:
         counts = per_site.loc[site]
         counts = counts[counts > 0]
         if all(in_val[c] + counts[c] <= cap * total[c] for c in counts.index):
-            chosen.append(site)
+            val_sites.append(site)
             in_val[counts.index] += counts
         if (in_val / total).min() >= stop:
             break
-    is_val = ~tracks["label"].isin(rare) & tracks["site"].isin(chosen)
-    split[is_val.to_numpy()] = "val"
-    return split
+
+    val_clips = set(tracks.loc[tracks["site"].isin(val_sites), "clip"])
+    for label in rare:
+        clips = np.sort(tracks.loc[tracks["label"] == label, "clip"].unique())
+        if len(clips) < 2:
+            continue
+        n_val = min(len(clips) - 1, max(1, round(rare_frac * len(clips))))
+        val_clips.update(rng.choice(clips, n_val, replace=False).tolist())
+    return np.where(tracks["clip"].isin(val_clips), "val", "train").astype(
+        object
+    )

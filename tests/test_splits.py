@@ -5,11 +5,11 @@ import sys
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import DATA
-from conftest import needs_data
 
 from tvac.data import metadata
 from tvac.data import splits
+
+RARE = ("kiwi", "deer")
 
 
 def _tracks():
@@ -17,34 +17,52 @@ def _tracks():
     rows = []
     for site in range(60):
         for clip in range(5):
-            cid = site * 100 + clip
             for label in rng.choice(["bird", "possum", "rodent"], 3):
-                rows.append((cid, site, label))
-    for site in (900, 901):
-        for clip in range(20):
-            for label in ("kiwi", "deer"):
                 rows.append((site * 100 + clip, site, label))
+    for site, label in [(900, "kiwi"), (901, "kiwi"), (902, "deer")]:
+        for clip in range(20):
+            rows.append((site * 100 + clip, site, label))
+            if clip % 4 == 0:
+                rows.append((site * 100 + clip, site, "possum"))
+    rows.append((90300, 903, "penguin"))
     df = pd.DataFrame(rows, columns=["clip", "site", "label"])
     df["track"] = df.groupby("clip").cumcount()
     return df
 
 
-def test_rare_classes_split_by_clip_common_by_site():
+@pytest.fixture
+def split_tracks():
     t = _tracks()
     t["split"] = splits.balanced_val_split(t)
-    for label in ("kiwi", "deer"):
-        is_val = (t["label"] == label) & (t["split"] == "val")
-        val_clips = t.loc[is_val, "clip"].nunique()
-        assert val_clips == round(0.15 * 40)
-    common = t[~t["label"].isin(["kiwi", "deer"])]
-    assert common.groupby("site")["split"].nunique().max() == 1
-    frac = common["split"].eq("val").groupby(common["label"]).mean()
+    return t
+
+
+def test_no_clip_has_tracks_in_both_train_and_val(split_tracks):
+    assert split_tracks.groupby("clip")["split"].nunique().max() == 1
+
+
+@pytest.mark.parametrize(("label", "n_clips"), [("kiwi", 40), ("deer", 20)])
+def test_rare_classes_send_a_fraction_of_clips_to_val(
+    split_tracks, label, n_clips
+):
+    is_val = (split_tracks["label"] == label) & (split_tracks["split"] == "val")
+    assert split_tracks.loc[is_val, "clip"].nunique() == round(0.15 * n_clips)
+
+
+def test_single_clip_class_stays_in_training(split_tracks):
+    penguin = split_tracks[split_tracks["label"] == "penguin"]
+    assert penguin["split"].eq("train").all()
+
+
+def test_common_classes_split_by_whole_site(split_tracks):
+    common_sites = split_tracks[split_tracks["site"] < 900]
+    assert common_sites.groupby("site")["split"].nunique().max() == 1
+    frac = common_sites["split"].eq("val").groupby(common_sites["label"]).mean()
     assert ((frac >= 0.12) & (frac <= 0.20)).all()
 
 
 def test_balanced_val_split_ignores_hash_seed(tmp_path):
-    t = _tracks()
-    t.to_parquet(tmp_path / "t.parquet")
+    _tracks().to_parquet(tmp_path / "t.parquet")
     code = (
         "import pandas as pd, sys; from tvac.data import splits; "
         f"t = pd.read_parquet('{tmp_path / 't.parquet'}'); "
@@ -63,21 +81,28 @@ def test_balanced_val_split_ignores_hash_seed(tmp_path):
     assert len(outs) == 1
 
 
-def test_our_split_is_half_of_sites_and_disjoint():
+def test_our_split_is_half_of_sites():
     sites = splits.our_split_sites()
     assert len(sites) == 471
     assert sum(v == "test" for v in sites.values()) == 236
 
 
 def test_assign_splits():
-    t = pd.DataFrame({"clip": [1, 2, 3], "site": [-1, -1, -1]})
-    test_site = next(
-        s for s, p in splits.our_split_sites().items() if p == "test"
+    sites = splits.our_split_sites()
+    test_site = next(s for s, p in sites.items() if p == "test")
+    train_site = next(s for s, p in sites.items() if p == "train")
+    t = pd.DataFrame(
+        {"clip": [1, 2, 3], "site": [test_site, train_site, train_site]}
     )
-    t.loc[0, "site"] = test_site
     out = splits.assign_splits(t, {1: "test", 2: "train"})
     assert out["test"].tolist() == [True, False, False]
     assert out["official"].tolist() == ["test", "train", "none"]
+
+
+def test_assign_splits_rejects_unknown_sites():
+    t = pd.DataFrame({"clip": [1], "site": [-1]})
+    with pytest.raises(ValueError, match="not in our split"):
+        splits.assign_splits(t, {})
 
 
 @pytest.mark.parametrize(("model", "n"), [("v2", 13279), ("b", 29546)])
@@ -85,16 +110,28 @@ def test_frozen_val_tracks(model, n):
     assert len(splits.frozen_val_tracks(model)) == n
 
 
-@needs_data
-def test_track_table_reproduces_published_counts():
-    t = metadata.track_table(DATA / "full" / "individual-metadata")
+@pytest.fixture(scope="module")
+def track_table(data_dir):
+    t = metadata.track_table(data_dir / "full" / "individual-metadata")
     official = splits.official_split(
-        DATA
+        data_dir
         / "splits_official"
         / "new-zealand-wildlife-thermal-imaging-splits.json"
     )
-    t = splits.assign_splits(t, official)
-    assert len(t) == 201998
-    assert int(t["test"].sum()) == 112163
-    assert int((t["official"] == "test").sum()) == 30118
-    assert t.groupby("site")["test"].nunique().max() == 1
+    return splits.assign_splits(t, official)
+
+
+def test_track_table_reproduces_published_counts(track_table):
+    assert len(track_table) == 201998
+    assert int(track_table["test"].sum()) == 112163
+    assert int((track_table["official"] == "test").sum()) == 30118
+
+
+def test_frozen_val_sets_avoid_their_test_sets(track_table):
+    keys = list(zip(track_table["clip"], track_table["track"], strict=True))
+    in_v2 = pd.Series(keys).isin(splits.frozen_val_tracks("v2")).to_numpy()
+    in_b = pd.Series(keys).isin(splits.frozen_val_tracks("b")).to_numpy()
+    v2_on_test = track_table[in_v2 & track_table["test"].to_numpy()]
+    assert set(v2_on_test["label"]) == {"wallaby"}
+    assert v2_on_test["site"].nunique() == 3
+    assert not (in_b & (track_table["official"] == "test").to_numpy()).any()

@@ -18,6 +18,9 @@ def kelvin_scale(frame: np.ndarray) -> float:
 
     Args:
         frame: One raw uint16 frame of the clip.
+
+    Returns:
+        `CENTI_K_PER_K` or `COUNTS_PER_K`.
     """
     if np.median(frame) > RADIOMETRIC_MIN:
         return CENTI_K_PER_K

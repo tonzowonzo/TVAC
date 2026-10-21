@@ -21,7 +21,7 @@ def usable_regions(
         The kept rows. Boxes on `skip_frames` are only kept if fewer than
         `MIN_CLEAN_FRAMES` boxes would remain without them.
     """
-    regions = regions[regions[:, 4] < n_frames]
+    regions = regions[(regions[:, 4] >= 0) & (regions[:, 4] < n_frames)]
     clean = regions[~np.isin(regions[:, 4], skip_frames)]
     return clean if len(clean) >= MIN_CLEAN_FRAMES else regions
 
@@ -45,8 +45,14 @@ def track_crops(
         size: Crop side in pixels.
 
     Returns:
-        uint8 array (n_out, size, size), ΔT mapped to 0–255.
+        uint8 array (n_out, size, size), ΔT mapped to 0–255 and truncated,
+        as the published models were trained.
+
+    Raises:
+        ValueError: If `regions` is empty.
     """
+    if not len(regions):
+        raise ValueError("track has no usable boxes")
     height, width = thermals.shape[1:]
     pick = np.linspace(0, len(regions) - 1, n_out).round().astype(int)
     out = np.empty((n_out, size, size), np.uint8)

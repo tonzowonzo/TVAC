@@ -25,7 +25,8 @@ def iter_clip_metadata(
     metadata_dir: str | os.PathLike,
 ) -> Iterator[dict[str, Any]]:
     """Yields every clip's metadata, in file-name order."""
-    for name in sorted(os.listdir(metadata_dir)):
+    names = sorted(os.listdir(metadata_dir))
+    for name in (n for n in names if n.endswith("_metadata.json")):
         with open(os.path.join(metadata_dir, name)) as f:
             yield json.load(f)
 
@@ -79,6 +80,9 @@ def track_table(metadata_dir: str | os.PathLike) -> pd.DataFrame:
         for clip in iter_clip_metadata(metadata_dir)
         for r in labelled_tracks(clip)
     ]
+    columns = ["clip", "track", "label", "raw_label", "site", "n_tracks_clip"]
     return (
-        pd.DataFrame(rows).sort_values(["clip", "track"]).reset_index(drop=True)
+        pd.DataFrame(rows, columns=columns)
+        .sort_values(["clip", "track"])
+        .reset_index(drop=True)
     )

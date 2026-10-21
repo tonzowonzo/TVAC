@@ -24,3 +24,8 @@ def test_seventeen_classes_are_cacophonys_sixteen_plus_insect():
 )
 def test_track_class(tags, expected):
     assert classes.track_class(tags) == expected
+
+
+def test_regroup_is_read_only():
+    with pytest.raises(TypeError):
+        classes.regroup()["rat"] = "cat"
