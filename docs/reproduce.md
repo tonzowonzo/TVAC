@@ -19,6 +19,8 @@ data under `data/` and write to `runs/`. Long steps should run detached (e.g.
    ```bash
    scripts/download_hdf5.sh data 16
    ```
+   It exits 1 if any clip failed (listed in `data/hdf/failed.txt`; re-run to
+   retry) and 2 if the metadata is missing.
 3. Check: `TVAC_DATA=data uv run pytest tests/test_splits.py` rebuilds the
    track table and checks it against the published counts (201,998 tracks).
 
@@ -37,7 +39,8 @@ both-train`. `prepare.py` writes 48 px inference crops for every track
 (≈ 15 GB per run directory), 64 px × 96-frame training tubes for the pool
 (≈ 67 GB for B) and the physics features. It is CPU-bound, takes hours,
 starts from scratch each time, and lists clips it could not read in
-`prepare_errors.tsv`.
+`prepare_errors.tsv`; it exits non-zero if more than 1% of clips failed
+(`--max-error-frac`).
 
 ## 3. Fine-tuning, one epoch at a time
 

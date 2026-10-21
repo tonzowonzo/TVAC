@@ -172,7 +172,7 @@ def test_training_pools():
         splits.training_pool(t, "everything")
 
 
-def test_test_rows_drop_the_wallaby_only_sites_from_ours():
+def test_test_rows_drop_the_wallaby_sites_from_ours():
     t = _pool_table()
     assert splits.test_rows(t, "official").tolist() == [3, 4]
     assert splits.test_rows(t, "ours").tolist() == [1, 4]
@@ -210,6 +210,7 @@ def test_published_pools_and_validation_sets(track_table):
             "ours",
             "trained on tracks of the ours test set",
         ),
+        ([0, 1, 2], [3], "ours", "trained on tracks of the ours test set"),
         ([0, 1, 2], [3, 4], "official", None),
     ],
 )

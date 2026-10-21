@@ -113,8 +113,9 @@ def track_physics(
 ) -> dict[int, dict[str, float]]:
     """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
 
-    Features that cannot be computed (no clip or match, too few blobs) are
-    left out of a track's dict, so they become NaN in a table.
+    Features that cannot be computed (no clip or match, unreadable MP4s, too
+    few blobs) are left out of a track's dict, so they become NaN in a
+    table.
 
     Args:
         meta: The clip's LILA metadata.
@@ -133,16 +134,22 @@ def track_physics(
         context = heat.clip_context(
             clip.start_time, clip.model, clip.thermals[0]
         )
-    filtered = blobs.read_gray_video(
-        os.path.join(video_dir, meta["filtered_video_filename"])
-    )
-    raw = blobs.read_gray_video(os.path.join(video_dir, meta["video_filename"]))
+    try:
+        filtered = blobs.read_gray_video(
+            os.path.join(video_dir, meta["filtered_video_filename"])
+        )
+        raw = blobs.read_gray_video(
+            os.path.join(video_dir, meta["video_filename"])
+        )
+    except (OSError, ValueError):
+        filtered = raw = None
     out = {}
     for i in track_indices:
         points = meta["tracks"][i]["points"]
         f = motion.point_features(points, fps, meta["width"], meta["height"])
         f["n_tracks_clip"] = len(meta["tracks"])
-        f.update(blobs.track_blob_features(filtered, raw, points, fps))
+        if filtered is not None:
+            f.update(blobs.track_blob_features(filtered, raw, points, fps))
         if clip is not None:
             f.update(context)
             f.update(_heat(clip, points[0], scale))

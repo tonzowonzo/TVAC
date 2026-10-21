@@ -9,8 +9,10 @@ DATA=${1:-data}
 JOBS=${2:-16}
 URL=https://storage.googleapis.com/public-datasets-lila/nz-thermal/hdf
 META="$DATA/full/individual-metadata"
-if [ ! -d "$META" ]; then
-  echo "$META not found: unpack the LILA metadata first" >&2
+shopt -s nullglob
+files=("$META"/*_metadata.json)
+if [ ${#files[@]} -eq 0 ]; then
+  echo "no metadata in $META: unpack the LILA metadata first" >&2
   exit 2
 fi
 mkdir -p "$DATA/hdf"
@@ -21,11 +23,16 @@ fetch() {
     && mv "$out.part" "$out"
 }
 export -f fetch
-for f in "$META"/*_metadata.json; do
+for f in "${files[@]}"; do
   name=${f##*/}
   echo "${name%_metadata.json}"
 done | xargs -P "$JOBS" -I{} bash -c 'fetch "$1" "$2" "$3" || echo "$2"' \
   _ "$DATA" {} "$URL" > "$DATA/hdf/failed.txt"
+xargs_status=${PIPESTATUS[1]}
 n_failed=$(wc -l < "$DATA/hdf/failed.txt")
 echo "HDF5 files: $(ls "$DATA/hdf" | grep -c '\.hdf5$'); failed: $n_failed"
+if [ "$xargs_status" -gt 123 ]; then
+  echo "xargs stopped early (status $xargs_status); re-run" >&2
+  exit 1
+fi
 [ "$n_failed" -eq 0 ]
