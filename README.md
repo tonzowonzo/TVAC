@@ -101,7 +101,7 @@ The code is being ported from a research workspace, one pull request per package
 - [x] `tvac.features` with a golden test against the published features
 - [x] `tvac.models` with a synthetic smoke test
 - [x] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions
-- [ ] `tvac.labels` with identity and fragment tests
+- [x] `tvac.labels` with identity and fragment tests and a golden test against the published ledger
 - [ ] `tvac.tracking` + `tvac.tools`
 - [ ] end-to-end reproduction guide
 
