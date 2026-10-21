@@ -33,6 +33,11 @@ def main() -> None:
         "never trained on our test sites)",
     )
     ap.add_argument(
+        "--no-physics",
+        action="store_true",
+        help="V-JEPA alone (no physics model; fusion weight fixed at 1)",
+    )
+    ap.add_argument(
         "--min-val-tracks",
         type=int,
         default=20,
@@ -64,10 +69,18 @@ def main() -> None:
     n_classes = len(classes.CLASSES)
     fp = classes.CLASSES.index("false-positive")
 
-    x = feats[list(physics.PHYSICS_COLUMNS)]
-    model = physics_model.PhysicsModel().fit(x.iloc[train_rows], y[train_rows])
-    phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
-    phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
+    if args.no_physics:
+        phys_val = np.full((len(val["rows"]), n_classes), 1 / n_classes)
+        phys_test = np.full((len(test["rows"]), n_classes), 1 / n_classes)
+        w_grid = (1.0,)
+    else:
+        x = feats[list(physics.PHYSICS_COLUMNS)]
+        model = physics_model.PhysicsModel().fit(
+            x.iloc[train_rows], y[train_rows]
+        )
+        phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
+        phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
+        w_grid = fuse.W_GRID
     prior = fuse.log_prior(y[train_rows], n_classes)
     params = fuse.tune(
         y[val["rows"]],
@@ -77,6 +90,7 @@ def main() -> None:
         prior,
         fp,
         min_tracks=args.min_val_tracks,
+        w_grid=w_grid,
     )
     pred = fuse.predict(
         params,

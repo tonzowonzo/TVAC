@@ -103,6 +103,7 @@ def tune(
     prior: np.ndarray,
     fp_class: int,
     min_tracks: int = 20,
+    w_grid: tuple[float, ...] = W_GRID,
 ) -> FusionParams:
     """Grid-searches w, b1, b2, then τ, for validation mean recall.
 
@@ -114,6 +115,7 @@ def tune(
         prior: Output of `log_prior`.
         fp_class: Index of false-positive.
         min_tracks: Classes with fewer validation tracks are not scored.
+        w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
 
     Returns:
         The best settings. Ties go to the largest (w, b1, b2), as in the
@@ -128,7 +130,7 @@ def tune(
 
     best: FusionParams | None = None
     best_score = -1.0
-    for w, b1, b2 in itertools.product(W_GRID, CLIP_GRID, VISIT_GRID):
+    for w, b1, b2 in itertools.product(w_grid, CLIP_GRID, VISIT_GRID):
         p = FusionParams(float(w), b1, b2)
         s = score(
             pooled_logp(p, p_vjepa, p_physics, tracks, fp_class).argmax(1)
