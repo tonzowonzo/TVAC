@@ -220,6 +220,6 @@ __marimo__/
 .streamlit/secrets.toml
 
 # TVAC
-data/
-runs/
+/data/
+/runs/
 *.out
