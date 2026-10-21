@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import torch
 from torch import nn
 
@@ -22,7 +23,11 @@ from tvac.models import vjepa
 
 @dataclasses.dataclass(frozen=True)
 class TrainConfig:
-    """Training hyper-parameters (defaults are the published recipe)."""
+    """Training hyper-parameters (defaults are the published recipe).
+
+    `batch_size` and `planned_epochs` are for building the data loader and
+    the cosine schedule length (steps per epoch × planned epochs).
+    """
 
     batch_size: int = 16
     accumulate: int = 2
@@ -59,7 +64,12 @@ class TubeDataset(torch.utils.data.Dataset):
             labels: Class index per tube.
             index: Rows of `tubes` in this dataset.
             train: Random training views if True, else evaluation views.
+
+        Raises:
+            ValueError: If an indexed tube is empty.
         """
+        if (lengths[index] < 1).any():
+            raise ValueError("empty tubes in index; filter lengths > 0")
         self.tubes, self.lengths, self.labels = tubes, lengths, labels
         self.index, self.train = index, train
 
@@ -82,8 +92,9 @@ class TubeDataset(torch.utils.data.Dataset):
 def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:
     """Per-track sampling weight 1/√(class count) · 1/√(site-class count)."""
     class_n = np.bincount(labels)[labels]
+    site_codes = pd.factorize(sites)[0]
     _, inverse, counts = np.unique(
-        np.stack([sites, labels]),
+        np.stack([site_codes, labels]),
         axis=1,
         return_inverse=True,
         return_counts=True,
@@ -104,6 +115,16 @@ def class_loss_weights(labels: np.ndarray, n_classes: int) -> torch.Tensor:
     return w / w.mean()
 
 
+def make_loss(
+    cfg: TrainConfig, train_labels: np.ndarray, n_classes: int
+) -> nn.Module:
+    """Class-weighted cross-entropy with the config's label smoothing."""
+    return nn.CrossEntropyLoss(
+        weight=class_loss_weights(train_labels, n_classes),
+        label_smoothing=cfg.label_smoothing,
+    )
+
+
 def param_groups(
     encoder: nn.Module, head: nn.Module, cfg: TrainConfig, fine_tune: bool
 ) -> list[dict[str, Any]]:
@@ -114,7 +135,7 @@ def param_groups(
         head: Classification head.
         cfg: Training config.
         fine_tune: Also train the top `cfg.trainable_blocks` blocks (with
-            layer-wise LR decay) and the final norm.
+            layer-wise LR decay) and the final norms.
 
     Returns:
         Groups with `params`, `lr` and `base_lr`.
@@ -142,31 +163,34 @@ def param_groups(
 
 def lr_scale(step: int, cfg: TrainConfig, total_steps: int | None) -> float:
     """Linear warm-up, then cosine decay over `total_steps` (None: flat)."""
-    warm = min(1.0, (step + 1) / cfg.warmup_steps)
+    warm = min(1.0, (step + 1) / max(cfg.warmup_steps, 1))
     if total_steps is None:
         return warm
-    t = min(step, total_steps) / total_steps
+    t = min(step, total_steps) / max(total_steps, 1)
     return warm * 0.5 * (1 + math.cos(math.pi * t))
 
 
 @dataclasses.dataclass
 class TrainState:
-    """Everything needed to resume training mid-schedule."""
+    """Everything needed to resume a phase mid-schedule."""
 
     optimizer: torch.optim.Optimizer
     ema: ema_lib.Ema
     groups: list[dict[str, Any]]
+    fine_tune: bool
     step: int = 0
 
 
 def make_state(
     encoder: nn.Module, head: nn.Module, cfg: TrainConfig, fine_tune: bool
 ) -> TrainState:
-    """Builds the optimiser and EMA for a phase."""
+    """Builds the optimiser and EMA for a phase and sets what is trainable."""
     groups = param_groups(encoder, head, cfg, fine_tune)
     opt = torch.optim.AdamW(groups, weight_decay=cfg.weight_decay)
     params = [p for g in groups for p in g["params"]]
-    return TrainState(opt, ema_lib.Ema(params, cfg.ema_decay), groups)
+    return TrainState(
+        opt, ema_lib.Ema(params, cfg.ema_decay), groups, fine_tune
+    )
 
 
 def train_steps(
@@ -176,9 +200,9 @@ def train_steps(
     state: TrainState,
     cfg: TrainConfig,
     loss_fn: nn.Module,
+    *,
     n_steps: int,
     total_steps: int | None,
-    fine_tune: bool,
     on_step: Callable[[int, float], None] | None = None,
 ) -> None:
     """Runs `n_steps` optimiser steps, each over `cfg.accumulate` batches.
@@ -187,17 +211,16 @@ def train_steps(
         encoder: V-JEPA encoder.
         head: Classification head.
         loader: Yields (uint8 views, labels); must not run out early.
-        state: Optimiser, EMA and global step; updated in place.
+        state: Optimiser, EMA, phase and global step; updated in place.
         cfg: Training config.
-        loss_fn: Loss on (logits, labels).
+        loss_fn: Loss on (logits, labels), e.g. from `make_loss`.
         n_steps: Steps to run.
         total_steps: Length of the cosine schedule, or None for flat.
-        fine_tune: Backpropagate into the encoder.
-        on_step: Called with (global step, loss) after every step.
+        on_step: Called with (global step, mean loss) after every step.
     """
     device = next(head.parameters()).device
     autocast = torch.autocast(device.type, dtype=torch.bfloat16)
-    encoder.train(fine_tune)
+    encoder.train(state.fine_tune)
     head.train()
     params = [p for g in state.groups for p in g["params"]]
     batches = iter(loader)
@@ -205,35 +228,49 @@ def train_steps(
         scale = lr_scale(state.step, cfg, total_steps)
         for g in state.optimizer.param_groups:
             g["lr"] = g["base_lr"] * scale
+        total = 0.0
         for _ in range(cfg.accumulate):
             x, y = next(batches)
             with autocast:
-                with torch.set_grad_enabled(fine_tune):
+                with torch.set_grad_enabled(state.fine_tune):
                     tok = vjepa.pooled_tokens(encoder, x, cfg.res)
                 loss = loss_fn(head(tok).float(), y.to(device))
             (loss / cfg.accumulate).backward()
+            total += loss.item() / cfg.accumulate
         torch.nn.utils.clip_grad_norm_(params, cfg.grad_clip)
         state.optimizer.step()
         state.optimizer.zero_grad(set_to_none=True)
         state.ema.update(state.step)
         state.step += 1
         if on_step is not None:
-            on_step(state.step, loss.item())
+            on_step(state.step, total)
+
+
+def _names(encoder: nn.Module, head: nn.Module) -> dict[int, str]:
+    named = {id(p): f"encoder.{n}" for n, p in encoder.named_parameters()}
+    named.update({id(p): f"head.{n}" for n, p in head.named_parameters()})
+    return named
 
 
 def save(
     path: str, encoder: nn.Module, head: nn.Module, state: TrainState
 ) -> None:
-    """Saves raw weights, EMA weights, optimiser state and step."""
-    params = [p for g in state.groups for p in g["params"]]
+    """Saves raw and EMA weights, optimiser state, phase and step.
+
+    Call it with the raw weights in place (not inside `Ema.swapped`).
+    """
+    names = _names(encoder, head)
     torch.save(
         {
             "encoder": encoder.state_dict(),
             "head": head.state_dict(),
-            "ema": [s.cpu() for s in state.ema.shadow],
+            "ema": {
+                names[id(p)]: s.cpu()
+                for p, s in zip(state.ema.params, state.ema.shadow, strict=True)
+            },
             "optimizer": state.optimizer.state_dict(),
+            "fine_tune": state.fine_tune,
             "step": state.step,
-            "n_params": len(params),
         },
         path,
     )
@@ -245,15 +282,28 @@ def load(
     """Restores what `save` wrote into a state built for the same phase.
 
     Raises:
-        ValueError: If the checkpoint's trained parameters do not match.
+        ValueError: If the checkpoint is from the other phase.
     """
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
-    if ckpt["n_params"] != len(state.ema.shadow):
+    if ckpt["fine_tune"] != state.fine_tune:
         raise ValueError("checkpoint was saved for a different phase")
     encoder.load_state_dict(ckpt["encoder"])
     head.load_state_dict(ckpt["head"])
     state.optimizer.load_state_dict(ckpt["optimizer"])
+    names = _names(encoder, head)
     with torch.no_grad():
-        for s, saved in zip(state.ema.shadow, ckpt["ema"], strict=True):
-            s.copy_(saved)
+        for p, s in zip(state.ema.params, state.ema.shadow, strict=True):
+            s.copy_(ckpt["ema"][names[id(p)]])
     state.step = ckpt["step"]
+
+
+def load_for_inference(path: str, encoder: nn.Module, head: nn.Module) -> None:
+    """Loads a checkpoint's EMA weights (raw for anything not averaged)."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    encoder.load_state_dict(ckpt["encoder"])
+    head.load_state_dict(ckpt["head"])
+    params = dict(encoder.named_parameters(prefix="encoder"))
+    params.update(head.named_parameters(prefix="head"))
+    with torch.no_grad():
+        for name, value in ckpt["ema"].items():
+            params[name].copy_(value)

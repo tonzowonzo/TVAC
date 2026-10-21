@@ -37,6 +37,7 @@ class TokenHead(nn.Module):
                 d, 4, 2 * d, 0.1, batch_first=True, norm_first=True
             ),
             1,
+            enable_nested_tensor=False,
         )
         self.q = nn.Parameter(torch.randn(1, 1, d) * 0.02)
         self.attn = nn.MultiheadAttention(d, 4, batch_first=True, dropout=0.1)

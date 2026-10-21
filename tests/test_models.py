@@ -1,6 +1,9 @@
+import pathlib
+
 import numpy as np
 import pytest
 import torch
+from torch import nn
 
 from tvac.models import augment
 from tvac.models import ema
@@ -96,6 +99,7 @@ def test_lr_schedule():
     assert train.lr_scale(50, cfg, 100) == pytest.approx(0.5)
     assert train.lr_scale(100, cfg, 100) == pytest.approx(0.0)
     assert train.lr_scale(50, cfg, None) == 1.0
+    assert train.lr_scale(0, train.TrainConfig(warmup_steps=0), 0) == 1.0
 
 
 def test_ema_warm_up():
@@ -106,9 +110,29 @@ def test_ema_warm_up():
     assert e.shadow[0].item() == pytest.approx(0.9)
 
 
-def _loader(tubes, lengths, labels):
-    ds = train.TubeDataset(tubes, lengths, labels, np.arange(len(tubes)), True)
-    return torch.utils.data.DataLoader(ds, batch_size=2, shuffle=True)
+def _loader(
+    tubes, lengths, labels, train_views=True, batch_size=2, shuffle=True
+):
+    ds = train.TubeDataset(
+        tubes, lengths, labels, np.arange(len(tubes)), train_views
+    )
+    return torch.utils.data.DataLoader(
+        ds, batch_size=batch_size, shuffle=shuffle
+    )
+
+
+def _steps(enc, h, loader, state, cfg, n, total=10, **kw):
+    train.train_steps(
+        enc,
+        h,
+        loader,
+        state,
+        cfg,
+        nn.CrossEntropyLoss(),
+        n_steps=n,
+        total_steps=total,
+        **kw,
+    )
 
 
 def test_fine_tune_trains_only_top_blocks_and_resumes(tmp_path):
@@ -120,26 +144,22 @@ def test_fine_tune_trains_only_top_blocks_and_resumes(tmp_path):
     before = {k: v.clone() for k, v in enc.state_dict().items()}
     state = train.make_state(enc, h, cfg, fine_tune=True)
     losses = []
-    train.train_steps(
+    _steps(
         enc,
         h,
         _loader(tubes, lengths, labels),
         state,
         cfg,
-        torch.nn.CrossEntropyLoss(),
         2,
-        10,
-        True,
-        lambda s, loss: losses.append(loss),
+        on_step=lambda s, loss: losses.append(loss),
     )
     after = enc.state_dict()
     changed = {k for k in before if not torch.equal(before[k], after[k])}
+    frozen = ("patch_embed", "blocks.0.", "blocks.1.", "blocks.2.", "blocks.3.")
     assert all(np.isfinite(losses)) and state.step == 2
-    assert not any(
-        k.startswith(("patch_embed", "blocks.0.", "blocks.3.")) for k in changed
-    )
-    assert any(k.startswith("blocks.11.") for k in changed)
-    assert any(k.startswith("blocks.4.") for k in changed)
+    assert not any(k.startswith(frozen) for k in changed)
+    for i in range(4, 12):
+        assert any(k.startswith(f"blocks.{i}.") for k in changed)
 
     train.save(str(tmp_path / "ck.pt"), enc, h, state)
     enc2 = vjepa.build_encoder("tiny", trainable=True)
@@ -147,10 +167,33 @@ def test_fine_tune_trains_only_top_blocks_and_resumes(tmp_path):
     state2 = train.make_state(enc2, h2, cfg, fine_tune=True)
     train.load(str(tmp_path / "ck.pt"), enc2, h2, state2)
     assert state2.step == 2
-    assert torch.equal(state2.ema.shadow[0], state.ema.shadow[0])
+    for s1, s2 in zip(state.ema.shadow, state2.ema.shadow, strict=True):
+        assert torch.equal(s1, s2)
+    opt1 = state.optimizer.state_dict()["state"]
+    opt2 = state2.optimizer.state_dict()["state"]
+    assert opt1.keys() == opt2.keys()
+    for k in opt1:
+        assert torch.equal(opt1[k]["exp_avg"], opt2[k]["exp_avg"])
     assert torch.equal(
         enc2.blocks[11].mlp.fc1.weight, enc.blocks[11].mlp.fc1.weight
     )
+
+    lp_state = train.make_state(enc2, h2, cfg, fine_tune=False)
+    with pytest.raises(ValueError, match="different phase"):
+        train.load(str(tmp_path / "ck.pt"), enc2, h2, lp_state)
+
+
+def test_load_for_inference_uses_ema_weights(tmp_path, tiny):
+    h = head_lib.TokenHead(3, N_TOKENS, 192)
+    cfg = train.TrainConfig(res=RES, warmup_steps=1)
+    state = train.make_state(tiny, h, cfg, fine_tune=False)
+    _steps(tiny, h, _loader(*_tubes()), state, cfg, 1)
+    train.save(str(tmp_path / "ck.pt"), tiny, h, state)
+    h2 = head_lib.TokenHead(3, N_TOKENS, 192)
+    train.load_for_inference(str(tmp_path / "ck.pt"), tiny, h2)
+    with state.ema.swapped():
+        assert torch.equal(h2.head[2].weight, h.head[2].weight)
+    assert not torch.equal(h2.head[2].weight, h.head[2].weight)
 
 
 def test_linear_probe_leaves_encoder_untouched(tiny):
@@ -159,19 +202,95 @@ def test_linear_probe_leaves_encoder_untouched(tiny):
     before = {k: v.clone() for k, v in tiny.state_dict().items()}
     state = train.make_state(tiny, h, cfg, fine_tune=False)
     head_before = h.head[2].weight.clone()
-    train.train_steps(
-        tiny,
-        h,
-        _loader(*_tubes()),
-        state,
-        cfg,
-        torch.nn.CrossEntropyLoss(),
-        1,
-        None,
-        False,
-    )
+    _steps(tiny, h, _loader(*_tubes()), state, cfg, 1, total=None)
     assert all(torch.equal(before[k], v) for k, v in tiny.state_dict().items())
     assert not torch.equal(head_before, h.head[2].weight)
+
+
+def test_learning_rate_schedule_is_applied(tiny, monkeypatch):
+    h = head_lib.TokenHead(3, N_TOKENS, 192)
+    cfg = train.TrainConfig(res=RES)
+    state = train.make_state(tiny, h, cfg, fine_tune=False)
+    monkeypatch.setattr(train, "lr_scale", lambda *a: 0.0)
+    before = h.head[2].weight.clone()
+    _steps(tiny, h, _loader(*_tubes()), state, cfg, 1)
+    assert torch.equal(before, h.head[2].weight)
+
+
+def _no_dropout(h):
+    for m in h.modules():
+        if isinstance(m, nn.Dropout):
+            m.p = 0.0
+    h.attn.dropout = 0.0
+    return h
+
+
+def test_accumulation_averages_micro_batches(tiny):
+    tubes, lengths, labels = _tubes(2)
+    grads = []
+    for accumulate, batch in ((1, 2), (2, 1)):
+        torch.manual_seed(0)
+        h = _no_dropout(head_lib.TokenHead(3, N_TOKENS, 192))
+        cfg = train.TrainConfig(
+            res=RES, accumulate=accumulate, warmup_steps=1, grad_clip=1e9
+        )
+        state = train.make_state(tiny, h, cfg, fine_tune=False)
+        state.optimizer = torch.optim.SGD(state.groups, lr=1.0)
+        start = h.head[2].weight.detach().clone()
+        loader = _loader(
+            tubes,
+            lengths,
+            labels,
+            train_views=False,
+            batch_size=batch,
+            shuffle=False,
+        )
+        _steps(tiny, h, loader, state, cfg, 1, total=None)
+        grads.append(start - h.head[2].weight.detach())
+    torch.testing.assert_close(grads[0], grads[1], rtol=0.05, atol=1e-4)
+
+
+class _IndexEncoder(nn.Module):
+    def __init__(self, grid):
+        super().__init__()
+        self.grid = grid
+        self.w = nn.Parameter(torch.zeros(()))
+
+    def forward(self, x):
+        b, _, t = x.shape[:3]
+        n = t // 2 * self.grid * self.grid
+        idx = torch.arange(n, dtype=torch.float32)
+        return idx.view(1, n, 1).expand(b, n, 2) + self.w
+
+
+def test_pooled_tokens_order_is_tubelet_row_column():
+    x = torch.zeros(1, 4, 48, 48, dtype=torch.uint8)
+    t = vjepa.pooled_tokens(_IndexEncoder(4), x, res=64)
+    grid = torch.arange(32, dtype=torch.float32).view(2, 4, 4)
+    pooled = grid.view(2, 2, 2, 2, 2).mean((2, 4))
+    torch.testing.assert_close(t[0, :, 0], pooled.flatten())
+
+
+def test_train_view_handles_single_frame_tubes():
+    tube = np.zeros((96, 64, 64), np.uint8)
+    assert augment.train_view(tube, 1, np.random.default_rng(0)).shape == (
+        32,
+        48,
+        48,
+    )
+
+
+def test_dataset_rejects_empty_tubes():
+    tubes, lengths, labels = _tubes(3)
+    lengths[1] = 0
+    with pytest.raises(ValueError, match="empty tubes"):
+        train.TubeDataset(tubes, lengths, labels, np.arange(3), True)
+
+
+def test_make_loss_uses_smoothing_and_class_weights():
+    loss = train.make_loss(train.TrainConfig(), np.array([0, 0, 0, 1]), 2)
+    assert loss.label_smoothing == 0.1
+    assert loss.weight[1] > loss.weight[0]
 
 
 def test_predict_proba_rows_sum_to_one(tiny):
@@ -182,11 +301,10 @@ def test_predict_proba_rows_sum_to_one(tiny):
     p = infer.predict_proba(tiny, h, crops, batch_size=2, res=RES)
     assert p.shape == (5, 3)
     np.testing.assert_allclose(p.sum(1), 1, rtol=1e-3)
+    assert infer.predict_proba(tiny, h, crops[:0], res=RES).shape == (0, 3)
 
 
 def test_official_checkpoint_loads_strictly():
-    import pathlib
-
     path = (
         pathlib.Path(torch.hub.get_dir())
         / "checkpoints"

@@ -38,4 +38,6 @@ def predict_proba(
             )
             tok = vjepa.pooled_tokens(encoder, x, res)
             out.append(head(tok).float().softmax(1).cpu().numpy())
-    return np.concatenate(out) if out else np.zeros((0, 0), np.float32)
+    if not out:
+        return np.zeros((0, head.head[-1].out_features), np.float32)
+    return np.concatenate(out)

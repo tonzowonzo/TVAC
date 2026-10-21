@@ -16,6 +16,7 @@ VJEPA_ROOT = pathlib.Path(__file__).resolve().parents[2] / "third_party/vjepa2"
 CHECKPOINT_URL = (
     "https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt"
 )
+CHECKPOINT_SHA256_PREFIX = "848a77c33cc9e664"
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 PATCH = 16
@@ -79,7 +80,9 @@ def checkpoint_path(
     path = root / CHECKPOINT_URL.rsplit("/", 1)[1]
     if not path.exists():
         root.mkdir(parents=True, exist_ok=True)
-        torch.hub.download_url_to_file(CHECKPOINT_URL, str(path))
+        torch.hub.download_url_to_file(
+            CHECKPOINT_URL, str(path), hash_prefix=CHECKPOINT_SHA256_PREFIX
+        )
     return path
 
 

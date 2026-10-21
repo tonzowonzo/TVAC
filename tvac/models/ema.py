@@ -1,6 +1,8 @@
 """Exponential moving average of trained parameters."""
 
+import contextlib
 from collections.abc import Iterable
+from collections.abc import Iterator
 
 import torch
 
@@ -34,3 +36,12 @@ class Ema:
             tmp = p.detach().clone()
             p.copy_(s)
             s.copy_(tmp)
+
+    @contextlib.contextmanager
+    def swapped(self) -> Iterator[None]:
+        """Puts the EMA weights in place for the block, restoring on exit."""
+        self.swap()
+        try:
+            yield
+        finally:
+            self.swap()

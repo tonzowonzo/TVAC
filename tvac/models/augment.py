@@ -56,7 +56,7 @@ def train_view(
     Returns:
         uint8 (N_FRAMES, CROP, CROP).
     """
-    span = max(2, int(round(rng.uniform(*SPAN) * n_valid)))
+    span = min(n_valid, max(2, int(round(rng.uniform(*SPAN) * n_valid))))
     start = rng.integers(0, n_valid - span + 1)
     jitter = rng.uniform(-0.5, 0.5) * (span - 1) / (N_FRAMES - 1)
     pos = start + np.linspace(0, span - 1, N_FRAMES) + jitter
