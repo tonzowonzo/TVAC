@@ -59,11 +59,13 @@ cd TVAC
 uv sync
 ```
 
-Run the linters with:
+Run the linters and tests with:
 
 ```bash
-uv run ruff check && uv run ruff format --check
+uv run ruff check && uv run ruff format --check && uv run pytest
 ```
+
+Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`).
 
 ### Data
 
@@ -93,7 +95,7 @@ Everything goes under `data/`, which is git-ignored.
 The code is being ported from a research workspace, one pull request per package, each with tests.
 
 - [x] scaffold and docs
-- [ ] `tvac.data` with split reproduction tests
+- [x] `tvac.data` with split reproduction tests
 - [ ] `tvac.features`
 - [ ] `tvac.models` with a synthetic smoke test
 - [ ] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions (81.7 / 76.8)
