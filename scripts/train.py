@@ -65,10 +65,15 @@ def main() -> None:
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
     previous = "lp1" if args.phase == "ft1" else f"ft{epoch - 1}"
-    if fine_tune and (args.run / f"{previous}_val_probs.npz").exists():
-        before = np.load(args.run / f"{previous}_val_probs.npz")["val_rows"]
-        if not np.array_equal(before, rows[is_val]):
-            ap.error(f"--val differs from the one {previous} used")
+    if fine_tune:
+        previous_val = args.run / f"{previous}_val_probs.npz"
+        if not previous_val.exists():
+            ap.error(f"{previous_val} not found; re-run {previous}")
+        with np.load(previous_val) as z:
+            if "val_rows" not in z:
+                ap.error(f"{previous_val} predates val_rows; re-run {previous}")
+            if not np.array_equal(z["val_rows"], rows[is_val]):
+                ap.error(f"--val differs from the one {previous} used")
     tr = np.where(~is_val & (lengths > 0))[0]
     va = np.where(is_val & (lengths > 0))[0]
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)

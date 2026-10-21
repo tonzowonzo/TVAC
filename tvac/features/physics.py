@@ -14,6 +14,7 @@ import os
 from collections.abc import Iterable
 from typing import Any
 
+import av
 import numpy as np
 
 from tvac.data import crops
@@ -110,6 +111,7 @@ def track_physics(
     clip: hdf5.Clip | None,
     video_dir: str | os.PathLike,
     track_indices: Iterable[int],
+    notes: list[str] | None = None,
 ) -> dict[int, dict[str, float]]:
     """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
 
@@ -122,6 +124,7 @@ def track_physics(
         clip: The clip's raw frames and tracks, or None if unavailable.
         video_dir: Directory holding the clip's MP4s.
         track_indices: Indices into `meta["tracks"]`.
+        notes: If given, a message is appended for each skipped input.
 
     Returns:
         Track index → feature name → value.
@@ -141,8 +144,10 @@ def track_physics(
         raw = blobs.read_gray_video(
             os.path.join(video_dir, meta["video_filename"])
         )
-    except (OSError, ValueError):
+    except (av.error.FFmpegError, OSError, ValueError) as e:
         filtered = raw = None
+        if notes is not None:
+            notes.append(f"mp4: {type(e).__name__}: {e}")
     out = {}
     for i in track_indices:
         points = meta["tracks"][i]["points"]
