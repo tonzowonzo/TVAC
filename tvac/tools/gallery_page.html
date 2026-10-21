@@ -1,53 +1,119 @@
 <!doctype html><html><head><meta charset="utf-8"><title>__TITLE__</title>
 <style>
-:root{--bg:#fafaf8;--fg:#222;--card:#fff;--muted:#777;--line:#e4e4e0}
-@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#e8e8e8;--card:#1e1e1e;--muted:#999;--line:#333}}
-body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1150px;padding:16px}
-h1{font-size:20px}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
+:root{--bg:#fafaf8;--fg:#222;--card:#fff;--muted:#777;--line:#e4e4e0;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#e8e8e8;--card:#1e1e1e;--muted:#999;--line:#333;--bad:#ff6b5b}}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;
+  margin:0 auto;max-width:1150px;padding:16px}
+h1{font-size:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;
+  padding:10px;margin:10px 0}
 .card.active{outline:3px solid #2a78d6;outline-offset:2px}
 img{max-width:100%;image-rendering:pixelated;display:block;margin-bottom:6px}
 .vote{margin-top:4px;color:var(--muted)}.vote label{margin-right:10px}
-.bar{position:sticky;top:0;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line);z-index:2}
-button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+.bar{position:sticky;top:0;background:var(--bg);padding:8px 0;
+  border-bottom:1px solid var(--line);z-index:2}
+.bad{color:var(--bad);font-weight:600}
+button{font:inherit;padding:6px 12px;border-radius:6px;
+  border:1px solid var(--line);background:var(--card);color:var(--fg);
+  cursor:pointer}
 </style></head><body>
 <h1>__TITLE__</h1>
 __INTRO__
-<div class="bar"><button id="dl">Download votes</button> <span id="count"></span> <span id="saved"></span></div>
+<div class="bar"><button id="dl">Download votes</button>
+<span id="count"></span> <span id="saved"></span></div>
 __CARDS__
 <script>
-const K = __KEY__;
-let votes = {};
-try { votes = JSON.parse(localStorage.getItem(K) || "{}"); } catch (e) {}
+const votes = {};
+const pending = {};
 const server = location.protocol.startsWith("http");
-const status = t => { document.getElementById("saved").textContent = t; };
-const upd = () => { document.getElementById("count").textContent = Object.keys(votes).length + " / " + document.querySelectorAll(".vote").length + " voted"; };
-if (!server) status("OPENED FROM DISK: votes will not be saved; use tvac.tools.vote_server");
+const statusEl = document.getElementById("saved");
+const status = (text, bad) => {
+  statusEl.textContent = text;
+  statusEl.className = bad ? "bad" : "";
+};
+const total = document.querySelectorAll(".vote").length;
+const upd = () => {
+  document.getElementById("count").textContent =
+    Object.keys(votes).length + " / " + total + " voted";
+};
+const showVotes = () => {
+  document.querySelectorAll(".vote").forEach(d => {
+    d.querySelectorAll("input").forEach(i => {
+      i.checked = votes[d.dataset.id] === i.value;
+    });
+  });
+  upd();
+};
+const flush = () => {
+  const ids = Object.keys(pending);
+  if (!ids.length) { status("all votes saved to disk ✓", false); return; }
+  ids.forEach(id => {
+    const value = pending[id];
+    fetch("/vote", {method: "POST", body: JSON.stringify({id: id, vote: value})})
+      .then(r => {
+        if (!r.ok) throw new Error(r.status);
+        if (pending[id] === value) delete pending[id];
+        if (!Object.keys(pending).length) status("all votes saved to disk ✓", false);
+      })
+      .catch(() => status(Object.keys(pending).length + " vote(s) NOT SAVED, retrying", true));
+  });
+};
+if (server) {
+  fetch("/votes").then(r => r.json()).then(v => { Object.assign(votes, v); showVotes(); });
+  setInterval(() => { if (Object.keys(pending).length) flush(); }, 5000);
+} else {
+  status("OPENED FROM DISK: votes cannot be saved; serve with tvac.tools.vote_server", true);
+}
 document.querySelectorAll(".vote").forEach(v => {
   const id = v.dataset.id;
   v.querySelectorAll("input").forEach(i => {
-    if (votes[id] === i.value) i.checked = true;
     i.addEventListener("change", () => {
-      votes[id] = i.value; try { localStorage.setItem(K, JSON.stringify(votes)); } catch (e) {} upd();
-      if (server) fetch("/vote", { method: "POST", body: JSON.stringify({ id: id, vote: i.value }) }).then(r => status(r.ok ? "saved to disk ✓" : "SAVE FAILED"), () => status("SAVE FAILED"));
+      votes[id] = i.value;
+      pending[id] = i.value;
+      upd();
+      if (server) flush();
     });
   });
 });
-if (server) fetch("/votes").then(r => r.json()).then(v => { Object.assign(votes, v); document.querySelectorAll(".vote").forEach(d => d.querySelectorAll("input").forEach(i => { if (votes[d.dataset.id] === i.value) i.checked = true; })); upd(); });
 document.getElementById("dl").addEventListener("click", () => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(votes, null, 1)], { type: "application/json" }));
-  a.download = "votes.json"; document.body.appendChild(a); a.click(); a.remove();
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(votes, null, 1)],
+                                        {type: "application/json"}));
+  a.download = "votes.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 });
 const cards = [...document.querySelectorAll(".card")];
 let cur = 0;
-const focusCard = i => { cur = Math.max(0, Math.min(cards.length - 1, i)); cards.forEach(c => c.classList.remove("active")); cards[cur].classList.add("active"); cards[cur].scrollIntoView({ block: "center", behavior: "smooth" }); };
+const focusCard = i => {
+  cur = Math.max(0, Math.min(cards.length - 1, i));
+  cards.forEach(c => c.classList.remove("active"));
+  cards[cur].classList.add("active");
+  cards[cur].scrollIntoView({block: "center", behavior: "smooth"});
+};
 document.addEventListener("keydown", e => {
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= 9) { const inp = cards[cur].querySelectorAll(".vote input")[n - 1]; if (inp) { inp.checked = true; inp.dispatchEvent(new Event("change")); setTimeout(() => focusCard(cur + 1), 150); } }
-  else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); focusCard(cur + 1); }
-  else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); focusCard(cur - 1); }
+  if (n >= 1 && n <= 9) {
+    const inp = cards[cur].querySelectorAll(".vote input")[n - 1];
+    if (inp) {
+      inp.checked = true;
+      inp.dispatchEvent(new Event("change"));
+      setTimeout(() => focusCard(cur + 1), 150);
+    }
+  } else if (e.key === "ArrowDown" || e.key === "j") {
+    e.preventDefault();
+    focusCard(cur + 1);
+  } else if (e.key === "ArrowUp" || e.key === "k") {
+    e.preventDefault();
+    focusCard(cur - 1);
+  }
 });
-cards.forEach((c, i) => c.addEventListener("click", () => { cur = i; cards.forEach(x => x.classList.remove("active")); c.classList.add("active"); }));
+cards.forEach((c, i) => c.addEventListener("click", () => {
+  cur = i;
+  cards.forEach(x => x.classList.remove("active"));
+  c.classList.add("active");
+}));
 if (cards.length) focusCard(0);
 upd();
 </script></body></html>

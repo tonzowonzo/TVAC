@@ -1,9 +1,8 @@
 """A linear "is this box on an animal?" probe on full-frame features.
 
 Trained per tubelet on tracks labelled as an animal vs false-positive, then
-averaged over a track piece. A blind review found it right where heat alone
-was wrong: of 30 heat-only false-positive → animal flips it rejected, 24
-were not on an animal.
+averaged over a track piece. Class balancing is per tubelet, so long tracks
+weigh more, and `REJECT_BELOW` holds for this training mix only.
 """
 
 import numpy as np
@@ -11,6 +10,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+
+from tvac.models import vjepa
 
 REJECT_BELOW = 0.5
 MAX_TRAIN_ROWS = 300_000
@@ -38,7 +39,7 @@ def subsample(n: int, seed: int = 0) -> np.ndarray:
 
 def out_of_fold(
     features: np.ndarray,
-    is_animal: np.ndarray,
+    targets: np.ndarray,
     groups: np.ndarray,
     n_folds: int = 5,
 ) -> np.ndarray:
@@ -46,17 +47,26 @@ def out_of_fold(
 
     Args:
         features: (n, dim) tubelet features.
-        is_animal: (n,) bool targets.
-        groups: (n,) group per row, e.g. camera site.
+        targets: (n,) 1 animal, 0 false-positive, -1 unlabelled. Unlabelled
+            rows are scored but never trained on.
+        groups: (n,) camera site per row. Grouping by anything finer (clip,
+            track) lets site appearance leak into the scores.
         n_folds: Folds.
 
     Returns:
         (n,) probabilities.
+
+    Raises:
+        ValueError: If a training fold lacks either class.
     """
     p = np.full(len(features), np.nan)
+    labelled = targets >= 0
     for train, test in GroupKFold(n_folds).split(features, groups=groups):
+        train = train[labelled[train]]
+        if len(np.unique(targets[train])) < 2:
+            raise ValueError("a training fold lacks animals or false positives")
         sub = train[subsample(len(train))]
-        probe = make_probe().fit(features[sub], is_animal[sub])
+        probe = make_probe().fit(features[sub], targets[sub])
         p[test] = probe.predict_proba(features[test])[:, 1]
     return p
 
@@ -77,7 +87,8 @@ def piece_animalness(
     Returns:
         The mean, or NaN if no tubelet falls inside the piece.
     """
-    lo, hi = first_frame // 2, last_frame // 2
+    lo = first_frame // vjepa.TUBELET
+    hi = last_frame // vjepa.TUBELET
     vals = [
         p[(steps >= lo) & (steps <= hi) & np.isfinite(p)]
         for steps, p in trajectories

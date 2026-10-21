@@ -27,12 +27,15 @@ def kelvin_scale(frame: np.ndarray) -> float:
     return COUNTS_PER_K
 
 
-def delta_t(patch: np.ndarray, frame_median: float, scale: float) -> np.ndarray:
+def delta_t(
+    patch: np.ndarray, frame_median: float | np.ndarray, scale: float
+) -> np.ndarray:
     """Maps raw values to ΔT above the frame median on a fixed [0, 1] scale.
 
     Args:
         patch: Raw values, any shape.
-        frame_median: Median raw value of the whole frame.
+        frame_median: Median raw value of the whole frame (or per-frame
+            medians broadcastable against `patch`).
         scale: Raw units per kelvin, from `kelvin_scale`.
 
     Returns:
