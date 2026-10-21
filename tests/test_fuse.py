@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from tvac.fusion import fuse
 
@@ -44,7 +45,14 @@ def test_tune_breaks_ties_towards_the_largest_settings():
 
 def test_log_prior():
     np.testing.assert_allclose(
-        np.exp(fuse.log_prior(np.array([0, 0, 1, 1]), 3)),
-        [0.5, 0.5, 0],
-        atol=1e-8,
+        np.exp(fuse.log_prior(np.array([0, 0, 1, 2]), 3)), [0.5, 0.25, 0.25]
     )
+    with pytest.raises(ValueError, match="without training"):
+        fuse.log_prior(np.array([0, 0, 1, 1]), 3)
+
+
+def test_tune_needs_a_class_with_enough_tracks():
+    p = np.full((10, 3), 1 / 3)
+    tracks = pd.DataFrame({"clip": np.arange(10), "site": 0, "t": np.nan})
+    with pytest.raises(ValueError, match="at least 20"):
+        fuse.tune(np.arange(10) % 3, p, p, tracks, np.zeros(3), FP)

@@ -52,8 +52,11 @@ def _published(run_dir: str, best: str, legacy: bool):
         fp,
     )
 
+    scored: list[int] = []
+
     def score(mask: np.ndarray, class_names: list[str] | None) -> float:
         rows = np.array([r for r in np.where(mask)[0] if r in pos])
+        scored.append(len(rows))
         k = np.array([pos[r] for r in rows])
         pred = fuse.predict(
             params,
@@ -70,7 +73,7 @@ def _published(run_dir: str, best: str, legacy: bool):
         )
         return 100 * metrics.mean_recall(y[rows], pred, classes=cls)
 
-    return tracks, score, params
+    return tracks, score, params, scored
 
 
 @pytest.mark.parametrize(
@@ -78,7 +81,7 @@ def _published(run_dir: str, best: str, legacy: bool):
     [(True, 0.4, 76.8, 72.7), (False, 0.2, 77.2, 72.1)],
 )
 def test_v2_scores(legacy, tau, caco, ours):
-    tracks, score, params = _published("v2", "ft3", legacy)
+    tracks, score, params, scored = _published("v2", "ft3", legacy)
     assert (params.w, params.clip_beta, params.visit_beta) == pytest.approx(
         (0.9, 1.0, 0.5)
     )
@@ -88,12 +91,14 @@ def test_v2_scores(legacy, tau, caco, ours):
     wallaby_sites = set(tracks.loc[tracks["label"] == "wallaby", "site"])
     our_test = (tracks["test"] & ~tracks["site"].isin(wallaby_sites)).to_numpy()
     assert score(our_test, None) == pytest.approx(ours, abs=0.05)
+    assert scored == [30117, 77891]
 
 
 @pytest.mark.parametrize(("legacy", "visit_beta"), [(True, 0.5), (False, 1.0)])
 def test_b_scores(legacy, visit_beta):
-    tracks, score, params = _published("v2off", "ft2", legacy)
-    assert params.visit_beta == visit_beta
+    tracks, score, params, scored = _published("v2off", "ft2", legacy)
+    assert params.visit_beta == pytest.approx(visit_beta)
     assert params.tau == pytest.approx(0.1)
     official = (tracks["official"] == "test").to_numpy()
     assert score(official, CACO16) == pytest.approx(81.7, abs=0.05)
+    assert scored == [30117]

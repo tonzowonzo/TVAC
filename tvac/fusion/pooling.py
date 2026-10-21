@@ -1,7 +1,11 @@
 """Sharing evidence between tracks of the same clip and the same visit.
 
-Both operate on per-track log-probabilities and leave tracks predicted as
-false-positive untouched, so tracker noise neither pulls nor is pulled.
+Both operate on per-track log-probabilities. Tracks predicted as
+false-positive are never moved. In clip pooling they also do not pull their
+clip-mates; in visit smoothing a neighbouring clip contributes the mean of
+all its tracks, false-positive ones included (as in the published models).
+
+Raises ValueError on non-finite log-probabilities.
 """
 
 import numpy as np
@@ -14,6 +18,11 @@ def log_softmax(z: np.ndarray) -> np.ndarray:
     """Row-wise log-softmax."""
     z = z - z.max(1, keepdims=True)
     return z - np.log(np.exp(z).sum(1, keepdims=True))
+
+
+def _check_finite(logp: np.ndarray) -> None:
+    if not np.isfinite(logp).all():
+        raise ValueError("non-finite log-probabilities")
 
 
 def clip_pool(
@@ -30,6 +39,7 @@ def clip_pool(
     Returns:
         Renormalised log-probabilities.
     """
+    _check_finite(logp)
     out = logp.copy()
     pred = logp.argmax(1)
     for idx in tracks.groupby("clip").indices.values():
@@ -52,7 +62,8 @@ def visit_smooth(
     """Adds `beta` × the mean of neighbouring clips at the same site.
 
     A clip's neighbours are the other clips at its site that start within
-    `window_s` seconds; each neighbour contributes its mean track log-probs.
+    `window_s` seconds (inclusive); each neighbour contributes the mean
+    log-probs of all its tracks.
 
     Args:
         logp: (n, classes) log-probabilities.
@@ -65,6 +76,7 @@ def visit_smooth(
     Returns:
         Renormalised log-probabilities.
     """
+    _check_finite(logp)
     out = logp.copy()
     pred = logp.argmax(1)
     timed = tracks.assign(i=np.arange(len(tracks))).dropna(subset=["t"])

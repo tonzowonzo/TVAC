@@ -5,8 +5,10 @@ The final prediction for each track is
     argmax( pool(w · log P_vjepa + (1 − w) · log P_physics) − τ · log prior )
 
 where `pool` is clip pooling (strength b1) then visit smoothing (b2), and
-the prior is the training class frequency. w, b1, b2 and τ are the only
-tuned values; per-class offsets overfit the validation set and are not used.
+the prior is the training class frequency. Both models are already trained
+class-balanced, so −τ · log prior is a tuned boost for rare classes rather
+than a removal of the training prior. w, b1, b2 and τ are the only tuned
+values; per-class offsets overfit the validation set and are not used.
 """
 
 import dataclasses
@@ -43,8 +45,17 @@ class FusionParams:
 
 
 def log_prior(train_labels: np.ndarray, n_classes: int) -> np.ndarray:
-    """Log training-class frequencies."""
+    """Log training-class frequencies.
+
+    Raises:
+        ValueError: If a class has no training tracks (its boost would
+            dominate every prediction).
+    """
     counts = np.bincount(train_labels, minlength=n_classes)
+    if (counts == 0).any():
+        raise ValueError(
+            f"classes without training tracks: {np.where(counts == 0)[0]}"
+        )
     return np.log(counts / len(train_labels) + 1e-9)
 
 
@@ -103,14 +114,18 @@ def tune(
         fp_class: Index of false-positive.
 
     Returns:
-        The best settings. Ties go to the largest (w, b1, b2) and then to
-        the smallest τ.
+        The best settings. Ties go to the largest (w, b1, b2), as in the
+        published models, and then to the smallest τ.
+
+    Raises:
+        ValueError: If no validation class has at least 20 tracks.
     """
 
     def score(pred: np.ndarray) -> float:
         return metrics.mean_recall(labels, pred, min_n=20)
 
-    best, best_score = None, -1.0
+    best: FusionParams | None = None
+    best_score = -1.0
     for w, b1, b2 in itertools.product(W_GRID, CLIP_GRID, VISIT_GRID):
         p = FusionParams(float(w), b1, b2)
         s = score(
@@ -118,6 +133,8 @@ def tune(
         )
         if s >= best_score:
             best, best_score = p, s
+    if best is None:
+        raise ValueError("no validation class has at least 20 tracks")
     logp = pooled_logp(best, p_vjepa, p_physics, tracks, fp_class)
     tau = max(TAU_GRID, key=lambda t: score((logp - t * prior).argmax(1)))
     return dataclasses.replace(best, tau=float(tau))

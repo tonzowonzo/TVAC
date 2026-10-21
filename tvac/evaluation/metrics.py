@@ -60,6 +60,9 @@ def cacophony_mean(best_case: bool = False) -> float:
     Args:
         best_case: Recall over only the tracks they did not leave
             unidentified.
+
+    Returns:
+        The mean, in percent.
     """
     vals = [
         r / (1 - u / 100) if best_case else r
@@ -71,7 +74,19 @@ def cacophony_mean(best_case: bool = False) -> float:
 def site_bootstrap(
     sites: np.ndarray, n: int = 300, seed: int = 1
 ) -> list[np.ndarray]:
-    """Index resamples that draw whole sites with replacement."""
+    """Index resamples that draw whole sites with replacement.
+
+    A resample can miss a class held by few sites; `mean_recall` then
+    averages over the classes present.
+
+    Args:
+        sites: Site per row.
+        n: Number of resamples.
+        seed: Random seed.
+
+    Returns:
+        Row-index arrays, one per resample.
+    """
     unique = np.unique(sites)
     rows = {s: np.where(sites == s)[0] for s in unique}
     rng = np.random.default_rng(seed)
@@ -86,6 +101,15 @@ def paired_delta(
     other: Callable[[np.ndarray], float],
     resamples: list[np.ndarray],
 ) -> tuple[float, float]:
-    """95% interval of stat − other over the same resamples."""
+    """95% interval of `stat` − `other` over the same resamples.
+
+    Args:
+        stat: Score of the first model on a resample's row indices.
+        other: Score of the second model.
+        resamples: Output of `site_bootstrap`.
+
+    Returns:
+        (2.5th, 97.5th) percentiles, ignoring NaN resamples.
+    """
     d = [stat(i) - other(i) for i in resamples]
     return float(np.nanpercentile(d, 2.5)), float(np.nanpercentile(d, 97.5))

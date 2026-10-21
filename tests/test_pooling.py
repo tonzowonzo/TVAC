@@ -45,3 +45,25 @@ def test_visit_smooth_uses_same_site_clips_within_window(
     )
     out = pooling.visit_smooth(logp, tracks, beta=1.0, fp_class=FP)
     assert bool(out[0].argmax() == 0) == pulled
+
+
+def test_visit_window_is_inclusive():
+    logp = _logp([[0.45, 0.55, 0.0001], [0.9, 0.05, 0.05]])
+    tracks = pd.DataFrame({"clip": [1, 2], "site": [7, 7], "t": [0.0, 300.0]})
+    out = pooling.visit_smooth(logp, tracks, beta=1.0, fp_class=FP)
+    assert out[0].argmax() == 0
+
+
+def test_false_positive_neighbour_still_contributes_to_visit_mean():
+    logp = _logp([[0.5, 0.45, 0.05], [0.01, 0.01, 0.98]])
+    tracks = pd.DataFrame({"clip": [1, 2], "site": [7, 7], "t": [0.0, 10.0]})
+    out = pooling.visit_smooth(logp, tracks, beta=1.0, fp_class=FP)
+    assert out[0].argmax() == FP
+    np.testing.assert_allclose(out[1], pooling.log_softmax(logp[1:2])[0])
+
+
+def test_non_finite_log_probabilities_are_rejected():
+    logp = _logp([[0.6, 0.3, 0.1], [0.4, 0.5, 0.1]])
+    logp[0, 0] = np.nan
+    with pytest.raises(ValueError, match="non-finite"):
+        pooling.clip_pool(logp, pd.DataFrame({"clip": [1, 1]}), 1.0, FP)

@@ -1,22 +1,26 @@
 """LightGBM classifier on the hand-made physics features."""
 
+import types
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
 N_SEEDS = 3
-PARAMS = dict(
-    n_estimators=600,
-    learning_rate=0.05,
-    num_leaves=63,
-    min_child_samples=30,
-    subsample=0.8,
-    subsample_freq=1,
-    colsample_bytree=0.8,
-    class_weight="balanced",
-    deterministic=True,
-    force_row_wise=True,
-    verbose=-1,
+PARAMS = types.MappingProxyType(
+    dict(
+        n_estimators=600,
+        learning_rate=0.05,
+        num_leaves=63,
+        min_child_samples=30,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.8,
+        class_weight="balanced",
+        deterministic=True,
+        force_row_wise=True,
+        verbose=-1,
+    )
 )
 
 
@@ -36,6 +40,14 @@ class PhysicsModel:
             m.fit(features, labels)
         return self
 
-    def predict_proba(self, features: pd.DataFrame) -> np.ndarray:
-        """Mean class probabilities over seeds."""
-        return np.mean([m.predict_proba(features) for m in self.models], 0)
+    def predict_proba(
+        self, features: pd.DataFrame, n_classes: int
+    ) -> np.ndarray:
+        """Mean class probabilities over seeds, one column per class index.
+
+        Classes absent from training get probability 0.
+        """
+        out = np.zeros((len(features), n_classes))
+        for m in self.models:
+            out[:, m.classes_] += m.predict_proba(features)
+        return out / len(self.models)
