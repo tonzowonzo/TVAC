@@ -86,11 +86,10 @@ that setting.
   These were hand-picked confident errors, not a random sample, but they point to tracking and labelling convention
   rather than the model being fooled. See [labels.md](labels.md).
 - **Bird and rodent** lose 3–6 points to Cacophony. These are the two largest classes after false-positive.
-- **Clip level:** mean clip recall is 78.2 on the Cacophony split and 78.3 on ours (v2, measured before the pooling fix below).
 
 ## Correction: pooling false-positive index
 
 The research pipeline's pooling step skipped tracks predicted as class 8, which was false-positive in an earlier
 11-class list but is kiwi in the 17-class list. The numbers above use the correct index. As first reported, with the
 stale index: v2 76.8 on the Cacophony split and 72.7 on ours, B 81.7. `tests/test_parity.py` reproduces both versions
-from the saved model probabilities.
+from the saved model probabilities. The changes (+0.4 and −0.6) are well within the site-bootstrap intervals.
