@@ -67,14 +67,19 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
     except Exception as e:  # noqa: BLE001 - any unreadable file is recorded
         clip = None
         errors.append(f"hdf5: {type(e).__name__}: {e}")
+    notes: list[str] = []
     try:
         feats = physics.track_physics(
-            md, clip, job.data / "full" / "videos", [k for _, k in job.rows]
+            md,
+            clip,
+            job.data / "full" / "videos",
+            [k for _, k in job.rows],
+            notes,
         )
     except Exception as e:  # noqa: BLE001 - keep crops when videos fail
         feats = {}
         errors.append(f"physics: {type(e).__name__}: {e}")
-    error = "; ".join(errors)[:300] or None
+    error = "; ".join(errors + notes)[:300] or None
     if clip is None:
         return [
             Result(i, None, None, feats.get(k, {}), np.nan) for i, k in job.rows
@@ -192,7 +197,9 @@ def main() -> None:
         f"clip errors {len(errors)} (prepare_errors.tsv)"
     )
     if len(errors) > args.max_error_frac * len(jobs):
-        raise SystemExit(f"{len(errors)} of {len(jobs)} clips failed")
+        raise SystemExit(
+            f"{len(errors)} of {len(jobs)} clips had unreadable inputs"
+        )
 
 
 if __name__ == "__main__":
