@@ -25,12 +25,17 @@ BATCH_WINDOWS = 6
 def box_cells(
     x1: float, y1: float, x2: float, y2: float
 ) -> tuple[slice, slice]:
-    """Token-grid rows and columns covered by a box, at least one each."""
-    gx1 = int(x1 * GRID_W / FRAME_W)
-    gx2 = max(gx1 + 1, math.ceil(x2 * GRID_W / FRAME_W))
-    gy1 = int(y1 * GRID_H / FRAME_H)
-    gy2 = max(gy1 + 1, math.ceil(y2 * GRID_H / FRAME_H))
-    return slice(gy1, gy2), slice(gx1, gx2)
+    """Token-grid rows and columns covered by a box, at least one each.
+
+    Boxes partly or wholly outside the frame are clamped to the grid.
+    """
+
+    def span(lo: float, hi: float, frame: int, grid: int) -> slice:
+        start = min(max(int(lo * grid / frame), 0), grid - 1)
+        stop = min(max(start + 1, math.ceil(hi * grid / frame)), grid)
+        return slice(start, stop)
+
+    return span(y1, y2, FRAME_H, GRID_H), span(x1, x2, FRAME_W, GRID_W)
 
 
 def frames_to_input(thermals: np.ndarray, scale: float) -> torch.Tensor:
@@ -52,28 +57,31 @@ def clip_tokens(
         scale: Raw units per kelvin.
 
     Returns:
-        float32 tokens (tubelets, GRID_H, GRID_W, dim); the clip is padded
-        with its last frame to a whole number of windows.
+        float32 tokens on the CPU (tubelets, GRID_H, GRID_W, dim); the clip
+        is padded with its last frame to a whole number of windows. Uses
+        bf16 autocast where the device supports it.
     """
     device = next(encoder.parameters()).device
+    use_bf16 = device.type == "cpu" or torch.cuda.is_bf16_supported()
     x = frames_to_input(thermals, scale)
     pad = (-len(x)) % WINDOW
     if pad:
         x = torch.cat([x, x[-1:].expand(pad, -1, -1)])
-    x = F.interpolate(
-        x[:, None].to(device), size=(HEIGHT, WIDTH), mode="bicubic"
-    )
-    windows = x.clamp(0, 1)[:, 0].view(-1, WINDOW, HEIGHT, WIDTH)
     mean = torch.tensor(vjepa.IMAGENET_MEAN, device=device).view(1, 3, 1, 1, 1)
     std = torch.tensor(vjepa.IMAGENET_STD, device=device).view(1, 3, 1, 1, 1)
     out = []
-    for batch in torch.split(windows, BATCH_WINDOWS):
-        v = (batch[:, None].expand(-1, 3, -1, -1, -1) - mean) / std
-        with torch.autocast(device.type, dtype=torch.bfloat16):
-            t = encoder(v).float()
-        out.append(
-            t.view(len(batch), WINDOW // vjepa.TUBELET, GRID_H, GRID_W, -1)
+    for frames in torch.split(x, BATCH_WINDOWS * WINDOW):
+        frames = F.interpolate(
+            frames[:, None].to(device), size=(HEIGHT, WIDTH), mode="bicubic"
         )
+        batch = frames.clamp(0, 1)[:, 0].view(-1, WINDOW, HEIGHT, WIDTH)
+        v = (batch[:, None].expand(-1, 3, -1, -1, -1) - mean) / std
+        with torch.autocast(
+            device.type, dtype=torch.bfloat16, enabled=use_bf16
+        ):
+            t = encoder(v).float()
+        tubelets = WINDOW // vjepa.TUBELET
+        out.append(t.view(len(batch), tubelets, GRID_H, GRID_W, -1).cpu())
     return torch.cat(out).flatten(0, 1)
 
 
@@ -91,7 +99,7 @@ def track_trajectory(
         (tubelet indices, float16 features (n_tubelets, dim)); empty if no
         box is in range.
     """
-    regions = regions[regions[:, 4] < n_frames]
+    regions = regions[(regions[:, 4] >= 0) & (regions[:, 4] < n_frames)]
     if not len(regions):
         return np.zeros(0, int), np.zeros((0, tokens.shape[-1]), np.float16)
     tubelet = regions[:, 4] // vjepa.TUBELET
