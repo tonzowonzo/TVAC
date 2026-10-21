@@ -101,7 +101,7 @@ less reliable in general.
 | `runs/labels/transition_matrix.csv` | original label × new label counts |
 | `runs/caco_regroup.json` | Cacophony's tag → class mapping, generated from their `get_mappings` |
 | `runs/labels/fp_votes_tim.txt` | Tim's 71+8 gallery votes used for validation |
-| `runs/ledger_v2/ledger.parquet` | ledger v2, with `rules_version`, `hot_K` and `animalness` columns |
+| `runs/ledger_v2/ledger.parquet` | ledger v2 (research run), with `rules_version`, `hot_K` and `animalness` columns; `ledger_params.json` records the code commit and the animal-ness file's hash |
 | `runs/ledger_v2/animalness.parquet` | animal probability per (clip, track, tubelet) |
 | `runs/stage3a/vjepa_check_*.json` | the blind 40-card review: card key and Tim's votes |
 
@@ -178,14 +178,16 @@ labels; both use the original Cacophony labels.
 **Animal-ness probe:** linear probe on full-frame V-JEPA 2.1 features (2,969,930 tubelets from 17,309 clips), trained
 only on clips in the training part of both splits. Those clips are scored out-of-fold by site; all other clips by the
 probe fitted on all of them. Tubelet AUC animal vs false-positive: 0.959 (training clips, out-of-fold), 0.970 (all
-other clips). Every clip with a candidate flip has full-frame features (`scripts/extract_fullframe.py`), so only one
-piece is unverified.
+other clips). Features were extracted for the clips of every v1 `clip-animal` flip; one candidate exists only under the
+v2 rules and stays unverified (excluded). The published features came from the research extractor, which
+`scripts/extract_fullframe.py` reproduces (cosine ≥ 0.999 per tubelet).
 
 **Tried and dropped:** blocking a flip while that species is already tracked by another piece at the same time. On
 Tim's reviewed pieces it rejected real animals (all 5 blind cards voted "on the animal", 10 gallery pieces with the box
 on the animal: second individuals and duplicate tracks). It remains available as `Rules.block_tracked_species`.
 
-**Against Tim's reviewed pieces** (share labelled an animal):
+**Against Tim's reviewed pieces** (share labelled an animal). The v2 rule choices, including dropping the species
+block, were made on these same 119 pieces, so this table is not an independent test:
 
 | Tim's vote | v1 | v2 |
 |---|---|---|
@@ -198,5 +200,8 @@ on the animal: second individuals and duplicate tracks). It remains available as
 | gallery: genuine false positive (6) | 0% | 0% |
 
 **Summary (all clips):** 280,489 pieces from 121,159 clips (24 clips unreadable); 7,165 change modelled label.
-False-positive → animal: 6,294 in v1, 869 in v2. Training labels per class change by −1% to −10% (bird −3,990,
-mostly cut-off cold tails and rejected flips); false-positive gains 5,470.
+False-positive → animal: 6,294 in v1, 869 in v2 (850 V-JEPA-verified flips, 19 false-positive pieces that overlap a
+human-labelled animal track once cover is counted per class). Per-class animal labels fall by 1.6–10.9% over all clips
+(bird −10.3%, vehicle −10.9%), mostly cut-off cold tails and rejected flips; within Cacophony's training split by
+0.7–11.7%, and within the training part of both splits by up to 16.8% (vehicle) and 15.0% (bird). False-positive
+gains 5,470 pieces.
