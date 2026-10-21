@@ -1,0 +1,63 @@
+import h5py
+import numpy as np
+import pytest
+
+from tvac.data import hdf5
+
+
+def _box(cx, cy, frame, half=4):
+    return [cx - half, cy - half, cx + half, cy + half, frame, 10, 0]
+
+
+@pytest.fixture
+def clip_file(tmp_path):
+    path = tmp_path / "7.hdf5"
+    with h5py.File(path, "w") as f:
+        f.attrs.update(
+            clip_id=7,
+            start_time="2022-04-26T20:43:18+12:00",
+            model="lepton3",
+            ffc_frames=np.array([3], np.uint16),
+        )
+        f["frames/thermals"] = np.full((10, 120, 160), 3000, np.uint16)
+        tracks = {
+            "1": ([_box(50, 40, i) for i in range(2, 6)], ["rat"]),
+            "2": ([_box(50, 40, i) for i in range(2, 9)], ["possum"]),
+            "3": ([_box(100, 80, i) for i in range(0, 9)], []),
+        }
+        for k, (rows, tags) in tracks.items():
+            g = f.create_group(f"tracks/{k}")
+            g["regions"] = np.array(rows, np.uint16)
+            g.attrs["id"] = int(k)
+            if tags:
+                g.attrs["human_tags"] = np.array(tags, dtype=object)
+    return path
+
+
+def test_read_clip(clip_file):
+    clip = hdf5.read_clip(clip_file)
+    assert clip.id == 7
+    assert clip.thermals.shape == (10, 120, 160)
+    assert clip.ffc_frames.tolist() == [3]
+    assert [t.human_tags for t in clip.tracks] == [("rat",), ("possum",), ()]
+    assert clip.tracks[0].regions.dtype == np.int64
+
+
+def test_read_clip_without_frames(clip_file):
+    clip = hdf5.read_clip(clip_file, frames=False)
+    assert clip.thermals.size == 0
+    assert len(clip.tracks) == 3
+
+
+def test_match_track_prefers_longest_track_at_the_point(clip_file):
+    tracks = hdf5.read_clip(clip_file, frames=False).tracks
+    assert hdf5.match_track(tracks, (50.0, 40.0, 2)).id == 2
+    assert hdf5.match_track(tracks, (100.5, 80.5, 4)).id == 3
+
+
+@pytest.mark.parametrize(
+    "point", [(50.0, 40.0, 9), (52.0, 40.0, 2), (0.0, 0.0, 0)]
+)
+def test_match_track_none_when_no_box_at_point(clip_file, point):
+    tracks = hdf5.read_clip(clip_file, frames=False).tracks
+    assert hdf5.match_track(tracks, point) is None
