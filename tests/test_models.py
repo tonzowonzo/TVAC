@@ -313,3 +313,24 @@ def test_official_checkpoint_loads_strictly():
     if not path.exists():
         pytest.skip("V-JEPA 2.1 ViT-B checkpoint not downloaded")
     vjepa.load_pretrained(vjepa.build_encoder("base"), path)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("lp1", (False, 1)), ("ft1", (True, 1)), ("ft4", (True, 4))],
+)
+def test_parse_phase(name, expected):
+    assert train.parse_phase(name, train.TrainConfig()) == expected
+
+
+@pytest.mark.parametrize("name", ["ft0", "ft5", "ftx", "lp2", "ft", "ft01"])
+def test_parse_phase_rejects(name):
+    with pytest.raises(ValueError):
+        train.parse_phase(name, train.TrainConfig())
+
+
+def test_phase_seeds_differ_between_phases_and_seeds():
+    seeds = {
+        train.phase_seed(s, p) for s in (0, 1) for p in ("lp1", "ft1", "ft2")
+    }
+    assert len(seeds) == 6

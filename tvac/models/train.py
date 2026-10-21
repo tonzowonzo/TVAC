@@ -8,6 +8,8 @@ run can be continued only while validation still improves.
 
 import dataclasses
 import math
+import re
+import zlib
 from collections.abc import Callable
 from typing import Any
 
@@ -42,6 +44,38 @@ class TrainConfig:
     planned_epochs: int = 4
     grad_clip: float = 1.0
     res: int = vjepa.INPUT_RES
+
+
+_PHASE = re.compile(r"lp1|ft([1-9][0-9]*)")
+
+
+def parse_phase(name: str, cfg: TrainConfig) -> tuple[bool, int]:
+    """Parses a phase name ("lp1", "ft1", "ft2", ...).
+
+    Returns:
+        (fine_tune, epoch).
+
+    Raises:
+        ValueError: For an unknown name, or a fine-tuning epoch after the
+            cosine schedule has reached zero.
+    """
+    match = _PHASE.fullmatch(name)
+    if match is None:
+        raise ValueError(f"unknown phase {name!r}; use lp1, ft1, ft2, ...")
+    if name == "lp1":
+        return False, 1
+    epoch = int(match.group(1))
+    if epoch > cfg.planned_epochs:
+        raise ValueError(
+            f"the cosine schedule ends after ft{cfg.planned_epochs}; "
+            f"{name} would train at learning rate 0"
+        )
+    return True, epoch
+
+
+def phase_seed(seed: int, phase: str) -> int:
+    """A distinct sampler seed per (seed, phase)."""
+    return zlib.crc32(f"{seed}:{phase}".encode())
 
 
 class TubeDataset(torch.utils.data.Dataset):

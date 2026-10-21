@@ -48,19 +48,22 @@ def main() -> None:
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
     pool = np.load(args.run / "tube_rows.npy")
-    train_rows = np.setdiff1d(pool, np.load(args.run / "val_rows.npy"))
+    val_rows_path = args.run / f"{args.checkpoint}_val_rows.npy"
+    if not val_rows_path.exists():
+        ap.error(f"{val_rows_path} not found; re-run train.py for this phase")
+    val_rows = np.load(val_rows_path)
+    if not np.isin(val["rows"], val_rows).all():
+        ap.error("validation probabilities and val_rows disagree")
+    train_rows = np.setdiff1d(pool, val_rows)
     matched = np.load(args.run / "matched.npy")
     splits_to_score = ["official"] + (["ours"] if args.our_split else [])
     for name in splits_to_score:
-        wanted = splits.test_rows(tracks, name)
-        missing = np.setdiff1d(wanted[matched[wanted]], test["rows"])
-        if len(missing):
+        try:
+            splits.check_scorable(tracks, pool, matched, test["rows"], name)
+        except ValueError as e:
             ap.error(
-                f"{len(missing)} matched {name} test tracks have no "
-                "prediction; run predict.py with --split both"
+                f"{e} (predict with --split both; --our-split only for v2)"
             )
-    if args.our_split and np.isin(pool, splits.test_rows(tracks, "ours")).any():
-        ap.error("--our-split: this model trained on our test sites")
     n_classes = len(classes.CLASSES)
     fp = classes.CLASSES.index("false-positive")
 

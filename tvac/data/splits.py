@@ -182,11 +182,12 @@ def balanced_val_split(
 def evaluation_excluded_sites() -> frozenset[int]:
     """Sites left out of our split's evaluation.
 
-    Wallaby occurs only at these 3 sites, all in our test half, so v2 trains
-    on their official-train tracks and they cannot count as unseen.
+    These are the 3 sites where wallaby occurs, all in our test half. v2
+    trains on their official-train wallaby tracks, so every track at these
+    sites (34,265, all classes) is excluded from our split's evaluation.
     """
     sites = json.loads(_split_file("our_split_excluded_sites.json").read_text())
-    return frozenset(sites["wallaby_only_sites"])
+    return frozenset(sites["wallaby_sites"])
 
 
 Pool = Literal["official-train", "both-train"]
@@ -199,8 +200,7 @@ def training_pool(tracks: pd.DataFrame, pool: Pool) -> np.ndarray:
         tracks: Track table with `test`, `official`, `label` and `site`.
         pool: "official-train" (model B: Cacophony's whole training split)
             or "both-train" (model v2: the training part of both splits,
-            plus official-train wallaby tracks, all at the wallaby-only
-            sites).
+            plus official-train wallaby tracks, all at the wallaby sites).
 
     Returns:
         Row indices.
@@ -255,3 +255,34 @@ def val_mask(
     keys = frozen_val_tracks(val.removeprefix("frozen-"))
     pairs = zip(pool["clip"], pool["track"], strict=True)
     return np.array([p in keys for p in pairs], bool)
+
+
+def check_scorable(
+    tracks: pd.DataFrame,
+    pool: np.ndarray,
+    matched: np.ndarray,
+    predicted: np.ndarray,
+    split: TestSplit,
+) -> None:
+    """Checks a model can be scored fairly on a test split.
+
+    Args:
+        tracks: Track table.
+        pool: Rows the model trained or validated on.
+        matched: Bool per row: the track has an input crop.
+        predicted: Rows with test predictions.
+        split: "official" or "ours".
+
+    Raises:
+        ValueError: If the model trained on tracks of that split (only
+            possible for ours: model B trains on our test sites), or if a
+            matched test track has no prediction.
+    """
+    wanted = test_rows(tracks, split)
+    if np.isin(pool, wanted).any():
+        raise ValueError(f"the model trained on tracks of the {split} test set")
+    missing = np.setdiff1d(wanted[matched[wanted]], predicted)
+    if len(missing):
+        raise ValueError(
+            f"{len(missing)} matched {split} test tracks have no prediction"
+        )

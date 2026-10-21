@@ -192,3 +192,39 @@ def test_published_pools_and_validation_sets(track_table):
     both_train = splits.training_pool(track_table, "both-train")
     assert not np.isin(both_train, ours).any()
     assert len(ours) == 77898
+
+
+@pytest.mark.parametrize(
+    ("pool", "predicted", "split", "message"),
+    [
+        ([0, 2], [1, 3, 4], "ours", None),
+        (
+            [0, 2],
+            [3, 4],
+            "ours",
+            "1 matched ours test tracks have no prediction",
+        ),
+        (
+            [0, 1, 2],
+            [1, 3, 4],
+            "ours",
+            "trained on tracks of the ours test set",
+        ),
+        ([0, 1, 2], [3, 4], "official", None),
+    ],
+)
+def test_check_scorable(pool, predicted, split, message):
+    t = _pool_table()
+    matched = np.ones(len(t), bool)
+    args = (t, np.array(pool), matched, np.array(predicted), split)
+    if message is None:
+        splits.check_scorable(*args)
+    else:
+        with pytest.raises(ValueError, match=message):
+            splits.check_scorable(*args)
+
+
+def test_unmatched_tracks_need_no_prediction():
+    t = _pool_table()
+    matched = np.array([True, False, True, True, True])
+    splits.check_scorable(t, np.array([0, 2]), matched, np.array([4]), "ours")

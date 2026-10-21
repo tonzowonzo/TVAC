@@ -83,29 +83,51 @@ def clip_physics(
     hdf_path: str | os.PathLike,
     video_dir: str | os.PathLike,
     track_indices: Iterable[int],
-    clip: hdf5.Clip | None = None,
 ) -> dict[int, dict[str, float]]:
-    """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
+    """Reads a clip's HDF5 file and computes `track_physics`.
 
-    Features that cannot be computed (no HDF5 file or match, too few blobs)
-    are left out of a track's dict, so they become NaN in a table.
+    An unreadable HDF5 file leaves the heat features out, as a missing one
+    does.
 
     Args:
         meta: The clip's LILA metadata.
         hdf_path: The clip's raw HDF5 file.
         video_dir: Directory holding the clip's MP4s.
         track_indices: Indices into `meta["tracks"]`.
-        clip: The clip, if already read from `hdf_path`.
+
+    Returns:
+        Track index → feature name → value.
+    """
+    try:
+        clip = hdf5.read_clip(hdf_path)
+    except OSError:
+        clip = None
+    return track_physics(meta, clip, video_dir, track_indices)
+
+
+def track_physics(
+    meta: dict[str, Any],
+    clip: hdf5.Clip | None,
+    video_dir: str | os.PathLike,
+    track_indices: Iterable[int],
+) -> dict[int, dict[str, float]]:
+    """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
+
+    Features that cannot be computed (no clip or match, too few blobs) are
+    left out of a track's dict, so they become NaN in a table.
+
+    Args:
+        meta: The clip's LILA metadata.
+        clip: The clip's raw frames and tracks, or None if unavailable.
+        video_dir: Directory holding the clip's MP4s.
+        track_indices: Indices into `meta["tracks"]`.
 
     Returns:
         Track index → feature name → value.
     """
     fps = meta["frame_rate"]
-    if clip is None:
-        try:
-            clip = hdf5.read_clip(hdf_path)
-        except OSError:
-            clip = None
+    if clip is not None and not len(clip.thermals):
+        clip = None
     if clip is not None:
         scale = thermal.kelvin_scale(clip.thermals[0])
         context = heat.clip_context(
