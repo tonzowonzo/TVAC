@@ -51,11 +51,11 @@ for ≥ 50% of the piece's frames.
 | `animal` | overlaps human-labelled animal track(s) of one species | that species |
 | `conflict` | overlaps animal tracks of different species | excluded |
 | `clip-animal` | overlaps only false-positive tracks, piece is **hot** (median ≥ 1.0 K) and the clip's human label names exactly one species | that species |
-| `fp` | overlaps only false-positive tracks and is cold, or the clip names no animal | false-positive |
-| `fp-but-hot` | overlaps only false-positive tracks, is hot, but the clip names several (or no) species | excluded |
-| `new-fp` | overlaps nothing, the clip names no animal, piece is cold | false-positive |
+| `fp` | overlaps only false-positive tracks, and is cold or the clip names no animal | false-positive |
+| `fp-but-hot` | overlaps only false-positive tracks, is hot, and the clip names several species | excluded |
+| `new-fp` | overlaps nothing, the clip names no animal, piece is cold (or its heat is unknown) | false-positive |
 | `other` | overlaps an excluded-tag track | excluded |
-| `unmatched` | overlaps nothing while the clip names an animal | excluded |
+| `unmatched` | anything else, e.g. overlaps nothing while the clip names an animal | excluded |
 
 `changed = True` only when a modelled label actually moves (e.g. false-positive → possum). Moving excluded tags to
 "excluded" is not a change.
@@ -69,7 +69,7 @@ animal track ended): 2,600 excluded, 64 (2.4%) wrongly an animal (warm footprint
 **Repair (2,000 test clips, r1):** 99.8% of animal frames still covered by a piece with the same species; 0 of 121
 merges join two different labelled species.
 
-**Against Tim's 71 votes on confidently-wrong false positives:**
+**Against Tim's gallery votes on confidently-wrong false positives** (71 cards plus 8 reference cards; one "box on the animal" track could not be matched):
 
 | Tim's vote | → false-positive | → animal |
 |---|---|---|
@@ -78,13 +78,15 @@ merges join two different labelled species.
 | box on the animal (14) | 4 | 9 (several split off a cold tail) |
 | partial / tracking failure (32) | 16 | 16 |
 
-When the tools turn an original false-positive into an animal, they are right 93% of the time.
+On these cards, when the tools turn an original false-positive into an animal they are right 93% of the time. The
+cards were hand-picked model errors, not a random sample, and the blind review below shows heat-only flips are much
+less reliable in general.
 
 ## Known limitations
 
 - **Heat-only splitting rarely cuts partial tracks:** 3 of 32 in Tim's votes. In those tracks the tracker usually
   drifts onto another warm object, so the heat doesn't drop. Stage 3a tests full-frame V-JEPA appearance for this.
-- **`HOT_K` = 1.0 K is a judgement call.** Pieces just above it (1.0–1.5 K) in single-species clips become that species.
+- **`HOT_K` = 1.0 K (the same value as repair's `COLD_K`) is a judgement call.** Pieces just above it (1.0–1.5 K) in single-species clips become that species.
   The ledger keeps `heat_K`, so a stricter cut can be applied later without re-running anything.
 - **`clip-animal` relies on single-species clips.** In multi-species clips the piece stays excluded rather than guessing.
 - These are label decisions, not ground truth. Model scores are still reported against the original Cacophony labels
@@ -122,7 +124,7 @@ Rules used: animal 164,257, fp 65,225, other 44,283, clip-animal 6,301, unmatche
 Almost every change is a Cacophony **false-positive** track becoming an animal through the `clip-animal` rule (hot, in a
 single-species clip). The largest group is false-positive → bird. Heat is the only evidence for these switches so far.
 
-## Second piece of evidence: full-frame V-JEPA animal-ness (in review)
+## Second piece of evidence: full-frame V-JEPA animal-ness
 
 V-JEPA 2.1 is run on whole frames (384×288, 16-frame windows) and its patch tokens are pooled inside each track's box,
 giving an appearance vector per tubelet (2 frames). A logistic-regression probe, cross-validated by site on 5,060
@@ -141,5 +143,18 @@ around the box, so a false-positive track next to an animal can look animal-like
 
 As an extra rule, a `clip-animal` flip is rejected when mean animal-ness is below 0.5, and a cold `fp` piece in a
 single-species clip is rescued when it is at least 0.8. On those test clips this rejects 161 of the heat-only flips and
-rescues 10. Against Tim's votes it is slightly better than heat alone, but it breaks 2 votes through context leakage,
-so a blind review of 40 disagreements decides whether it goes into the ledger.
+rescues 10. Against the gallery votes it is slightly better than heat alone, but it breaks 2 votes through context
+leakage.
+
+**Blind review (40 cards, shuffled, no model output shown):**
+
+| group | on the animal | partly | not on an animal |
+|---|---|---|---|
+| heat says animal, V-JEPA rejects (30) | 1 | 5 | 24 |
+| both say animal (6) | 4 | 2 | 0 |
+| cold piece V-JEPA would rescue (4) | 0 | 3 | 1 |
+
+Where they disagree, V-JEPA is right: 24 of 30 heat-only flips were not on an animal. The rejection rule therefore
+goes into the ledger and the rescue rule does not. These thresholds and the probe were fitted on test clips. The
+ledger version will use a probe trained on training-split clips only. Neither v2 nor B was trained on ledger labels;
+both use the original Cacophony labels.

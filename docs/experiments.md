@@ -77,7 +77,7 @@ v2 results: 76.8 on the Cacophony split, 72.7 on ours. **B** (all of Cacophony's
 
 ## 5. False positives
 
-The physics model's weight drops to zero once V-JEPA is fine-tuned. The main remaining gap was false-positive
+Once V-JEPA is fine-tuned the physics model adds little (validation weight 0.1 for v2, 0 for B). The main remaining gap was false-positive
 (82 vs Cacophony's 97).
 
 - An error gallery of 110 confident errors showed ~10% label errors, mostly human/vehicle and bird. Labels are not
@@ -96,14 +96,14 @@ genuine tracking failures.
 | diagnostics on Cacophony's tracker | 7.2% fragmentation, 10% duplicate or overlapping tracks |
 | new classical tracker from scratch | failed: 77.5% / 67.8% animal-frame coverage, 2–4× too many tracks |
 | **repair** of Cacophony's tracks (heat change-point split, fragment merge, flags) | 99.8% animal-frame coverage, 0 bad merges in 121 |
-| label transfer onto repaired tracks | 93% precision on false-positive → animal flips (Tim's votes) |
+| label transfer onto repaired tracks | 93% precision on false-positive → animal flips in the gallery votes; a blind review later showed heat-only flips are mostly wrong where V-JEPA disagrees |
 | full-frame V-JEPA animal-ness | AUC 0.985 per tubelet, 0.97 on Tim's "box on animal" votes |
 
 See [labels.md](labels.md) for the rules and the provenance ledger.
 
 ## Open threads
 
-- Blind review of 40 heat-vs-V-JEPA disagreements, to decide whether animal-ness joins the label rules.
+- Rebuild the ledger with the V-JEPA animal-ness gate (full-frame features for the 2,680 affected clips are being extracted).
 - A clean animal-ness probe trained on full-frame features from training-split clips (extraction running).
 - Use animal-ness inside tracker association (stage 3b).
 - Resume B from epoch 2. It was still improving when paused.

@@ -59,10 +59,10 @@ cd TVAC
 uv sync
 ```
 
-Run the linters and tests with:
+Run the linters with:
 
 ```bash
-uv run ruff check && uv run ruff format --check && uv run pytest
+uv run ruff check && uv run ruff format --check
 ```
 
 ### Data

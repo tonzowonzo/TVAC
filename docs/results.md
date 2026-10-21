@@ -26,8 +26,9 @@ overfit, so a single prior-correction knob ("A1") is used.
 | **B** | all of Cacophony's training split (171,771 tracks) | Cacophony split only, because its training data includes sites from our test half |
 
 Both models are V-JEPA 2.1 ViT-B with the top 8 of 12 blocks fine-tuned, a full-token attentive head, 17 classes and
-label smoothing 0.1. Their outputs are fused with a physics LightGBM model, then clip pooling and visit smoothing
-are applied. B was stopped after 2 fine-tuning epochs while validation was still climbing (0.816 → 0.827).
+label smoothing 0.1. Their outputs are fused with a physics LightGBM model (validation picks a physics weight of
+0.1 for v2 and 0 for B), then clip pooling and visit smoothing are applied. B was paused after 2 fine-tuning epochs to
+free the GPU, although validation was still climbing (0.816 → 0.827) and the one-epoch-at-a-time rule says continue.
 
 ## Cacophony split (16 classes)
 
@@ -38,8 +39,12 @@ are applied. B was stopped after 2 fine-tuning epochs while validation was still
 | TVAC v2 | 76.8 |
 | **TVAC B** | **81.7** |
 
-B vs v2: +4.8 [+1.5, +9.5]. "Best case" divides each of Cacophony's recalls by the fraction of tracks it did not
-mark unidentified, which assumes every abstention would have been right.
+B vs v2: +4.8 [+1.5, +9.5]. "Best case" is Cacophony's recall over only the tracks it did not mark unidentified
+(each recall divided by its non-abstained fraction).
+
+The 16-class mean leaves out the 457 insect test tracks, but a prediction of insect on any other track counts as an
+error. Clip pooling and visit smoothing use the other tracks in the same clip and visits within ±5 minutes at the same
+camera. Cacophony's published numbers are per track, so this context is an advantage they did not use.
 
 | class | n | Cacophony | Cacophony best | v2 | B |
 |---|---:|---:|---:|---:|---:|
@@ -62,7 +67,7 @@ mark unidentified, which assumes every abstention would have been right.
 
 Deer (75 tracks), kiwi (23) and sheep (123) are small, so their per-class numbers are noisy.
 
-## Our split (unseen sites, 16 classes present)
+## Our split (unseen sites, 16 classes present: insect in, wallaby out)
 
 v2: **72.7** (fixed post-processing 68.6; A1 gain +4.2 [+3.3, +5.2]).
 
@@ -78,6 +83,7 @@ that setting.
 - **False-positive (82 vs Cacophony's 97).** Tim reviewed 71 confidently wrong false-positive tracks: 45% were
   partial tracks (the tracker lost or drifted off the animal), 34% were false-positive tracks with an animal elsewhere
   in the frame, 20% had the box really on an animal (the label is wrong), and 1 was a genuine model error on noise.
-  The gap is tracking and labelling convention, not the model being fooled. See [labels.md](labels.md).
+  These were hand-picked confident errors, not a random sample, but they point to tracking and labelling convention
+  rather than the model being fooled. See [labels.md](labels.md).
 - **Bird and rodent** lose 3–7 points to Cacophony. These are the two largest classes after false-positive.
 - **Clip level:** mean clip recall is 78.2 on the Cacophony split and 78.3 on ours (v2).
