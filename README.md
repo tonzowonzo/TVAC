@@ -46,8 +46,8 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
   validation improves.
 - **Labels** are repaired without using the labels themselves (heat change-point splits, fragment merges), then
   transferred back onto the repaired tracks by rule. Ledger v2 only turns a hot Cacophony false-positive into an
-  animal when full-frame V-JEPA agrees there is an animal in the box (850 verified relabels instead of 6,294; tuned
-  and checked on 119 manually reviewed tracks). [docs/labels.md](docs/labels.md) describes the rules and the provenance ledger. The
+  animal when full-frame V-JEPA agrees there is an animal in the box (869 relabels instead of 6,294; tuned and
+  checked on 119 manually reviewed tracks). [docs/labels.md](docs/labels.md) describes the rules and the provenance ledger. The
   published models were trained on the original labels.
 
 [docs/experiments.md](docs/experiments.md) is the log of what was tried and what did and didn't help.
@@ -103,7 +103,7 @@ Everything goes under `data/`, which is git-ignored. `scripts/download_hdf5.sh` 
 
 Ported from the research workspace with tests against the published outputs: track table and splits, physics
 features, fusion scores (`tests/test_parity.py`) and the v1 label ledger reproduce exactly, and full-frame features to
-float precision (cosine ≥ 0.999).
+float precision (cosine ≥ 0.999 on the checked clips).
 Ledger v2 is built; retraining on its labels is the next experiment (see the open threads in
 [docs/experiments.md](docs/experiments.md)).
 
