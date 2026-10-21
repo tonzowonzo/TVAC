@@ -31,3 +31,8 @@ def test_gaps_and_reversal():
     assert f["turn_med"] == pytest.approx(0.0)
     assert f["turn_mean"] == pytest.approx(np.pi / 3)
     assert f["straightness"] == pytest.approx(0.0)
+
+
+def test_single_point_is_rejected():
+    with pytest.raises(ValueError, match="at least 2"):
+        motion.point_features([(1, 1, 0)], 9, 160, 120)

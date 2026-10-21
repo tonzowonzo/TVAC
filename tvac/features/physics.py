@@ -1,4 +1,14 @@
-"""All hand-made track features for one clip, in the published column order."""
+"""All hand-made track features for one clip, in the published column order.
+
+Known quirks, kept so the features match the published models:
+
+* The MP4s are the HDF5 frames with a 1 px border cropped (158 × 118), but
+  metadata points are in the 160 × 120 HDF5 frame, so blob windows sit 1 px
+  off and edge distances use the MP4 size.
+* The normal MP4 is contrast-stretched per frame, so blob contrast and peak
+  values are 8-bit units, not kelvin.
+* `n_tracks_clip` counts human-tagged tracks, not tracker output.
+"""
 
 import os
 from collections.abc import Iterable
@@ -66,7 +76,6 @@ HEAT_COLUMNS = (
     "hdf_ffc_frac",
 )
 PHYSICS_COLUMNS = MOTION_COLUMNS + BLOB_COLUMNS + HEAT_COLUMNS
-MIN_MATCHED_BOXES = 3
 
 
 def clip_physics(
@@ -77,8 +86,8 @@ def clip_physics(
 ) -> dict[int, dict[str, float]]:
     """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
 
-    Features that cannot be computed (no HDF5 match, too few blobs) are left
-    out of a track's dict, so they become NaN in a table.
+    Features that cannot be computed (no HDF5 file or match, too few blobs)
+    are left out of a track's dict, so they become NaN in a table.
 
     Args:
         meta: The clip's LILA metadata.
@@ -90,9 +99,12 @@ def clip_physics(
         Track index → feature name → value.
     """
     fps = meta["frame_rate"]
-    clip = hdf5.read_clip(hdf_path)
-    scale = thermal.kelvin_scale(clip.thermals[0])
-    context = heat.clip_context(clip.start_time, clip.model, clip.thermals[0])
+    clip = hdf5.read_clip(hdf_path) if os.path.exists(hdf_path) else None
+    if clip is not None:
+        scale = thermal.kelvin_scale(clip.thermals[0])
+        context = heat.clip_context(
+            clip.start_time, clip.model, clip.thermals[0]
+        )
     filtered = blobs.read_gray_video(
         os.path.join(video_dir, meta["filtered_video_filename"])
     )
@@ -103,16 +115,24 @@ def clip_physics(
         f = motion.point_features(points, fps, meta["width"], meta["height"])
         f["n_tracks_clip"] = len(meta["tracks"])
         f.update(blobs.track_blob_features(filtered, raw, points, fps))
-        f.update(context)
-        match = hdf5.match_track(clip.tracks, points[0])
-        if match is not None and len(match.regions) >= MIN_MATCHED_BOXES:
-            regions = crops.usable_regions(
-                match.regions, len(clip.thermals), clip.ffc_frames
-            )
-            f.update(
-                heat.track_heat_features(
-                    clip.thermals, regions, clip.ffc_frames, scale
-                )
-            )
+        if clip is not None:
+            f.update(context)
+            f.update(_heat(clip, points[0], scale))
         out[i] = {k: float(v) for k, v in f.items() if not np.isnan(v)}
     return out
+
+
+def _heat(
+    clip: hdf5.Clip, first_point: list[float], scale: float
+) -> dict[str, float]:
+    match = hdf5.match_track(clip.tracks, first_point)
+    if match is None or len(match.regions) < crops.MIN_CLEAN_FRAMES:
+        return {}
+    regions = crops.usable_regions(
+        match.regions, len(clip.thermals), clip.ffc_frames
+    )
+    if not len(regions):
+        return {}
+    return heat.track_heat_features(
+        clip.thermals, regions, clip.ffc_frames, scale
+    )

@@ -12,7 +12,7 @@ def _frame(x1=70, y1=50, x2=80, y2=56, value=200):
 
 def test_blob_stats_measures_the_nearest_blob():
     filtered = _frame()
-    filtered[10:12, 140:142] = 250
+    filtered[52:54, 96:98] = 250
     raw = filtered.copy()
     raw[raw == 0] = 40
     values = blobs.blob_stats(filtered, raw, 75, 53)

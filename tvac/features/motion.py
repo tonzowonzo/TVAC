@@ -13,7 +13,7 @@ def point_features(
     """Summarises how a track moves through the frame.
 
     Args:
-        points: `(x, y, frame)` centre points, in frame order, at least 3.
+        points: `(x, y, frame)` centre points, in frame order.
         fps: Clip frame rate.
         width: Frame width in pixels.
         height: Frame height in pixels.
@@ -21,7 +21,12 @@ def point_features(
     Returns:
         Speed (px/s), acceleration, turning, straightness, extent, position
         and edge-distance statistics, keyed by feature name.
+
+    Raises:
+        ValueError: If there are fewer than 2 points.
     """
+    if len(points) < 2:
+        raise ValueError("need at least 2 points")
     p = np.asarray(points, dtype=float)
     xy, frames = p[:, :2], p[:, 2]
     dt = np.maximum(np.diff(frames), 1) / fps
