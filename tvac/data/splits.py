@@ -176,3 +176,82 @@ def balanced_val_split(
     return np.where(tracks["clip"].isin(val_clips), "val", "train").astype(
         object
     )
+
+
+@functools.cache
+def evaluation_excluded_sites() -> frozenset[int]:
+    """Sites left out of our split's evaluation.
+
+    Wallaby occurs only at these 3 sites, all in our test half, so v2 trains
+    on their official-train tracks and they cannot count as unseen.
+    """
+    sites = json.loads(_split_file("our_split_excluded_sites.json").read_text())
+    return frozenset(sites["wallaby_only_sites"])
+
+
+Pool = Literal["official-train", "both-train"]
+
+
+def training_pool(tracks: pd.DataFrame, pool: Pool) -> np.ndarray:
+    """Rows a model may train or validate on.
+
+    Args:
+        tracks: Track table with `test`, `official`, `label` and `site`.
+        pool: "official-train" (model B: Cacophony's whole training split)
+            or "both-train" (model v2: the training part of both splits,
+            plus official-train wallaby tracks, all at the wallaby-only
+            sites).
+
+    Returns:
+        Row indices.
+
+    Raises:
+        ValueError: For an unknown pool.
+    """
+    official_train = tracks["official"] == "train"
+    if pool == "official-train":
+        keep = official_train
+    elif pool == "both-train":
+        keep = (~tracks["test"] & official_train) | (
+            (tracks["label"] == "wallaby") & official_train
+        )
+    else:
+        raise ValueError(f"unknown pool {pool}")
+    return np.where(keep.to_numpy())[0]
+
+
+TestSplit = Literal["official", "ours", "both"]
+
+
+def test_rows(tracks: pd.DataFrame, split: TestSplit) -> np.ndarray:
+    """Test rows of the official split, ours (minus excluded sites), or both."""
+    official = (tracks["official"] == "test").to_numpy()
+    ours = (
+        tracks["test"] & ~tracks["site"].isin(evaluation_excluded_sites())
+    ).to_numpy()
+    mask = {"official": official, "ours": ours, "both": official | ours}[split]
+    return np.where(mask)[0]
+
+
+ValSplit = Literal["frozen-v2", "frozen-b", "balanced"]
+
+
+def val_mask(
+    tracks: pd.DataFrame, rows: np.ndarray, val: ValSplit
+) -> np.ndarray:
+    """Which pool rows are validation.
+
+    Args:
+        tracks: Track table.
+        rows: Pool rows, from `training_pool`.
+        val: A published frozen set or a new `balanced_val_split`.
+
+    Returns:
+        Bool array aligned with `rows`.
+    """
+    pool = tracks.iloc[rows]
+    if val == "balanced":
+        return balanced_val_split(pool) == "val"
+    keys = frozen_val_tracks(val.removeprefix("frozen-"))
+    pairs = zip(pool["clip"], pool["track"], strict=True)
+    return np.array([p in keys for p in pairs], bool)

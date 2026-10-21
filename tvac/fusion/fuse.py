@@ -120,7 +120,7 @@ def tune(
         published models, and then to the smallest τ.
 
     Raises:
-        ValueError: If no validation class has at least 20 tracks.
+        ValueError: If no validation class has at least `min_tracks` tracks.
     """
 
     def score(pred: np.ndarray) -> float:

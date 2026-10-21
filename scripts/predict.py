@@ -1,6 +1,6 @@
 """Class probabilities for the test tracks of one run, from EMA weights.
 
-Usage: python scripts/predict.py --run runs/b --checkpoint ft2 --split official
+Usage: python scripts/predict.py --run runs/b --checkpoint ft2 --split both
 """
 
 import argparse
@@ -11,6 +11,7 @@ import pandas as pd
 import torch
 
 from tvac.data import classes
+from tvac.data import splits
 from tvac.models import augment
 from tvac.models import head as head_lib
 from tvac.models import infer
@@ -18,14 +19,6 @@ from tvac.models import train
 from tvac.models import vjepa
 
 CHUNK = 4096
-
-
-def test_rows(tracks: pd.DataFrame, split: str) -> np.ndarray:
-    """Rows scored on: "official", "ours" or "both" test sets."""
-    official = (tracks["official"] == "test").to_numpy()
-    ours = tracks["test"].to_numpy()
-    mask = {"official": official, "ours": ours, "both": official | ours}[split]
-    return np.where(mask)[0]
 
 
 def main() -> None:
@@ -44,7 +37,7 @@ def main() -> None:
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     matched = np.load(args.run / "matched.npy")
     crops = np.load(args.run / "crops.npy", mmap_mode="r")
-    rows = test_rows(tracks, args.split)
+    rows = splits.test_rows(tracks, args.split)
     rows = rows[matched[rows]]
     encoder = vjepa.build_encoder(args.size)
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
