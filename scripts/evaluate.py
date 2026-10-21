@@ -1,0 +1,112 @@
+"""Fuses V-JEPA and physics, tunes post-processing on validation, scores test.
+
+Usage:
+  python scripts/evaluate.py --run runs/b --checkpoint ft2
+  python scripts/evaluate.py --run runs/v2 --checkpoint ft3 --our-split
+"""
+
+import argparse
+import dataclasses
+import json
+import pathlib
+
+import numpy as np
+import pandas as pd
+
+from tvac.data import classes
+from tvac.evaluation import metrics
+from tvac.features import physics
+from tvac.fusion import fuse
+from tvac.fusion import physics_model
+
+
+def main() -> None:
+    """Prints and writes the scores and per-track predictions."""
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--run", type=pathlib.Path, required=True)
+    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument(
+        "--our-split",
+        action="store_true",
+        help="also score our site-disjoint split (only valid if the model "
+        "never trained on our test sites)",
+    )
+    ap.add_argument("--min-val-tracks", type=int, default=20)
+    args = ap.parse_args()
+
+    tracks = pd.read_parquet(args.run / "tracks.parquet")
+    feats = pd.read_parquet(args.run / "physics.parquet")
+    y = tracks["label"].map(classes.CLASSES.index).to_numpy()
+    meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
+    val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
+    test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
+    pool = np.load(args.run / "tube_rows.npy")
+    train_rows = np.setdiff1d(pool, val["rows"])
+    n_classes = len(classes.CLASSES)
+    fp = classes.CLASSES.index("false-positive")
+
+    x = feats[list(physics.PHYSICS_COLUMNS)]
+    model = physics_model.PhysicsModel().fit(x.iloc[train_rows], y[train_rows])
+    phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
+    phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
+    prior = fuse.log_prior(y[train_rows], n_classes)
+    params = fuse.tune(
+        y[val["rows"]],
+        val["P"],
+        phys_val,
+        meta.iloc[val["rows"]].reset_index(drop=True),
+        prior,
+        fp,
+        min_tracks=args.min_val_tracks,
+    )
+    pred = fuse.predict(
+        params,
+        test["P"],
+        phys_test,
+        meta.iloc[test["rows"]].reset_index(drop=True),
+        prior,
+        fp,
+    )
+    print(f"tuned on validation: {params}")
+
+    rows = test["rows"]
+    scores = {}
+    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
+    masks = {"cacophony": (tracks["official"] == "test").to_numpy()[rows]}
+    if args.our_split:
+        wallaby_sites = set(tracks.loc[tracks["label"] == "wallaby", "site"])
+        ours = tracks["test"] & ~tracks["site"].isin(wallaby_sites)
+        masks["ours"] = ours.to_numpy()[rows]
+    for name, m in masks.items():
+        yt, pt = y[rows][m], pred[m]
+        cls = caco if name == "cacophony" else np.unique(yt)
+        scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
+        per_class = {
+            classes.CLASSES[c]: round(100 * float((pt[yt == c] == c).mean()), 1)
+            for c in cls
+            if (yt == c).any()
+        }
+        print(f"{name}: mean recall {scores[name]:.1f} over {m.sum()} tracks")
+        print("  " + "  ".join(f"{k}={v:.0f}" for k, v in per_class.items()))
+    if "cacophony" in scores:
+        print(
+            f"Cacophony published {metrics.cacophony_mean():.1f}, "
+            f"best case {metrics.cacophony_mean(best_case=True):.1f}"
+        )
+    pd.DataFrame(
+        {
+            "row": rows,
+            "label": y[rows],
+            "pred": pred,
+            "site": meta["site"].to_numpy()[rows],
+        }
+    ).to_parquet(args.run / f"{args.checkpoint}_preds.parquet")
+    (args.run / f"{args.checkpoint}_scores.json").write_text(
+        json.dumps(
+            dict(params=dataclasses.asdict(params), scores=scores), indent=1
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

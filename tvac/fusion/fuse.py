@@ -102,6 +102,7 @@ def tune(
     tracks: pd.DataFrame,
     prior: np.ndarray,
     fp_class: int,
+    min_tracks: int = 20,
 ) -> FusionParams:
     """Grid-searches w, b1, b2, then τ, for validation mean recall.
 
@@ -112,6 +113,7 @@ def tune(
         tracks: Validation tracks with `clip`, `site` and `t`.
         prior: Output of `log_prior`.
         fp_class: Index of false-positive.
+        min_tracks: Classes with fewer validation tracks are not scored.
 
     Returns:
         The best settings. Ties go to the largest (w, b1, b2), as in the
@@ -122,7 +124,7 @@ def tune(
     """
 
     def score(pred: np.ndarray) -> float:
-        return metrics.mean_recall(labels, pred, min_n=20)
+        return metrics.mean_recall(labels, pred, min_n=min_tracks)
 
     best: FusionParams | None = None
     best_score = -1.0
@@ -134,7 +136,9 @@ def tune(
         if s >= best_score:
             best, best_score = p, s
     if best is None:
-        raise ValueError("no validation class has at least 20 tracks")
+        raise ValueError(
+            f"no validation class has at least {min_tracks} tracks"
+        )
     logp = pooled_logp(best, p_vjepa, p_physics, tracks, fp_class)
     tau = max(TAU_GRID, key=lambda t: score((logp - t * prior).argmax(1)))
     return dataclasses.replace(best, tau=float(tau))
