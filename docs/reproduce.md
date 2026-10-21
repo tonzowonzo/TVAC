@@ -77,3 +77,23 @@ validation and test see slightly different framing.
 
 The published scores can be checked without retraining from the saved
 probabilities: `TVAC_RUNS=<runs> uv run pytest tests/test_parity.py`.
+
+## 5. Label ledger
+
+```bash
+uv run python scripts/build_ledger.py --data data --rules v1 --out runs/labels/v1
+```
+
+reproduces the published v1 ledger. Ledger v2 also needs full-frame animal-ness (see [labels.md](labels.md)):
+
+```bash
+uv run python scripts/extract_fullframe.py --data data --out runs/fullframe --clips clip_ids.txt
+uv run python scripts/score_animalness.py --data data --features runs/fullframe \
+    --out runs/fullframe/animalness.parquet
+uv run python scripts/build_ledger.py --data data --rules v2 \
+    --animalness runs/fullframe/animalness.parquet --out runs/labels/v2
+```
+
+`clip_ids.txt` must list every clip with a candidate false-positive → animal flip (the v1 ledger's `clip-animal`
+clips) plus enough training-split clips to train the probe; the published run used 17,309 clips (≈ 4 h on an RTX
+3090). Clips without features get no flips (`clip-animal-unverified`).
