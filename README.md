@@ -17,13 +17,13 @@ Cacophony's official test split, 16 classes, mean per-class recall:
 |---|---|
 | Cacophony's published classifier | 71.1 |
 | Cacophony, best case (abstentions removed) | 75.5 |
-| TVAC v2 (trained on tracks in both splits' train sets) | 76.8 |
+| TVAC v2 (trained on tracks in both splits' train sets) | 77.2 |
 | **TVAC B (trained on Cacophony's full train split)** | **81.7** |
 
-TVAC B beats Cacophony on 13 of 16 classes. It still loses on bird (75 vs 82), false-positive (82 vs 97) and rodent
+TVAC B beats Cacophony on 13 of 16 classes. It still loses on bird (76 vs 82), false-positive (86 vs 97) and rodent
 (84 vs 87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
 [docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites unseen in training), v2 scores
-72.7. Full numbers, intervals and caveats are in [docs/results.md](docs/results.md).
+72.1. Full numbers, intervals and caveats are in [docs/results.md](docs/results.md).
 
 ## How it works
 
@@ -54,16 +54,20 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
 Requires Linux, Python 3.12, [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU (developed on a 24 GB RTX 3090).
 
 ```bash
-git clone git@github.com:tonzowonzo/TVAC.git
+git clone --recurse-submodules git@github.com:tonzowonzo/TVAC.git
 cd TVAC
 uv sync
 ```
 
-Run the linters with:
+Run the linters and tests with:
 
 ```bash
-uv run ruff check && uv run ruff format --check
+uv run ruff check && uv run ruff format --check && uv run pytest
 ```
+
+Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`). The V-JEPA 2 model code is the
+pinned submodule `third_party/vjepa2`; the ViT-B checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt`) downloads to the torch
+hub cache on first use.
 
 ### Data
 
@@ -93,11 +97,11 @@ Everything goes under `data/`, which is git-ignored.
 The code is being ported from a research workspace, one pull request per package, each with tests.
 
 - [x] scaffold and docs
-- [ ] `tvac.data` with split reproduction tests
-- [ ] `tvac.features`
-- [ ] `tvac.models` with a synthetic smoke test
-- [ ] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions (81.7 / 76.8)
-- [ ] `tvac.labels` with identity and fragment tests
+- [x] `tvac.data` with split reproduction tests
+- [x] `tvac.features` with a golden test against the published features
+- [x] `tvac.models` with a synthetic smoke test
+- [x] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions
+- [x] `tvac.labels` with identity and fragment tests and a golden test against the published ledger
 - [ ] `tvac.tracking` + `tvac.tools`
 - [ ] end-to-end reproduction guide
 

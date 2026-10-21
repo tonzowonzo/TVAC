@@ -1,0 +1,137 @@
+"""Reading Cacophony's raw HDF5 clips and their track boxes.
+
+Each clip file holds `frames/thermals` (uint16, frames × 120 × 160) and, per
+track, `tracks/<id>/regions` with one row per frame:
+`[x1, y1, x2, y2, frame, mass, _]`.
+"""
+
+import dataclasses
+import os
+
+import h5py
+import numpy as np
+
+CENTRE_TOLERANCE_PX = 1.01
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class HdfTrack:
+    """One Cacophony track as stored in the HDF5 file.
+
+    Attributes:
+        id: Cacophony track id.
+        regions: int64 array (n_frames, 7) of boxes, one row per frame.
+        human_tags: Raw human tags, possibly empty.
+        human_confidence: Confidence of the human tag, NaN if absent.
+        ai_tag: Cacophony's own classifier tag, if any.
+    """
+
+    id: int
+    regions: np.ndarray
+    human_tags: tuple[str, ...]
+    human_confidence: float
+    ai_tag: str | None
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class Clip:
+    """One raw thermal clip.
+
+    Attributes:
+        id: LILA clip id.
+        thermals: uint16 array (n_frames, height, width).
+        ffc_frames: Frames recorded during flat-field correction.
+        start_time: ISO 8601 start time with the camera's UTC offset.
+        model: Camera model, e.g. "lepton3" or "lepton3.5".
+        tracks: The clip's tracks in HDF5 key order, i.e. sorted by id as
+            a string ("10" before "2").
+    """
+
+    id: int
+    thermals: np.ndarray
+    ffc_frames: np.ndarray
+    start_time: str
+    model: str
+    tracks: tuple[HdfTrack, ...]
+
+
+def _human_tags(attrs: h5py.AttributeManager) -> tuple[str, ...]:
+    tags = tuple(str(t) for t in np.atleast_1d(attrs.get("human_tags", [])))
+    if not tags and attrs.get("human_tag") is not None:
+        tags = (str(attrs["human_tag"]),)
+    return tags
+
+
+def read_clip(path: str | os.PathLike, frames: bool = True) -> Clip:
+    """Reads a clip file.
+
+    Args:
+        path: Path to `<clip_id>.hdf5`.
+        frames: If False, skips loading the thermal frames and returns an
+            empty array for them.
+
+    Returns:
+        The clip.
+    """
+    with h5py.File(path, "r") as f:
+        thermals = (
+            f["frames/thermals"][:]
+            if frames
+            else np.empty((0, 0, 0), np.uint16)
+        )
+        tracks = tuple(
+            HdfTrack(
+                id=int(g.attrs.get("id", -1)),
+                regions=g["regions"][:].astype(np.int64),
+                human_tags=_human_tags(g.attrs),
+                human_confidence=float(
+                    g.attrs.get("human_tag_confidence", np.nan)
+                ),
+                ai_tag=(
+                    str(g.attrs["ai_tag"]) if "ai_tag" in g.attrs else None
+                ),
+            )
+            for g in (f["tracks"][k] for k in f["tracks"])
+        )
+        return Clip(
+            id=int(f.attrs["clip_id"]),
+            thermals=thermals,
+            ffc_frames=np.asarray(f.attrs.get("ffc_frames", []), np.int64),
+            start_time=str(f.attrs["start_time"]),
+            model=str(f.attrs.get("model", "")),
+            tracks=tracks,
+        )
+
+
+def match_track(
+    tracks: tuple[HdfTrack, ...], first_point: tuple[float, float, int]
+) -> HdfTrack | None:
+    """Finds the HDF5 track that matches a LILA metadata track.
+
+    The metadata's start and end frames are off by one for older clips, so
+    tracks are matched on the box centre at the first point's frame instead.
+
+    Args:
+        tracks: The clip's HDF5 tracks.
+        first_point: `(x, y, frame)` of the metadata track's first point.
+
+    Returns:
+        The longest matching track (the first in `tracks` on a tie), or None
+        if no track has a box centred within `CENTRE_TOLERANCE_PX` of the
+        point on that frame.
+    """
+    x0, y0, f0 = first_point
+    best = None
+    for t in tracks:
+        hit = t.regions[t.regions[:, 4] == int(f0)]
+        if not len(hit):
+            continue
+        cx = (hit[0, 0] + hit[0, 2]) / 2
+        cy = (hit[0, 1] + hit[0, 3]) / 2
+        close = (
+            abs(cx - x0) < CENTRE_TOLERANCE_PX
+            and abs(cy - y0) < CENTRE_TOLERANCE_PX
+        )
+        if close and (best is None or len(t.regions) > len(best.regions)):
+            best = t
+    return best

@@ -1,0 +1,127 @@
+"""V-JEPA 2.1 encoder and its pooled patch tokens for thermal track crops.
+
+The model code comes from Meta's repository, pinned as the git submodule
+`third_party/vjepa2`.
+"""
+
+import pathlib
+import sys
+from types import ModuleType
+
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+VJEPA_ROOT = pathlib.Path(__file__).resolve().parents[2] / "third_party/vjepa2"
+CHECKPOINT_URL = (
+    "https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt"
+)
+CHECKPOINT_SHA256_PREFIX = "848a77c33cc9e664"
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+PATCH = 16
+TUBELET = 2
+INPUT_RES = 224
+POOL = 2
+
+
+def _vit() -> ModuleType:
+    if not (VJEPA_ROOT / "app").is_dir():
+        raise ImportError(
+            f"V-JEPA 2 code not found at {VJEPA_ROOT}; run "
+            "`git submodule update --init`"
+        )
+    if str(VJEPA_ROOT) not in sys.path:
+        sys.path.insert(0, str(VJEPA_ROOT))
+    from app.vjepa_2_1.models import vision_transformer
+
+    return vision_transformer
+
+
+def build_encoder(size: str = "base", trainable: bool = False) -> nn.Module:
+    """Builds a randomly initialised V-JEPA 2.1 video ViT.
+
+    Args:
+        size: Architecture name in the V-JEPA code, e.g. "base" or "tiny".
+        trainable: Enables drop-path 0.1 and activation checkpointing for
+            fine-tuning.
+
+    Returns:
+        The encoder, on the CPU.
+    """
+    return getattr(_vit(), f"vit_{size}")(
+        patch_size=PATCH,
+        img_size=(384, 384),
+        num_frames=64,
+        tubelet_size=TUBELET,
+        use_sdpa=True,
+        use_SiLU=False,
+        wide_SiLU=True,
+        uniform_power=False,
+        use_rope=True,
+        img_temporal_dim_size=1,
+        interpolate_rope=True,
+        drop_path_rate=0.1 if trainable else 0.0,
+        use_activation_checkpointing=trainable,
+    )
+
+
+def checkpoint_path(
+    cache_dir: str | pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Returns the local V-JEPA 2.1 ViT-B checkpoint, downloading it if needed.
+
+    Args:
+        cache_dir: Where to keep it; defaults to torch hub's checkpoint dir.
+    """
+    root = pathlib.Path(
+        cache_dir or pathlib.Path(torch.hub.get_dir()) / "checkpoints"
+    )
+    path = root / CHECKPOINT_URL.rsplit("/", 1)[1]
+    if not path.exists():
+        root.mkdir(parents=True, exist_ok=True)
+        torch.hub.download_url_to_file(
+            CHECKPOINT_URL, str(path), hash_prefix=CHECKPOINT_SHA256_PREFIX
+        )
+    return path
+
+
+def load_pretrained(encoder: nn.Module, path: str | pathlib.Path) -> None:
+    """Loads the EMA encoder weights of an official checkpoint, strictly."""
+    state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    encoder.load_state_dict(
+        {
+            k.replace("module.", "").replace("backbone.", ""): v
+            for k, v in state["ema_encoder"].items()
+        },
+        strict=True,
+    )
+
+
+def pooled_tokens(
+    encoder: nn.Module, clips: torch.Tensor, res: int = INPUT_RES
+) -> torch.Tensor:
+    """Encodes greyscale clips and average-pools the patch grid 2×2.
+
+    Args:
+        encoder: V-JEPA encoder.
+        clips: uint8 (batch, frames, height, width) ΔT crops.
+        res: Square input resolution; crops are resized bicubically.
+
+    Returns:
+        float32 (batch, frames / 2 · (res / 32)², dim) tokens, ordered by
+        tubelet, then row, then column.
+    """
+    device = next(encoder.parameters()).device
+    b, n_frames = clips.shape[:2]
+    grid = res // PATCH
+    x = clips.to(device, non_blocking=True).float().div(255)
+    x = F.interpolate(x.flatten(0, 1)[:, None], size=(res, res), mode="bicubic")
+    x = x.clamp(0, 1).view(b, n_frames, res, res)
+    mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1, 1)
+    std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1, 1)
+    x = (x[:, None].expand(-1, 3, -1, -1, -1) - mean) / std
+    t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
+    t = F.avg_pool2d(t.permute(0, 1, 4, 2, 3).flatten(0, 1), POOL)
+    t = t.view(b, n_frames // TUBELET, -1, grid // POOL, grid // POOL)
+    return t.permute(0, 1, 3, 4, 2).reshape(b, -1, t.shape[2])

@@ -1,0 +1,91 @@
+"""Mean per-class recall, site bootstrap and Cacophony's published recalls."""
+
+from collections.abc import Callable
+from collections.abc import Sequence
+
+import numpy as np
+
+# Cacophony's published per-class recall (%) on the official test split and
+# the % of each class's tracks their classifier left unidentified.
+CACOPHONY_RECALL = {
+    "bird": (82, 7),
+    "cat": (64, 6),
+    "deer": (31, 14),
+    "dog": (47, 11),
+    "false-positive": (97, 1),
+    "hedgehog": (74, 6),
+    "human": (74, 6),
+    "kiwi": (78, 5),
+    "leporidae": (80, 6),
+    "mustelid": (58, 8),
+    "penguin": (86, 4),
+    "possum": (77, 7),
+    "rodent": (87, 3),
+    "sheep": (30, 16),
+    "vehicle": (84, 4),
+    "wallaby": (88, 4),
+}
+
+
+def mean_recall(
+    labels: np.ndarray,
+    pred: np.ndarray,
+    classes: Sequence[int] | None = None,
+    min_n: int = 1,
+) -> float:
+    """Mean per-class recall (balanced accuracy).
+
+    Args:
+        labels: True class indices.
+        pred: Predicted class indices.
+        classes: Classes to average over; default every class with at least
+            `min_n` tracks. Classes absent from `labels` are skipped.
+        min_n: Minimum tracks for a class to count when `classes` is None.
+
+    Returns:
+        Mean recall in [0, 1], or NaN if no class qualifies.
+    """
+    if classes is None:
+        found, counts = np.unique(labels, return_counts=True)
+        classes = found[counts >= min_n]
+    recalls = [
+        (pred[labels == c] == c).mean() for c in classes if (labels == c).any()
+    ]
+    return float(np.mean(recalls)) if recalls else float("nan")
+
+
+def cacophony_mean(best_case: bool = False) -> float:
+    """Cacophony's 16-class mean recall (%).
+
+    Args:
+        best_case: Recall over only the tracks they did not leave
+            unidentified.
+    """
+    vals = [
+        r / (1 - u / 100) if best_case else r
+        for r, u in CACOPHONY_RECALL.values()
+    ]
+    return float(np.mean(vals))
+
+
+def site_bootstrap(
+    sites: np.ndarray, n: int = 300, seed: int = 1
+) -> list[np.ndarray]:
+    """Index resamples that draw whole sites with replacement."""
+    unique = np.unique(sites)
+    rows = {s: np.where(sites == s)[0] for s in unique}
+    rng = np.random.default_rng(seed)
+    return [
+        np.concatenate([rows[s] for s in rng.choice(unique, len(unique))])
+        for _ in range(n)
+    ]
+
+
+def paired_delta(
+    stat: Callable[[np.ndarray], float],
+    other: Callable[[np.ndarray], float],
+    resamples: list[np.ndarray],
+) -> tuple[float, float]:
+    """95% interval of stat − other over the same resamples."""
+    d = [stat(i) - other(i) for i in resamples]
+    return float(np.nanpercentile(d, 2.5)), float(np.nanpercentile(d, 97.5))
