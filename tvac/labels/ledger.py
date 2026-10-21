@@ -45,9 +45,27 @@ _BASE_REASON = {
 
 
 def reason(
-    orig: str, new: str, rule: str, heat: float, n_src: int, was_split: bool
+    orig: str,
+    new: str,
+    rule: str,
+    heat: float,
+    n_src: int,
+    *,
+    was_split: bool,
 ) -> str:
-    """A one-sentence explanation of a piece's label."""
+    """A one-sentence explanation of a piece's label.
+
+    Args:
+        orig: Original label.
+        new: Transferred label.
+        rule: The deciding transfer rule.
+        heat: Piece heat (K) as stored in the ledger.
+        n_src: Number of original tracks merged into the piece.
+        was_split: The piece was cut out of a longer track.
+
+    Returns:
+        "<verdict>: <evidence>.[ <repair operations>]".
+    """
     hot = f"{heat:.1f} K above background"
     if rule == "fp":
         base = (
@@ -77,6 +95,8 @@ def _first_points(meta: Mapping[str, Any]) -> dict[tuple, int]:
 
 
 def _meta_index(first: dict[tuple, int], regions: np.ndarray) -> int | None:
+    if not len(regions):
+        return None
     r0 = regions[0]
     key = (
         round((r0[0] + r0[2]) / 2, 1),
@@ -106,6 +126,8 @@ def clip_rows(
         One row per repaired piece.
     """
     clip = hdf5.read_clip(hdf_path)
+    if not len(clip.thermals):
+        raise ValueError(f"clip {clip.id} has no frames")
     scale = thermal.kelvin_scale(clip.thermals[0])
     old = transfer.labelled_tracks(clip)
     first_points = _first_points(meta)
@@ -166,7 +188,9 @@ def clip_rows(
                 rule=t.rule,
                 cover=round(float(t.cover), 3),
                 changed=new != orig,
-                reason=reason(orig, new, t.rule, p.heat, len(p.src), was_split),
+                reason=reason(
+                    orig, new, t.rule, p.heat, len(p.src), was_split=was_split
+                ),
             )
         )
     return rows

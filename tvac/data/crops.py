@@ -66,3 +66,19 @@ def track_crops(
             np.uint8
         )
     return out
+
+
+def box_pixels(
+    frame: np.ndarray, x1: int, y1: int, x2: int, y2: int
+) -> np.ndarray:
+    """The pixels under a box, at least 1 × 1 when it touches the frame.
+
+    Boxes are clamped to the frame; a box wholly outside gives an empty
+    array rather than wrapping around to the far edge.
+    """
+    height, width = frame.shape[-2:]
+    ys = min(max(y1, 0), height)
+    ye = min(max(y1 + 1, y2, 0), height)
+    xs = min(max(x1, 0), width)
+    xe = min(max(x1 + 1, x2, 0), width)
+    return frame[..., ys:ye, xs:xe]

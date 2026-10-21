@@ -18,6 +18,7 @@ from collections.abc import Iterable
 import numpy as np
 
 from tvac.data import classes
+from tvac.data import crops
 from tvac.data import hdf5
 
 COVER = 0.5
@@ -52,7 +53,8 @@ class Transfer:
         label: Class, or `EXCLUDED`.
         rule: Which rule decided it.
         cover: Largest fraction of the track's frames on a matching track.
-        hot_k: The track's heat (K), NaN if no frames were given.
+        hot_k: The track's heat (K, from `hotness`); NaN if no frames were
+            given, 0.0 if none of its boxes is inside the clip.
     """
 
     label: str
@@ -99,7 +101,16 @@ def frame_match(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def hotness(regions: np.ndarray, thermals: np.ndarray, scale: float) -> float:
-    """Median box heat (K above frame median) over up to 24 boxes."""
+    """Median box heat (K above frame median) over `HOT_SAMPLES` boxes.
+
+    Args:
+        regions: Track boxes.
+        thermals: Raw frames.
+        scale: Raw units per kelvin.
+
+    Returns:
+        The median, or 0.0 if no box is inside the clip.
+    """
     n = min(HOT_SAMPLES, len(regions))
     idx = np.linspace(0, len(regions) - 1, n).round().astype(int)
     v = []
@@ -107,7 +118,7 @@ def hotness(regions: np.ndarray, thermals: np.ndarray, scale: float) -> float:
         if frame >= thermals.shape[0]:
             continue
         f = thermals[frame].astype(np.float32)
-        box = f[max(0, y1) : max(y1 + 1, y2), max(0, x1) : max(x1 + 1, x2)]
+        box = crops.box_pixels(f, x1, y1, x2, y2)
         if box.size:
             v.append((box.max() - np.median(f)) / scale)
     return float(np.median(v)) if v else 0.0
@@ -177,5 +188,6 @@ def transfer(
         else:
             cover = max([c for c, _ in covers], default=0.0)
             res = (EXCLUDED, "other" if other else "unmatched", cover)
-        out.append(Transfer(*res, hot_k=hot))
+        label, rule, cover = res
+        out.append(Transfer(label=label, rule=rule, cover=cover, hot_k=hot))
     return out
