@@ -48,12 +48,9 @@ def main() -> None:
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
     pool = np.load(args.run / "tube_rows.npy")
-    val_rows_path = args.run / f"{args.checkpoint}_val_rows.npy"
-    if not val_rows_path.exists():
-        ap.error(f"{val_rows_path} not found; re-run train.py for this phase")
-    val_rows = np.load(val_rows_path)
-    if not np.isin(val["rows"], val_rows).all():
-        ap.error("validation probabilities and val_rows disagree")
+    if "val_rows" not in val:
+        ap.error("validation file predates val_rows; re-run train.py")
+    val_rows = val["val_rows"]
     train_rows = np.setdiff1d(pool, val_rows)
     matched = np.load(args.run / "matched.npy")
     splits_to_score = ["official"] + (["ours"] if args.our_split else [])

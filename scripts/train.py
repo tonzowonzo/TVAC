@@ -64,7 +64,11 @@ def main() -> None:
     labels = tracks["label"].map(classes.CLASSES.index).to_numpy()[rows]
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
-    np.save(args.run / f"{args.phase}_val_rows.npy", rows[is_val])
+    previous = "lp1" if args.phase == "ft1" else f"ft{epoch - 1}"
+    if fine_tune and (args.run / f"{previous}_val_probs.npz").exists():
+        before = np.load(args.run / f"{previous}_val_probs.npz")["val_rows"]
+        if not np.array_equal(before, rows[is_val]):
+            ap.error(f"--val differs from the one {previous} used")
     tr = np.where(~is_val & (lengths > 0))[0]
     va = np.where(is_val & (lengths > 0))[0]
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
@@ -138,7 +142,12 @@ def main() -> None:
         score = metrics.mean_recall(
             y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
         )
-        np.savez(args.run / f"{args.phase}_val_probs.npz", P=p, rows=rows[va])
+        np.savez(
+            args.run / f"{args.phase}_val_probs.npz",
+            P=p,
+            rows=rows[va],
+            val_rows=rows[is_val],
+        )
         result = {"phase": args.phase, "steps": steps, "val_mean_recall": score}
         print(json.dumps(result), file=log, flush=True)
         print(json.dumps(result))
