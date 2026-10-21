@@ -95,5 +95,6 @@ uv run python scripts/build_ledger.py --data data --rules v2 \
 ```
 
 `clip_ids.txt` must list every clip with a candidate false-positive → animal flip (the v1 ledger's `clip-animal`
-clips) plus enough training-split clips to train the probe; the published run used 17,309 clips (≈ 4 h on an RTX
-3090). Clips without features get no flips (`clip-animal-unverified`).
+clips cover all but one v2 candidate) plus enough training-split clips to train the probe; the published run used
+17,309 clips (≈ 4 h on an RTX 3090). Pieces without features get no flips (`clip-animal-unverified`). The paths
+above are suggestions; the published research artefacts are listed in [labels.md](labels.md).

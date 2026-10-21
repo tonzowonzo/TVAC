@@ -120,3 +120,10 @@ def test_v2_needs_animalness_and_cut_off_flags():
         transfer.transfer(regions, [], set(), th, rules=V2, cut_off=[False])
     with pytest.raises(ValueError, match="need cut-off"):
         transfer.transfer(regions, [], set(), th, rules=V2, animalness=[0.9])
+
+
+def test_animalness_gate_keeps_the_boundary():
+    th, regions = scene(20, [[(f, 50, 50, 4.0) for f in range(15)]])
+    old = _old(regions, ["false-positive"])
+    (t,) = _run(regions, old, {"possum"}, th, V2, animalness=[0.5])
+    assert (t.label, t.rule) == ("possum", "clip-animal")

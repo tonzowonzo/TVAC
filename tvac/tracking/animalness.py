@@ -2,7 +2,8 @@
 
 Trained per tubelet on tracks labelled as an animal vs false-positive, then
 averaged over a track piece. Class balancing is per tubelet, so long tracks
-weigh more, and `REJECT_BELOW` holds for this training mix only.
+weigh more, and the ledger's 0.5 cut (`RULES_V2.min_animalness`) holds for
+this training mix only.
 """
 
 import numpy as np
@@ -13,7 +14,6 @@ from sklearn.preprocessing import StandardScaler
 
 from tvac.models import vjepa
 
-REJECT_BELOW = 0.5
 MAX_TRAIN_ROWS = 300_000
 
 

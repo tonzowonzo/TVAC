@@ -233,6 +233,11 @@ def test_rows(tracks: pd.DataFrame, split: TestSplit) -> np.ndarray:
     return np.where(mask)[0]
 
 
+def in_both_train(official: str, our_split: str) -> bool:
+    """A clip in the training part of both splits (safe to fit probes on)."""
+    return official == "train" and our_split == "train"
+
+
 ValSplit = Literal["frozen-v2", "frozen-b", "balanced"]
 
 
