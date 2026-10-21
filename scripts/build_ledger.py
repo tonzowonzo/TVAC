@@ -128,7 +128,10 @@ def main() -> None:
         ),
         code_commit=commit,
     )
-    params["rules"]["flip_classes"] = sorted(rules.flip_classes)
+    params["rules"] = {
+        k: sorted(v) if isinstance(v, frozenset) else v
+        for k, v in params["rules"].items()
+    }
     (args.out / "ledger_params.json").write_text(json.dumps(params, indent=1))
     ok = table[table["error"].isna()] if "error" in table else table
     pd.crosstab(ok["orig_label"], ok["new_label"]).to_csv(
