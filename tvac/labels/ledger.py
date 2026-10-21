@@ -43,8 +43,8 @@ _BASE_REASON = {
         "matches no labelled track while the clip has a labelled animal"
     ),
     "animal-cold": (
-        "overlaps a human-labelled animal track but is cold ({hot}), so the "
-        "animal is not in this piece"
+        "was cut off a human-labelled animal track and is cold ({hot}), so "
+        "the animal is not in this piece"
     ),
     "fp-species-tracked": (
         "overlaps only false-positive tracks; it is hot ({hot}) but the "
@@ -186,6 +186,11 @@ def clip_rows(
         )
         for p in pieces
     ]
+    cut_off = [
+        len(p.src) == 1
+        and len(p.regions) < len(in_clip[p.src[0]]) * SPLIT_FRACTION
+        for p in pieces
+    ]
     results = transfer.transfer(
         [p.regions for p in pieces],
         old,
@@ -194,6 +199,7 @@ def clip_rows(
         scale,
         rules=rules,
         animalness=piece_animalness,
+        cut_off=cut_off,
     )
     species = next(iter(animals)) if len(animals) == 1 else ""
     rows = []

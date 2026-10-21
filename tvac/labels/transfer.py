@@ -4,17 +4,19 @@ Rules, for each new track, in order (`Rules` switches the v2 changes):
 
 * `animal`: overlaps human-labelled animal tracks of one class on at least
   `COVER` of its frames → that class (`conflict` if several classes).
-  v2: a cold piece is excluded instead (`animal-cold`), and cover counts
-  frames matched by any track of a class, so merged fragments keep it.
+  v2: a cold piece cut off a longer track is excluded instead
+  (`animal-cold`), and cover counts frames matched by any track of a class,
+  so merged fragments keep it.
 * `clip-animal` / `fp` / `fp-but-hot`: overlaps only false-positive tracks.
   If it is hot and the clip's human label names exactly one animal, it takes
   that animal; if it is cold or the clip names none, false-positive;
   otherwise (hot, several animals named) excluded. v2 keeps it a false
-  positive when that species is already tracked by an `animal` piece at the
-  same time (`fp-species-tracked`) or the species is one heat says nothing
-  about (`fp-no-heat-evidence`, insects), and asks the full-frame animal-ness
+  positive when the species is one heat says nothing about
+  (`fp-no-heat-evidence`, insects), and asks the full-frame animal-ness
   probe: rejected → false-positive (`clip-animal-rejected`), no evidence →
-  excluded (`clip-animal-unverified`).
+  excluded (`clip-animal-unverified`). An optional block on flips while the
+  species is already tracked at the same time (`fp-species-tracked`) was
+  tested and is off: it removed second individuals and duplicate tracks.
 * `new-fp`: overlaps nothing, the clip names no animal and it is not hot.
 * `other` / `unmatched`: everything else, excluded.
 """
@@ -45,7 +47,10 @@ class Rules:
         version: Name stored in the ledger.
         cover_per_class: Cover counts frames matched by any track of a class
             (v1: the best single track).
-        exclude_cold_animal: Cold pieces overlapping an animal are excluded.
+        exclude_cold_tails: Cold pieces cut off a longer animal track are
+            excluded; whole tracks keep their label.
+        cold_ok: Classes never excluded for being cold (insects sit at
+            ambient temperature).
         block_tracked_species: No false-positive → animal flip while an
             `animal` piece of that species overlaps it in time.
         flip_classes: Classes a false-positive → animal flip may assign.
@@ -54,7 +59,8 @@ class Rules:
 
     version: str = "v1"
     cover_per_class: bool = False
-    exclude_cold_animal: bool = False
+    exclude_cold_tails: bool = False
+    cold_ok: frozenset[str] = frozenset({"insect"})
     block_tracked_species: bool = False
     flip_classes: frozenset[str] = classes.ANIMALS
     min_animalness: float | None = None
@@ -64,8 +70,7 @@ RULES_V1 = Rules()
 RULES_V2 = Rules(
     version="v2",
     cover_per_class=True,
-    exclude_cold_animal=True,
-    block_tracked_species=True,
+    exclude_cold_tails=True,
     flip_classes=classes.ANIMALS - {"insect"},
     min_animalness=0.5,
 )
@@ -197,6 +202,7 @@ def transfer(
     scale: float = 100.0,
     rules: Rules = RULES_V1,
     animalness: Sequence[float] | None = None,
+    cut_off: Sequence[bool] | None = None,
 ) -> list[Transfer]:
     """Labels new tracks from the clip's original labelled tracks.
 
@@ -210,19 +216,25 @@ def transfer(
         rules: Rule version.
         animalness: Full-frame animal-ness per new track (NaN if unknown);
             needed when `rules.min_animalness` is set.
+        cut_off: Per new track, whether repair cut it off a longer original
+            track; needed when `rules.exclude_cold_tails` is set.
 
     Returns:
         One `Transfer` per new track.
 
     Raises:
-        ValueError: If the rules need animal-ness and none is given.
+        ValueError: If the rules need animal-ness or cut-off flags and none
+            are given.
     """
     new_tracks = list(new_tracks)
     if rules.min_animalness is not None and animalness is None:
         raise ValueError(f"rules {rules.version} need animal-ness")
+    if rules.exclude_cold_tails and cut_off is None:
+        raise ValueError(f"rules {rules.version} need cut-off flags")
+    cut_off = cut_off if cut_off is not None else [False] * len(new_tracks)
     first = [
-        _first_pass(nt, old, clip_animals, thermals, scale, rules)
-        for nt in new_tracks
+        _first_pass(nt, old, clip_animals, thermals, scale, rules, cut)
+        for nt, cut in zip(new_tracks, cut_off, strict=True)
     ]
     tracked = [
         (nt, t.label)
@@ -244,6 +256,7 @@ def _first_pass(
     thermals: np.ndarray | None,
     scale: float,
     rules: Rules,
+    cut: bool,
 ) -> Transfer:
     covers = _covers(nt, old, rules.cover_per_class)
     animal = [
@@ -268,7 +281,12 @@ def _first_pass(
         cover, label = max(animal)
         if len({lab for _, lab in animal}) > 1:
             res = (EXCLUDED, "conflict", cover)
-        elif rules.exclude_cold_animal and hot < HOT_K:
+        elif (
+            rules.exclude_cold_tails
+            and cut
+            and hot < HOT_K
+            and label not in rules.cold_ok
+        ):
             res = (EXCLUDED, "animal-cold", cover)
         else:
             res = (label, "animal", cover)

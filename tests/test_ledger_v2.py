@@ -19,7 +19,7 @@ def _write_clip(path, thermals, regions, tags):
             g.attrs["human_tags"] = np.array([tag], dtype=object)
 
 
-def test_v2_rows_explain_a_blocked_flip(tmp_path):
+def test_v2_rows_explain_a_verified_flip(tmp_path):
     possum = [(f, 30, 30, 5.0) for f in range(20)]
     blob = [(f, 120, 90, 4.0) for f in range(5, 15)]
     th, regions = scene(20, [possum, blob])
@@ -35,10 +35,10 @@ def test_v2_rows_explain_a_blocked_flip(tmp_path):
         trajectories=trajectories,
     )
     blob_row = next(r for r in rows if r["orig_label"] == "false-positive")
-    assert blob_row["rule"] == "fp-species-tracked"
-    assert blob_row["new_label"] == "false-positive"
-    assert not blob_row["changed"]
-    assert "'possum' is already tracked" in blob_row["reason"]
+    assert blob_row["rule"] == "clip-animal"
+    assert blob_row["new_label"] == "possum"
+    assert blob_row["changed"]
+    assert "full-frame animal-ness is 0.90" in blob_row["reason"]
     assert blob_row["rules_version"] == "v2"
     assert blob_row["animalness"] == 0.9
     assert blob_row["hot_K"] == 4.0
