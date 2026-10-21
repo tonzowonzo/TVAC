@@ -16,6 +16,7 @@ from tvac.data import hdf5
 from tvac.data import thermal
 from tvac.labels import repair
 from tvac.labels import transfer
+from tvac.tracking import animalness
 
 SPLIT_FRACTION = 0.98
 
@@ -41,6 +42,27 @@ _BASE_REASON = {
     "unmatched": (
         "matches no labelled track while the clip has a labelled animal"
     ),
+    "animal-cold": (
+        "overlaps a human-labelled animal track but is cold ({hot}), so the "
+        "animal is not in this piece"
+    ),
+    "fp-species-tracked": (
+        "overlaps only false-positive tracks; it is hot ({hot}) but the "
+        "clip's '{species}' is already tracked by another piece at the same "
+        "time"
+    ),
+    "fp-no-heat-evidence": (
+        "overlaps only false-positive tracks; the clip names only "
+        "'{species}', which heat cannot confirm"
+    ),
+    "clip-animal-rejected": (
+        "overlaps only false-positive tracks and is hot ({hot}) in a "
+        "'{species}' clip, but full-frame animal-ness is {animalness:.2f}"
+    ),
+    "clip-animal-unverified": (
+        "overlaps only false-positive tracks and is hot ({hot}) in a "
+        "'{species}' clip, but no full-frame animal-ness is available"
+    ),
 }
 
 
@@ -52,6 +74,8 @@ def reason(
     n_src: int,
     *,
     was_split: bool,
+    species: str = "",
+    animalness: float = float("nan"),
 ) -> str:
     """A one-sentence explanation of a piece's label.
 
@@ -62,6 +86,8 @@ def reason(
         heat: Piece heat (K) as stored in the ledger.
         n_src: Number of original tracks merged into the piece.
         was_split: The piece was cut out of a longer track.
+        species: The single animal the clip's human label names, if any.
+        animalness: Full-frame animal-ness of the piece, if known.
 
     Returns:
         "<verdict>: <evidence>.[ <repair operations>]".
@@ -75,7 +101,11 @@ def reason(
             "animal"
         )
     else:
-        base = _BASE_REASON[rule].format(new=new, hot=hot)
+        base = _BASE_REASON[rule].format(
+            new=new, hot=hot, species=species, animalness=animalness
+        )
+        if rule == "clip-animal" and np.isfinite(animalness):
+            base += f" and full-frame animal-ness is {animalness:.2f}"
     ops = ""
     if was_split:
         ops += " Piece was split off its original track at a heat change-point."
@@ -112,6 +142,8 @@ def clip_rows(
     official_split: str,
     our_split: str,
     params: repair.RepairParams = repair.DEFAULT_PARAMS,
+    rules: transfer.Rules = transfer.RULES_V1,
+    trajectories: Mapping[int, tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> list[dict[str, Any]]:
     """Ledger rows for one clip.
 
@@ -121,10 +153,17 @@ def clip_rows(
         official_split: "train", "test" or "none".
         our_split: "train" or "test".
         params: Repair thresholds.
+        rules: Transfer rule version. From v2 the reason quotes the heat the
+            rules used, a merged piece's original label is that of its
+            longest source track, and "split" ignores boxes past the clip.
+        trajectories: Per original-track index, (tubelet indices, animal
+            probabilities) from the full-frame probe; needed by v2.
 
     Returns:
         One row per repaired piece.
     """
+    v1 = rules.version == "v1"
+    trajectories = trajectories or {}
     clip = hdf5.read_clip(hdf_path)
     if not len(clip.thermals):
         raise ValueError(f"clip {clip.id} has no frames")
@@ -137,20 +176,38 @@ def clip_rows(
     )
     labels = meta.get("labels") or []
     animals = {classes.map_tag(t) for t in labels} & classes.ANIMALS
+    n_frames = len(clip.thermals)
+    in_clip = [o.regions[o.regions[:, 4] < n_frames] for o in old]
+    piece_animalness = [
+        animalness.piece_animalness(
+            int(p.regions[0, 4]),
+            int(p.regions[-1, 4]),
+            [trajectories[k] for k in p.src if k in trajectories],
+        )
+        for p in pieces
+    ]
     results = transfer.transfer(
-        [p.regions for p in pieces], old, animals, clip.thermals, scale
+        [p.regions for p in pieces],
+        old,
+        animals,
+        clip.thermals,
+        scale,
+        rules=rules,
+        animalness=piece_animalness,
     )
+    species = next(iter(animals)) if len(animals) == 1 else ""
     rows = []
     for i, (p, t) in enumerate(zip(pieces, results, strict=True)):
-        first = old[p.src[0]]
+        main = p.src[0] if v1 else max(p.src, key=lambda k: len(in_clip[k]))
+        first = old[main]
         modelled = (
             first.label in classes.ANIMALS or first.label == "false-positive"
         )
         orig = first.label if modelled else "excluded"
         new = "excluded" if t.label == transfer.EXCLUDED else t.label
+        source_len = len(first.regions) if v1 else len(in_clip[main])
         was_split = (
-            len(p.regions) < len(first.regions) * SPLIT_FRACTION
-            and len(p.src) == 1
+            len(p.regions) < source_len * SPLIT_FRACTION and len(p.src) == 1
         )
         src_tracks = [clip.tracks[k] for k in p.src]
         rows.append(
@@ -189,7 +246,23 @@ def clip_rows(
                 cover=round(float(t.cover), 3),
                 changed=new != orig,
                 reason=reason(
-                    orig, new, t.rule, p.heat, len(p.src), was_split=was_split
+                    orig,
+                    new,
+                    t.rule,
+                    p.heat if v1 else t.hot_k,
+                    len(p.src),
+                    was_split=was_split,
+                    species=species,
+                    animalness=piece_animalness[i],
+                ),
+                **(
+                    {}
+                    if v1
+                    else dict(
+                        rules_version=rules.version,
+                        hot_K=round(t.hot_k, 3),
+                        animalness=round(piece_animalness[i], 3),
+                    )
                 ),
             )
         )

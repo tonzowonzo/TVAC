@@ -6,6 +6,7 @@ box are averaged. This gives an appearance trajectory per track that sees
 the animal in its full-frame context, unlike the 48 px crops.
 """
 
+import json
 import math
 
 import numpy as np
@@ -112,3 +113,42 @@ def track_trajectory(
         feats.append(tokens[t, rows, cols].mean((0, 1)))
         steps.append(int(t))
     return np.array(steps), torch.stack(feats).cpu().numpy().astype(np.float16)
+
+
+def save_trajectories(
+    path: str,
+    trajectories: dict[int, tuple[np.ndarray, np.ndarray]],
+    labels: dict[int, str],
+    ids: dict[int, int],
+    context: np.ndarray | None = None,
+) -> None:
+    """Writes one clip's trajectories as `.npz`.
+
+    Keys `t{k}_tub` / `t{k}_feat` per original-track index k, `meta` (JSON:
+    k → label and Cacophony id) and optionally `ctx` (per-tubelet mean
+    token).
+    """
+    arrays = {}
+    for k, (steps, feats) in trajectories.items():
+        arrays[f"t{k}_tub"] = steps
+        arrays[f"t{k}_feat"] = feats
+    meta = {str(k): dict(label=labels[k], id=ids[k]) for k in trajectories}
+    if context is not None:
+        arrays["ctx"] = context
+    np.savez_compressed(path, meta=json.dumps(meta), **arrays)
+
+
+def load_trajectories(
+    path: str,
+) -> dict[int, tuple[np.ndarray, np.ndarray, str]]:
+    """Reads `save_trajectories` output: k → (tubelets, features, label).
+
+    Rows with non-finite features are dropped.
+    """
+    z = np.load(path)
+    out = {}
+    for k, m in json.loads(str(z["meta"])).items():
+        feats = z[f"t{k}_feat"]
+        ok = np.isfinite(feats.astype(np.float32)).all(1)
+        out[int(k)] = (z[f"t{k}_tub"][ok], feats[ok], m["label"])
+    return out
