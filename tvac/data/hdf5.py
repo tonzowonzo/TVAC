@@ -22,12 +22,14 @@ class HdfTrack:
         id: Cacophony track id.
         regions: int64 array (n_frames, 7) of boxes, one row per frame.
         human_tags: Raw human tags, possibly empty.
+        human_confidence: Confidence of the human tag, NaN if absent.
         ai_tag: Cacophony's own classifier tag, if any.
     """
 
     id: int
     regions: np.ndarray
     human_tags: tuple[str, ...]
+    human_confidence: float
     ai_tag: str | None
 
 
@@ -82,6 +84,9 @@ def read_clip(path: str | os.PathLike, frames: bool = True) -> Clip:
                 id=int(g.attrs.get("id", -1)),
                 regions=g["regions"][:].astype(np.int64),
                 human_tags=_human_tags(g.attrs),
+                human_confidence=float(
+                    g.attrs.get("human_tag_confidence", np.nan)
+                ),
                 ai_tag=(
                     str(g.attrs["ai_tag"]) if "ai_tag" in g.attrs else None
                 ),
