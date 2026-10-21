@@ -16,7 +16,6 @@ Usage:
 import argparse
 import json
 import pathlib
-import re
 
 import numpy as np
 import pandas as pd
@@ -35,7 +34,6 @@ from tvac.models import vjepa
 # tracks than this, as in the published runs; fusion tuning uses its own
 # (smaller) minimum, see `evaluate.py`.
 MIN_VAL_TRACKS = 30
-PHASE = re.compile(r"(lp)(1)|(ft)([1-9][0-9]*)")
 
 
 def main() -> None:
@@ -52,17 +50,11 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
 
-    match = PHASE.fullmatch(args.phase)
-    if match is None:
-        ap.error(f"unknown phase {args.phase}")
     cfg = train.TrainConfig()
-    fine_tune = match.group(3) == "ft"
-    epoch = int(match.group(4) or 1)
-    if fine_tune and epoch > cfg.planned_epochs:
-        ap.error(
-            f"the cosine schedule ends after ft{cfg.planned_epochs}; "
-            "later epochs would train at learning rate 0"
-        )
+    try:
+        fine_tune, epoch = train.parse_phase(args.phase, cfg)
+    except ValueError as e:
+        ap.error(str(e))
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tracks = pd.read_parquet(args.run / "tracks.parquet")
@@ -72,7 +64,7 @@ def main() -> None:
     labels = tracks["label"].map(classes.CLASSES.index).to_numpy()[rows]
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
-    np.save(args.run / "val_rows.npy", rows[is_val])
+    np.save(args.run / f"{args.phase}_val_rows.npy", rows[is_val])
     tr = np.where(~is_val & (lengths > 0))[0]
     va = np.where(is_val & (lengths > 0))[0]
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
@@ -92,7 +84,9 @@ def main() -> None:
         train.sampling_weights(labels[tr], sites[tr]),
         len(tr),
         replacement=True,
-        generator=torch.Generator().manual_seed(args.seed + epoch),
+        generator=torch.Generator().manual_seed(
+            train.phase_seed(args.seed, args.phase)
+        ),
     )
     loader = torch.utils.data.DataLoader(
         ds,

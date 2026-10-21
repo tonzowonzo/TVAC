@@ -59,20 +59,23 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
         job.data / "full" / "individual-metadata", job.clip_id
     )
     hdf_path = job.data / "hdf" / f"{job.clip_id}.hdf5"
+    errors = []
     try:
         clip = hdf5.read_clip(hdf_path)
-    except OSError as e:
-        clip, error = None, f"hdf5: {e!r}"[:200]
-    else:
-        error = None
-    feats = physics.clip_physics(
-        md,
-        hdf_path,
-        job.data / "full" / "videos",
-        [k for _, k in job.rows],
-        clip,
-    )
-    if clip is None or not len(clip.thermals):
+        if not len(clip.thermals):
+            raise ValueError("no frames")
+    except Exception as e:  # noqa: BLE001 - any unreadable file is recorded
+        clip = None
+        errors.append(f"hdf5: {type(e).__name__}: {e}")
+    try:
+        feats = physics.track_physics(
+            md, clip, job.data / "full" / "videos", [k for _, k in job.rows]
+        )
+    except Exception as e:  # noqa: BLE001 - keep crops when videos fail
+        feats = {}
+        errors.append(f"physics: {type(e).__name__}: {e}")
+    error = "; ".join(errors)[:300] or None
+    if clip is None:
         return [
             Result(i, None, None, feats.get(k, {}), np.nan) for i, k in job.rows
         ], error
@@ -115,7 +118,16 @@ def main() -> None:
         "--pool", choices=["official-train", "both-train"], required=True
     )
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument(
+        "--max-error-frac",
+        type=float,
+        default=0.01,
+        help="exit non-zero if more clips than this fraction fail",
+    )
     args = ap.parse_args()
+    for sub in ("full/individual-metadata", "full/videos", "hdf"):
+        if not (args.data / sub).is_dir():
+            ap.error(f"{args.data / sub} not found; check --data")
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     pool = splits.training_pool(tracks, args.pool)
@@ -179,6 +191,8 @@ def main() -> None:
         f"matched {matched.mean():.2%} of {n}; tubes {n_tubes}; "
         f"clip errors {len(errors)} (prepare_errors.tsv)"
     )
+    if len(errors) > args.max_error_frac * len(jobs):
+        raise SystemExit(f"{len(errors)} of {len(jobs)} clips failed")
 
 
 if __name__ == "__main__":
