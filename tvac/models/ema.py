@@ -1,0 +1,36 @@
+"""Exponential moving average of trained parameters."""
+
+from collections.abc import Iterable
+
+import torch
+
+
+class Ema:
+    """Keeps an EMA shadow copy of a list of parameters.
+
+    The decay warms up as (1 + step) / (10 + step), capped at `decay`, so
+    early steps are not dominated by the initial weights.
+    """
+
+    def __init__(
+        self, params: Iterable[torch.nn.Parameter], decay: float = 0.999
+    ) -> None:
+        """Initialises the shadow as a copy of `params`."""
+        self.params = list(params)
+        self.decay = decay
+        self.shadow = [p.detach().clone() for p in self.params]
+
+    @torch.no_grad()
+    def update(self, step: int) -> None:
+        """Moves the shadow towards the current parameters."""
+        d = min(self.decay, (1 + step) / (10 + step))
+        for s, p in zip(self.shadow, self.params, strict=True):
+            s.lerp_(p.detach(), 1 - d)
+
+    @torch.no_grad()
+    def swap(self) -> None:
+        """Exchanges the parameters and the shadow in place."""
+        for s, p in zip(self.shadow, self.params, strict=True):
+            tmp = p.detach().clone()
+            p.copy_(s)
+            s.copy_(tmp)

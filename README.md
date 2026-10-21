@@ -54,7 +54,7 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
 Requires Linux, Python 3.12, [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU (developed on a 24 GB RTX 3090).
 
 ```bash
-git clone git@github.com:tonzowonzo/TVAC.git
+git clone --recurse-submodules git@github.com:tonzowonzo/TVAC.git
 cd TVAC
 uv sync
 ```
@@ -65,7 +65,9 @@ Run the linters and tests with:
 uv run ruff check && uv run ruff format --check && uv run pytest
 ```
 
-Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`).
+Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`). The V-JEPA 2 model code is the
+pinned submodule `third_party/vjepa2`; the ViT-B checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt`) downloads to the torch
+hub cache on first use.
 
 ### Data
 
@@ -97,7 +99,7 @@ The code is being ported from a research workspace, one pull request per package
 - [x] scaffold and docs
 - [x] `tvac.data` with split reproduction tests
 - [x] `tvac.features` with a golden test against the published features
-- [ ] `tvac.models` with a synthetic smoke test
+- [x] `tvac.models` with a synthetic smoke test
 - [ ] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions (81.7 / 76.8)
 - [ ] `tvac.labels` with identity and fragment tests
 - [ ] `tvac.tracking` + `tvac.tools`
