@@ -1,0 +1,65 @@
+# Reproducing the results
+
+Everything runs from the repository root after `uv sync`. Commands assume the
+data under `data/` and write to `runs/`. Long steps should run detached (e.g.
+`systemd-run --user` or `tmux`), not in a foreground shell.
+
+## 1. Data (≈ 600 GB)
+
+1. Download the LILA dataset zip and the split zip from the
+   [dataset page](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
+   and unpack them as:
+   ```
+   data/full/new-zealand-wildlife-thermal-imaging.json
+   data/full/individual-metadata/<clip>_metadata.json
+   data/full/videos/<clip>.mp4, <clip>_filtered.mp4
+   data/splits_official/new-zealand-wildlife-thermal-imaging-splits.json
+   ```
+2. Fetch the raw HDF5 clips (resumable, 16 parallel downloads):
+   ```bash
+   scripts/download_hdf5.sh data 16
+   ```
+3. Check: `TVAC_DATA=data uv run pytest tests/test_splits.py` rebuilds the
+   track table and checks it against the published counts (201,998 tracks).
+
+## 2. Tracks and inputs
+
+```bash
+uv run python scripts/build_tracks.py --data data --out runs/b/tracks.parquet
+uv run python scripts/prepare.py --data data --run runs/b --pool official-train
+```
+
+`--pool` picks the training pool: `official-train` for model B (Cacophony's
+whole training split) or `both-train` for v2 (training part of both splits;
+use a separate run directory). `prepare.py` writes 48 px inference crops for
+every track (≈ 15 GB), 64 px × 96-frame training tubes for the pool (≈ 67 GB
+for B) and the physics features. It is CPU-bound and takes hours.
+
+## 3. Fine-tuning, one epoch at a time
+
+```bash
+uv run python scripts/train.py --run runs/b --val frozen-b --phase lp1
+uv run python scripts/train.py --run runs/b --val frozen-b --phase ft1
+uv run python scripts/train.py --run runs/b --val frozen-b --phase ft2
+```
+
+Each call prints `val_mean_recall`. Run `ft3`, `ft4` … only while it rises
+by at least 0.005. `--val frozen-b` / `frozen-v2` reuse the published
+validation sets; `balanced` makes a new one. The V-JEPA 2.1 checkpoint
+downloads on first use. On an RTX 3090 a fine-tuning epoch takes about 86 min
+per 81k training tracks.
+
+## 4. Test predictions and scores
+
+```bash
+uv run python scripts/predict.py --run runs/b --checkpoint ft2 --split official
+uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
+```
+
+`evaluate.py` fits the physics LightGBM, tunes fusion, pooling and the prior
+knob on validation only, and prints mean per-class recall on Cacophony's test
+split next to their published 71.1 (75.5 best case). Pass `--our-split` for a
+model trained on the `both-train` pool to also score unseen sites.
+
+The published scores can be checked without retraining from the saved
+probabilities: `TVAC_RUNS=<runs> uv run pytest tests/test_parity.py`.
