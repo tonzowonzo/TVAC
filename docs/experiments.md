@@ -103,7 +103,7 @@ See [labels.md](labels.md) for the rules and the provenance ledger.
 
 ## Open threads
 
-- Rebuild the ledger with the V-JEPA animal-ness gate (full-frame features for the 2,680 affected clips are being extracted).
-- A clean animal-ness probe trained on full-frame features from training-split clips (extraction running).
+- Retrain on ledger v2 labels and compare with the original labels (scores always reported against Cacophony's
+  original labels).
 - Use animal-ness inside tracker association (stage 3b).
 - Resume B from epoch 2. It was still improving when paused.

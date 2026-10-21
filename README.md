@@ -42,10 +42,13 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
 - **Classes** follow Cacophony's own label mapping: their 16 classes (bird, cat, deer, dog, false-positive, hedgehog,
   human, kiwi, leporidae, mustelid, penguin, possum, rodent, sheep, vehicle, wallaby) plus insect.
 - **Fine-tuning** is a linear probe followed by a fine-tune (LP-FT), with layer-wise LR decay 0.75, EMA weights and
-  a sampler balanced by class and site. It runs one epoch at a time and continues only while validation improves.
+  a sampler weighted towards rare classes and sites (1/√count). It runs one epoch at a time and continues only while
+  validation improves.
 - **Labels** are repaired without using the labels themselves (heat change-point splits, fragment merges), then
-  transferred back onto the repaired tracks by rule. [docs/labels.md](docs/labels.md) describes the rules and the
-  provenance ledger.
+  transferred back onto the repaired tracks by rule. Ledger v2 only turns a Cacophony false-positive into an animal
+  when full-frame V-JEPA agrees there is an animal in the box (869 relabels instead of 6,294; checked against 119
+  manually reviewed tracks). [docs/labels.md](docs/labels.md) describes the rules and the provenance ledger. The
+  published models were trained on the original labels.
 
 [docs/experiments.md](docs/experiments.md) is the log of what was tried and what did and didn't help.
 
@@ -65,9 +68,10 @@ Run the linters and tests with:
 uv run ruff check && uv run ruff format --check && uv run pytest
 ```
 
-Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`). The V-JEPA 2 model code is the
-pinned submodule `third_party/vjepa2`; the ViT-B checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt`) downloads to the torch
-hub cache on first use.
+Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`); parity tests against the
+published predictions and ledger also need `TVAC_RUNS`. The V-JEPA 2 model code is the pinned submodule
+`third_party/vjepa2`; the ViT-B checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt`) downloads to the torch hub cache on
+first use.
 
 ### Data
 
@@ -77,7 +81,8 @@ hub cache on first use.
 | official train/val/test split | `new-zealand-wildlife-thermal-imaging-splits.zip` on the same page | 1 MB |
 | raw HDF5 clips | `https://storage.googleapis.com/public-datasets-lila/nz-thermal/hdf/<clip_id>.hdf5` | ~560 GB |
 
-Everything goes under `data/`, which is git-ignored.
+Everything goes under `data/`, which is git-ignored. `scripts/download_hdf5.sh` fetches the HDF5 clips;
+[docs/reproduce.md](docs/reproduce.md) walks through the whole pipeline.
 
 ## Layout
 
@@ -89,21 +94,17 @@ Everything goes under `data/`, which is git-ignored.
 | `tvac.fusion` | late fusion, prior correction, clip and visit pooling |
 | `tvac.evaluation` | balanced accuracy, site bootstrap, Cacophony comparison |
 | `tvac.labels` | track repair, label transfer, provenance ledger |
-| `tvac.tracking` | tracker diagnostics, full-frame V-JEPA animal-ness |
+| `tvac.tracking` | full-frame V-JEPA features per track box, animal-ness probe |
 | `tvac.tools` | review galleries and the local vote server |
+| `scripts/` | end-to-end runs: download, prepare, train, predict, evaluate, full-frame features, ledger |
+| `docs/` | results, label rules and ledger, experiment log, reproduction guide |
 
 ## Status
 
-The code is being ported from a research workspace, one pull request per package, each with tests.
-
-- [x] scaffold and docs
-- [x] `tvac.data` with split reproduction tests
-- [x] `tvac.features` with a golden test against the published features
-- [x] `tvac.models` with a synthetic smoke test
-- [x] `tvac.fusion` + `tvac.evaluation` with a parity check against the saved predictions
-- [x] `tvac.labels` with identity and fragment tests and a golden test against the published ledger
-- [x] `tvac.tracking` + `tvac.tools`
-- [x] end-to-end reproduction guide: [docs/reproduce.md](docs/reproduce.md)
+Ported from the research workspace with tests against the published outputs: track table and splits, physics
+features, fusion scores (`tests/test_parity.py`), the v1 label ledger and full-frame features all reproduce exactly.
+Ledger v2 is built; retraining on its labels is the next experiment (see the open threads in
+[docs/experiments.md](docs/experiments.md)).
 
 ## Acknowledgements
 

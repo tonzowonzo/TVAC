@@ -101,8 +101,11 @@ less reliable in general.
 | `runs/labels/transition_matrix.csv` | original label × new label counts |
 | `runs/caco_regroup.json` | Cacophony's tag → class mapping, generated from their `get_mappings` |
 | `runs/labels/fp_votes_tim.txt` | Tim's 71+8 gallery votes used for validation |
+| `runs/ledger_v2/ledger.parquet` | ledger v2, with `rules_version`, `hot_K` and `animalness` columns |
+| `runs/ledger_v2/animalness.parquet` | animal probability per (clip, track, tubelet) |
+| `runs/stage3a/vjepa_check_*.json` | the blind 40-card review: card key and Tim's votes |
 
-## Ledger summary (full run, all clips)
+## Ledger v1 summary (full run, all clips)
 
 280,489 repaired pieces from 121,159 clips. **7,309 pieces (2.6%) change modelled label.**
 Repair operations: 191,388 unchanged, 80,638 pieces cut out of a longer track, 8,463 merged pieces.
@@ -155,6 +158,45 @@ leakage.
 | cold piece V-JEPA would rescue (4) | 0 | 3 | 1 |
 
 Where they disagree, V-JEPA is right: 24 of 30 heat-only flips were not on an animal. The rejection rule therefore
-will go into the ledger (not applied yet) and the rescue rule will not. These thresholds and the probe were fitted on test clips. The
-ledger version will use a probe trained on training-split clips only. Neither v2 nor B was trained on ledger labels;
-both use the original Cacophony labels.
+went into ledger v2 (below) and the rescue rule did not. The thresholds and probe in this section were fitted on test
+clips; ledger v2 uses a probe trained on training-split clips only. Neither model v2 nor B was trained on ledger
+labels; both use the original Cacophony labels.
+
+## Ledger v2
+
+`tvac.labels.transfer.RULES_V2`, built with `scripts/build_ledger.py --rules v2`. v1 stays reproducible
+(`RULES_V1`, golden test against the published ledger).
+
+| change from v1 | why | effect |
+|---|---|---|
+| a `clip-animal` flip needs full-frame animal-ness ≥ 0.5 (`clip-animal-rejected` below, `clip-animal-unverified` when no score) | heat alone was wrong on 24 of 30 blind cards | 5,326 flips rejected, 851 kept |
+| no flip to insect (`fp-no-heat-evidence`) | insects sit at ambient temperature; heat is no evidence | 125 pieces stay false-positive |
+| a cold piece cut off a longer animal track is excluded (`animal-cold`); whole tracks and insects keep their label | the empty end of a track is not the animal | 5,933 pieces excluded |
+| cover counts frames matched by any track of a class | merged fragments of one animal fell below 0.5 cover | 227 merged pieces now labelled |
+| reasons quote the heat the rules used (`hot_K`); a merged piece's original label is its longest source; "split" ignores boxes past the clip | v1 reasons could disagree with the rule | — |
+
+**Animal-ness probe:** linear probe on full-frame V-JEPA 2.1 features (2,969,930 tubelets from 17,309 clips), trained
+only on clips in the training part of both splits. Those clips are scored out-of-fold by site; all other clips by the
+probe fitted on all of them. Tubelet AUC animal vs false-positive: 0.959 (training clips, out-of-fold), 0.970 (all
+other clips). Every clip with a candidate flip has full-frame features (`scripts/extract_fullframe.py`), so only one
+piece is unverified.
+
+**Tried and dropped:** blocking a flip while that species is already tracked by another piece at the same time. On
+Tim's reviewed pieces it rejected real animals (all 5 blind cards voted "on the animal", 10 gallery pieces with the box
+on the animal: second individuals and duplicate tracks). It remains available as `Rules.block_tracked_species`.
+
+**Against Tim's reviewed pieces** (share labelled an animal):
+
+| Tim's vote | v1 | v2 |
+|---|---|---|
+| blind: on the animal (5) | 100% | 80% |
+| blind: partly (10) | 70% | 10% |
+| blind: not on an animal (25) | 96% | 4% |
+| gallery: box on the animal (14) | 79% | 64% |
+| gallery: partial track (32) | 59% | 31% |
+| gallery: animal elsewhere in the frame (27) | 11% | 0% |
+| gallery: genuine false positive (6) | 0% | 0% |
+
+**Summary (all clips):** 280,489 pieces from 121,159 clips (24 clips unreadable); 7,165 change modelled label.
+False-positive → animal: 6,294 in v1, 869 in v2. Training labels per class change by −1% to −10% (bird −3,990,
+mostly cut-off cold tails and rejected flips); false-positive gains 5,470.
