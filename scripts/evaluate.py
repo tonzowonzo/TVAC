@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from tvac.data import classes
+from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.features import physics
 from tvac.fusion import fuse
@@ -31,7 +32,13 @@ def main() -> None:
         help="also score our site-disjoint split (only valid if the model "
         "never trained on our test sites)",
     )
-    ap.add_argument("--min-val-tracks", type=int, default=20)
+    ap.add_argument(
+        "--min-val-tracks",
+        type=int,
+        default=20,
+        help="classes with fewer validation tracks are not scored when "
+        "tuning fusion (20 in the published runs)",
+    )
     args = ap.parse_args()
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
@@ -41,7 +48,19 @@ def main() -> None:
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
     pool = np.load(args.run / "tube_rows.npy")
-    train_rows = np.setdiff1d(pool, val["rows"])
+    train_rows = np.setdiff1d(pool, np.load(args.run / "val_rows.npy"))
+    matched = np.load(args.run / "matched.npy")
+    splits_to_score = ["official"] + (["ours"] if args.our_split else [])
+    for name in splits_to_score:
+        wanted = splits.test_rows(tracks, name)
+        missing = np.setdiff1d(wanted[matched[wanted]], test["rows"])
+        if len(missing):
+            ap.error(
+                f"{len(missing)} matched {name} test tracks have no "
+                "prediction; run predict.py with --split both"
+            )
+    if args.our_split and np.isin(pool, splits.test_rows(tracks, "ours")).any():
+        ap.error("--our-split: this model trained on our test sites")
     n_classes = len(classes.CLASSES)
     fp = classes.CLASSES.index("false-positive")
 
@@ -72,11 +91,12 @@ def main() -> None:
     rows = test["rows"]
     scores = {}
     caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
-    masks = {"cacophony": (tracks["official"] == "test").to_numpy()[rows]}
-    if args.our_split:
-        wallaby_sites = set(tracks.loc[tracks["label"] == "wallaby", "site"])
-        ours = tracks["test"] & ~tracks["site"].isin(wallaby_sites)
-        masks["ours"] = ours.to_numpy()[rows]
+    masks = {
+        "cacophony" if name == "official" else name: np.isin(
+            rows, splits.test_rows(tracks, name)
+        )
+        for name in splits_to_score
+    }
     for name, m in masks.items():
         yt, pt = y[rows][m], pred[m]
         cls = caco if name == "cacophony" else np.unique(yt)

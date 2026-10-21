@@ -83,6 +83,7 @@ def clip_physics(
     hdf_path: str | os.PathLike,
     video_dir: str | os.PathLike,
     track_indices: Iterable[int],
+    clip: hdf5.Clip | None = None,
 ) -> dict[int, dict[str, float]]:
     """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
 
@@ -94,12 +95,17 @@ def clip_physics(
         hdf_path: The clip's raw HDF5 file.
         video_dir: Directory holding the clip's MP4s.
         track_indices: Indices into `meta["tracks"]`.
+        clip: The clip, if already read from `hdf_path`.
 
     Returns:
         Track index → feature name → value.
     """
     fps = meta["frame_rate"]
-    clip = hdf5.read_clip(hdf_path) if os.path.exists(hdf_path) else None
+    if clip is None:
+        try:
+            clip = hdf5.read_clip(hdf_path)
+        except OSError:
+            clip = None
     if clip is not None:
         scale = thermal.kelvin_scale(clip.thermals[0])
         context = heat.clip_context(

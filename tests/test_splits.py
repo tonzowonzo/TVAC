@@ -135,3 +135,60 @@ def test_frozen_val_sets_avoid_their_test_sets(track_table):
     assert set(v2_on_test["label"]) == {"wallaby"}
     assert v2_on_test["site"].nunique() == 3
     assert not (in_b & (track_table["official"] == "test").to_numpy()).any()
+
+
+def _pool_table():
+    sites = splits.our_split_sites()
+    train_site = next(s for s, p in sites.items() if p == "train")
+    test_site = next(
+        s
+        for s, p in sites.items()
+        if p == "test" and s not in splits.evaluation_excluded_sites()
+    )
+    (wallaby_site,) = sorted(splits.evaluation_excluded_sites())[:1]
+    return pd.DataFrame(
+        {
+            "clip": [1, 2, 3, 4, 5],
+            "track": [0, 0, 0, 0, 0],
+            "site": [
+                train_site,
+                test_site,
+                wallaby_site,
+                train_site,
+                test_site,
+            ],
+            "label": ["possum", "possum", "wallaby", "possum", "cat"],
+            "test": [False, True, True, False, True],
+            "official": ["train", "train", "train", "test", "test"],
+        }
+    )
+
+
+def test_training_pools():
+    t = _pool_table()
+    assert splits.training_pool(t, "official-train").tolist() == [0, 1, 2]
+    assert splits.training_pool(t, "both-train").tolist() == [0, 2]
+    with pytest.raises(ValueError, match="unknown pool"):
+        splits.training_pool(t, "everything")
+
+
+def test_test_rows_drop_the_wallaby_only_sites_from_ours():
+    t = _pool_table()
+    assert splits.test_rows(t, "official").tolist() == [3, 4]
+    assert splits.test_rows(t, "ours").tolist() == [1, 4]
+    assert splits.test_rows(t, "both").tolist() == [1, 3, 4]
+
+
+def test_published_pools_and_validation_sets(track_table):
+    expected = {
+        "both-train": (88439, "frozen-v2", 13279),
+        "official-train": (171771, "frozen-b", 29546),
+    }
+    for pool, (n_pool, val, n_val) in expected.items():
+        rows = splits.training_pool(track_table, pool)
+        assert len(rows) == n_pool
+        assert int(splits.val_mask(track_table, rows, val).sum()) == n_val
+    ours = splits.test_rows(track_table, "ours")
+    both_train = splits.training_pool(track_table, "both-train")
+    assert not np.isin(both_train, ours).any()
+    assert len(ours) == 77898

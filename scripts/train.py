@@ -5,6 +5,9 @@ starts from lp1's head and also fine-tunes the top encoder blocks; `ftN`
 resumes ft(N-1) mid-way through the cosine schedule. Continue to the next
 ft phase only while the validation score still rises by at least 0.005.
 
+Runs are seeded but not bit-reproducible: augmentation draws per data
+loader worker and GPU kernels are non-deterministic.
+
 Usage:
   python scripts/train.py --run runs/b --val frozen-b --phase lp1
   python scripts/train.py --run runs/b --val frozen-b --phase ft1
@@ -13,6 +16,7 @@ Usage:
 import argparse
 import json
 import pathlib
+import re
 
 import numpy as np
 import pandas as pd
@@ -27,48 +31,50 @@ from tvac.models import infer
 from tvac.models import train
 from tvac.models import vjepa
 
+# The per-epoch continue/stop score ignores classes with fewer validation
+# tracks than this, as in the published runs; fusion tuning uses its own
+# (smaller) minimum, see `evaluate.py`.
 MIN_VAL_TRACKS = 30
-PHASES = ("lp1",)
-
-
-def _val_mask(tracks: pd.DataFrame, rows: np.ndarray, val: str) -> np.ndarray:
-    pool = tracks.iloc[rows]
-    if val.startswith("frozen-"):
-        keys = splits.frozen_val_tracks(val.removeprefix("frozen-"))
-        pairs = zip(pool["clip"], pool["track"], strict=True)
-        return np.array([p in keys for p in pairs])
-    return splits.balanced_val_split(pool) == "val"
+PHASE = re.compile(r"(lp)(1)|(ft)([1-9][0-9]*)")
 
 
 def main() -> None:
     """Trains one phase."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", type=pathlib.Path, required=True)
-    ap.add_argument("--phase", required=True)
+    ap.add_argument("--phase", required=True, help="lp1, ft1, ft2, ...")
     ap.add_argument(
-        "--val", default="balanced", help="frozen-v2|frozen-b|balanced"
+        "--val", choices=["frozen-v2", "frozen-b", "balanced"], required=True
     )
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    match = PHASE.fullmatch(args.phase)
+    if match is None:
+        ap.error(f"unknown phase {args.phase}")
     cfg = train.TrainConfig()
+    fine_tune = match.group(3) == "ft"
+    epoch = int(match.group(4) or 1)
+    if fine_tune and epoch > cfg.planned_epochs:
+        ap.error(
+            f"the cosine schedule ends after ft{cfg.planned_epochs}; "
+            "later epochs would train at learning rate 0"
+        )
+    torch.manual_seed(args.seed)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     rows = np.load(args.run / "tube_rows.npy")
     lengths = np.load(args.run / "tube_len.npy")
     tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
     labels = tracks["label"].map(classes.CLASSES.index).to_numpy()[rows]
     sites = tracks["site"].to_numpy()[rows]
-    is_val = _val_mask(tracks, rows, args.val)
+    is_val = splits.val_mask(tracks, rows, args.val)
+    np.save(args.run / "val_rows.npy", rows[is_val])
     tr = np.where(~is_val & (lengths > 0))[0]
     va = np.where(is_val & (lengths > 0))[0]
-
-    if args.phase not in PHASES and not args.phase.startswith("ft"):
-        ap.error(f"unknown phase {args.phase}")
-    fine_tune = args.phase.startswith("ft")
-    epoch = int(args.phase[2:])
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
     if args.size == "base":
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
@@ -83,7 +89,10 @@ def main() -> None:
 
     ds = train.TubeDataset(tubes, lengths, labels, tr, True)
     sampler = torch.utils.data.WeightedRandomSampler(
-        train.sampling_weights(labels[tr], sites[tr]), len(tr), replacement=True
+        train.sampling_weights(labels[tr], sites[tr]),
+        len(tr),
+        replacement=True,
+        generator=torch.Generator().manual_seed(args.seed + epoch),
     )
     loader = torch.utils.data.DataLoader(
         ds,

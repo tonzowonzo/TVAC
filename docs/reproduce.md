@@ -30,10 +30,14 @@ uv run python scripts/prepare.py --data data --run runs/b --pool official-train
 ```
 
 `--pool` picks the training pool: `official-train` for model B (Cacophony's
-whole training split) or `both-train` for v2 (training part of both splits;
-use a separate run directory). `prepare.py` writes 48 px inference crops for
-every track (≈ 15 GB), 64 px × 96-frame training tubes for the pool (≈ 67 GB
-for B) and the physics features. It is CPU-bound and takes hours.
+whole training split) or `both-train` for v2 (training part of both splits).
+Each model needs its own run directory: for v2, run `build_tracks.py` with
+`--out runs/v2/tracks.parquet` and `prepare.py --run runs/v2 --pool
+both-train`. `prepare.py` writes 48 px inference crops for every track
+(≈ 15 GB per run directory), 64 px × 96-frame training tubes for the pool
+(≈ 67 GB for B) and the physics features. It is CPU-bound, takes hours,
+starts from scratch each time, and lists clips it could not read in
+`prepare_errors.tsv`.
 
 ## 3. Fine-tuning, one epoch at a time
 
@@ -43,8 +47,9 @@ uv run python scripts/train.py --run runs/b --val frozen-b --phase ft1
 uv run python scripts/train.py --run runs/b --val frozen-b --phase ft2
 ```
 
-Each call prints `val_mean_recall`. Run `ft3`, `ft4` … only while it rises
-by at least 0.005. `--val frozen-b` / `frozen-v2` reuse the published
+Each call prints `val_mean_recall`. Run `ft3` and `ft4` only while it rises
+by at least 0.005; the cosine schedule ends after `ft4`. Runs are seeded
+(`--seed`) but not bit-reproducible. `--val frozen-b` / `frozen-v2` reuse the published
 validation sets; `balanced` makes a new one. The V-JEPA 2.1 checkpoint
 downloads on first use. On an RTX 3090 a fine-tuning epoch takes about 86 min
 per 81k training tracks.
@@ -52,14 +57,20 @@ per 81k training tracks.
 ## 4. Test predictions and scores
 
 ```bash
-uv run python scripts/predict.py --run runs/b --checkpoint ft2 --split official
+uv run python scripts/predict.py --run runs/b --checkpoint ft2 --split both
 uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
 ```
 
 `evaluate.py` fits the physics LightGBM, tunes fusion, pooling and the prior
 knob on validation only, and prints mean per-class recall on Cacophony's test
 split next to their published 71.1 (75.5 best case). Pass `--our-split` for a
-model trained on the `both-train` pool to also score unseen sites.
+model trained on the `both-train` pool to also score unseen sites (it
+refuses for B, which trained on those sites).
+
+Known difference, kept from the published recipe: validation views are the
+centre of the 64 px training tube, while test crops are cut at 48 px. Near
+the frame edge the two are clamped differently (often by several pixels), so
+validation and test see slightly different framing.
 
 The published scores can be checked without retraining from the saved
 probabilities: `TVAC_RUNS=<runs> uv run pytest tests/test_parity.py`.
