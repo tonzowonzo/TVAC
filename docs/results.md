@@ -36,10 +36,10 @@ free the GPU, although validation was still climbing (0.816 → 0.827) and the o
 |---|---|
 | Cacophony published | 71.1 |
 | Cacophony best case | 75.5 |
-| TVAC v2 | 76.8 |
+| TVAC v2 | 77.2 |
 | **TVAC B** | **81.7** |
 
-B vs v2: +4.8 [+1.5, +9.5]. "Best case" is Cacophony's recall over only the tracks it did not mark unidentified
+B vs v2: +4.5 [+1.1, +9.0]. "Best case" is Cacophony's recall over only the tracks it did not mark unidentified
 (each recall divided by its non-abstained fraction).
 
 The 16-class mean leaves out the 457 insect test tracks, but a prediction of insect on any other track counts as an
@@ -48,42 +48,49 @@ camera. Cacophony's published numbers are per track, so this context is an advan
 
 | class | n | Cacophony | Cacophony best | v2 | B |
 |---|---:|---:|---:|---:|---:|
-| bird | 5,058 | **82** | 88.2 | 78.1 | 75.4 |
-| cat | 948 | 64 | 68.1 | 71.4 | **84.3** |
+| bird | 5,058 | **82** | 88.2 | 80.4 | 76.3 |
+| cat | 948 | 64 | 68.1 | 70.6 | **84.3** |
 | deer | 75 | 31 | 36.0 | 10.7 | **44.0** |
-| dog | 212 | 47 | 52.8 | 85.4 | **87.3** |
-| false-positive | 7,273 | **97** | 98.0 | 82.0 | 82.3 |
-| hedgehog | 1,902 | 74 | 78.7 | 88.5 | **89.2** |
-| human | 1,487 | 74 | 78.7 | 95.2 | **96.5** |
-| kiwi | 23 | 78 | 82.1 | 65.2 | **91.3** |
-| leporidae | 2,864 | 80 | 85.1 | 84.2 | **94.5** |
-| mustelid | 841 | 58 | 63.0 | 56.5 | **66.3** |
-| penguin | 130 | 86 | 89.6 | 95.4 | **98.5** |
-| possum | 2,853 | 77 | 82.8 | **93.9** | 91.7 |
-| rodent | 4,903 | **87** | 89.7 | 83.9 | 83.7 |
-| sheep | 123 | 30 | 35.7 | **43.9** | 33.3 |
-| vehicle | 453 | 84 | 87.5 | **98.0** | 97.1 |
-| wallaby | 515 | 88 | 91.7 | **96.9** | 91.1 |
+| dog | 212 | 47 | 52.8 | 83.5 | **87.7** |
+| false-positive | 7,273 | **97** | 98.0 | 84.7 | 86.1 |
+| hedgehog | 1,902 | 74 | 78.7 | 88.1 | **88.9** |
+| human | 1,487 | 74 | 78.7 | 94.6 | **95.7** |
+| kiwi | 23 | 78 | 82.1 | 69.6 | **91.3** |
+| leporidae | 2,864 | 80 | 85.1 | 84.0 | **94.1** |
+| mustelid | 841 | 58 | 63.0 | 57.2 | **68.0** |
+| penguin | 130 | 86 | 89.6 | 96.2 | **97.7** |
+| possum | 2,853 | 77 | 82.8 | **94.6** | 91.4 |
+| rodent | 4,903 | **87** | 89.7 | 85.4 | 83.8 |
+| sheep | 123 | 30 | 35.7 | **41.5** | 31.7 |
+| vehicle | 453 | 84 | 87.5 | **97.8** | 95.1 |
+| wallaby | 515 | 88 | 91.7 | **96.5** | 90.3 |
 
 Deer (75 tracks), kiwi (23) and sheep (123) are small, so their per-class numbers are noisy.
 
 ## Our split (unseen sites, 16 classes present: insect in, wallaby out)
 
-v2: **72.7** (fixed post-processing 68.6; A1 gain +4.2 [+3.3, +5.2]).
+v2: **72.1** (fixed post-processing 68.8; A1 gain +3.3 [+2.5, +4.2]).
 
 | bird | cat | deer | dog | false-positive | hedgehog | human | insect | kiwi | leporidae | mustelid | penguin | possum | rodent | sheep | vehicle |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 86 | 69 | 29 | 77 | 89 | 84 | 97 | 82 | 54 | 88 | 90 | 0 | 93 | 76 | 58 | 94 |
+| 88 | 68 | 29 | 75 | 92 | 83 | 96 | 79 | 49 | 89 | 90 | 0 | 94 | 76 | 53 | 94 |
 
 Penguin, deer and kiwi occur at very few sites, so at unseen sites the model has seen few or no examples of them in
 that setting.
 
 ## Where the remaining errors are
 
-- **False-positive (82 vs Cacophony's 97).** Tim reviewed 71 confidently wrong false-positive tracks: 45% were
+- **False-positive (86 vs Cacophony's 97).** Tim reviewed 71 confidently wrong false-positive tracks: 45% were
   partial tracks (the tracker lost or drifted off the animal), 34% were false-positive tracks with an animal elsewhere
   in the frame, 20% had the box really on an animal (the label is wrong), and 1 was a genuine model error on noise.
   These were hand-picked confident errors, not a random sample, but they point to tracking and labelling convention
   rather than the model being fooled. See [labels.md](labels.md).
-- **Bird and rodent** lose 3–7 points to Cacophony. These are the two largest classes after false-positive.
-- **Clip level:** mean clip recall is 78.2 on the Cacophony split and 78.3 on ours (v2).
+- **Bird and rodent** lose 3–6 points to Cacophony. These are the two largest classes after false-positive.
+- **Clip level:** mean clip recall is 78.2 on the Cacophony split and 78.3 on ours (v2, measured before the pooling fix below).
+
+## Correction: pooling false-positive index
+
+The research pipeline's pooling step skipped tracks predicted as class 8, which was false-positive in an earlier
+11-class list but is kiwi in the 17-class list. The numbers above use the correct index. As first reported, with the
+stale index: v2 76.8 on the Cacophony split and 72.7 on ours, B 81.7. `tests/test_parity.py` reproduces both versions
+from the saved model probabilities.

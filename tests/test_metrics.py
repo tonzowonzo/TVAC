@@ -1,0 +1,29 @@
+import numpy as np
+import pytest
+
+from tvac.evaluation import metrics
+
+
+def test_mean_recall():
+    y = np.array([0, 0, 1, 1, 1, 2])
+    p = np.array([0, 1, 1, 1, 0, 0])
+    assert metrics.mean_recall(y, p) == pytest.approx((0.5 + 2 / 3 + 0) / 3)
+    assert metrics.mean_recall(y, p, min_n=2) == pytest.approx(
+        (0.5 + 2 / 3) / 2
+    )
+    assert metrics.mean_recall(y, p, classes=[1, 5]) == pytest.approx(2 / 3)
+
+
+def test_cacophony_published_means():
+    assert metrics.cacophony_mean() == pytest.approx(71.1, abs=0.05)
+    assert metrics.cacophony_mean(best_case=True) == pytest.approx(
+        75.5, abs=0.05
+    )
+
+
+def test_site_bootstrap_draws_whole_sites():
+    sites = np.array([1, 1, 2, 3, 3, 3])
+    for idx in metrics.site_bootstrap(sites, n=20):
+        drawn = sites[idx]
+        for s in np.unique(drawn):
+            assert (drawn == s).sum() % (sites == s).sum() == 0

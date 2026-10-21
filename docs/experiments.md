@@ -72,7 +72,7 @@ stoat/ferret, rabbit/hare, kiwi variants). **v2** fixed this with Cacophony's ow
 v2 found a validation-split bug: site-random validation put most kiwi and wallaby in validation. Classes at fewer than
 15 sites are now split by clip (15%), the rest by greedy site assignment (≤ 20% per class).
 
-v2 results: 76.8 on the Cacophony split, 72.7 on ours. **B** (all of Cacophony's training split): 81.7. See
+v2 results: 77.2 on the Cacophony split, 72.1 on ours. **B** (all of Cacophony's training split): 81.7. See
 [results.md](results.md).
 
 ## 5. False positives
