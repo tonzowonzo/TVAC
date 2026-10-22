@@ -91,6 +91,7 @@ def main() -> None:
     rows = test["rows"]
     scores = {}
     caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
+    insect = classes.CLASSES.index("insect")
     masks = {
         "cacophony" if name == "official" else name: np.isin(
             rows, splits.test_rows(tracks, name)
@@ -99,6 +100,8 @@ def main() -> None:
     }
     for name, m in masks.items():
         yt, pt = y[rows][m], pred[m]
+        if name == "cacophony":
+            pt = metrics.fold_insect(pt, insect, fp)
         cls = caco if name == "cacophony" else np.unique(yt)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
         per_class = {

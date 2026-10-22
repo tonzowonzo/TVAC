@@ -14,6 +14,17 @@ def test_mean_recall():
     assert metrics.mean_recall(y, p, classes=[1, 5]) == pytest.approx(2 / 3)
 
 
+def test_fold_insect_scores_as_false_positive():
+    insect, fp = 7, 4
+    y = np.array([fp, fp, fp, 1])
+    p = np.array([fp, insect, 1, insect])
+    folded = metrics.fold_insect(p, insect, fp)
+    assert folded.tolist() == [fp, fp, 1, fp]
+    assert p[1] == insect
+    assert metrics.mean_recall(y, p, classes=[fp]) == pytest.approx(1 / 3)
+    assert metrics.mean_recall(y, folded, classes=[fp]) == pytest.approx(2 / 3)
+
+
 def test_cacophony_published_means():
     assert metrics.cacophony_mean() == pytest.approx(71.1, abs=0.05)
     assert metrics.cacophony_mean(best_case=True) == pytest.approx(

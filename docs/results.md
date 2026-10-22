@@ -42,9 +42,10 @@ free the GPU, although validation was still climbing (0.816 → 0.827) and the o
 B vs v2: +4.5 [+1.1, +9.0]. "Best case" is Cacophony's recall over only the tracks it did not mark unidentified
 (each recall divided by its non-abstained fraction).
 
-The 16-class mean leaves out the 457 insect test tracks, but a prediction of insect on any other track counts as an
-error. Clip pooling and visit smoothing use the other tracks in the same clip and visits within ±5 minutes at the same
-camera. Cacophony's published numbers are per track, so this context is an advantage they did not use.
+The 16-class mean leaves out the 457 insect test tracks, and a prediction of insect on any other track is scored as
+false-positive (`metrics.fold_insect`): Cacophony's classes have no insect, and both mean "no animal" to a camera user.
+On B this lifts false-positive recall by about 4.5 points and the mean by 0.3; the tables below predate it. Clip
+pooling and visit smoothing use the other tracks in the same clip and visits within ±5 minutes at the same camera. Cacophony's published numbers are per track, so this context is an advantage they did not use.
 
 | class | n | Cacophony | Cacophony best | v2 | B |
 |---|---:|---:|---:|---:|---:|
