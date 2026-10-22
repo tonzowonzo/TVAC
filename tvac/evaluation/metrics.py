@@ -54,6 +54,29 @@ def mean_recall(
     return float(np.mean(recalls)) if recalls else float("nan")
 
 
+def fold_insect(
+    pred: np.ndarray, insect: int, false_positive: int
+) -> np.ndarray:
+    """Scores insect predictions as false-positive.
+
+    Cacophony's published 16-class table has no insect class, and to a
+    camera user an insect call is not a false alarm, so the 16-class
+    comparison does not count it as an error on a false-positive track.
+    The fold is applied to the output label, not the probabilities: the
+    question is whether a call is a false alarm, not how a 16-class model
+    would have split the probability mass.
+
+    Args:
+        pred: Predicted class indices.
+        insect: Index of the insect class.
+        false_positive: Index of the false-positive class.
+
+    Returns:
+        A copy of `pred` with `insect` replaced by `false_positive`.
+    """
+    return np.where(pred == insect, false_positive, pred)
+
+
 def cacophony_mean(best_case: bool = False) -> float:
     """Cacophony's 16-class mean recall (%).
 
