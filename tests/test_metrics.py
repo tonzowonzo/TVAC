@@ -23,6 +23,7 @@ def test_fold_insect_scores_as_false_positive():
     assert p[1] == insect
     assert metrics.mean_recall(y, p, classes=[fp]) == pytest.approx(1 / 3)
     assert metrics.mean_recall(y, folded, classes=[fp]) == pytest.approx(2 / 3)
+    assert metrics.mean_recall(y, folded, classes=[1]) == 0
 
 
 def test_cacophony_published_means():

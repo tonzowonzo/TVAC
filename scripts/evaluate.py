@@ -126,7 +126,12 @@ def main() -> None:
     ).to_parquet(args.run / f"{args.checkpoint}_preds.parquet")
     (args.run / f"{args.checkpoint}_scores.json").write_text(
         json.dumps(
-            dict(params=dataclasses.asdict(params), scores=scores), indent=1
+            dict(
+                params=dataclasses.asdict(params),
+                scores=scores,
+                conventions=dict(cacophony_insect_as_false_positive=True),
+            ),
+            indent=1,
         )
     )
 

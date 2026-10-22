@@ -20,6 +20,9 @@ Cacophony's official test split, 16 classes, mean per-class recall:
 | TVAC v2 (trained on tracks in both splits' train sets) | 77.2 |
 | **TVAC B (trained on Cacophony's full train split)** | **81.7** |
 
+These numbers count insect calls as errors; `evaluate.py` now scores them as false-positive (about +0.3), see
+[docs/results.md](docs/results.md).
+
 TVAC B beats Cacophony on 13 of 16 classes. It still loses on bird (76 vs 82), false-positive (86 vs 97) and rodent
 (84 vs 87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
 [docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites unseen in training), v2 scores
