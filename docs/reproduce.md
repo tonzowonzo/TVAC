@@ -72,6 +72,12 @@ above the pre-fold tables in [results.md](results.md). Pass `--our-split` for a
 model trained on the `both-train` pool to also score unseen sites (it
 refuses for B, which trained on those sites).
 
+A final model can train on the whole pool, validation tracks included, with
+`train.py --val none`. Nothing is selected on such a run: run exactly the
+phases the validated run kept (its last phase that passed the +0.005 rule)
+and score with `evaluate.py --params-from <validated run>/<checkpoint>_scores.json`,
+which reuses that run's fusion, pooling and prior settings instead of tuning.
+
 Known difference, kept from the published recipe: validation views are the
 centre of the 64 px training tube, while test crops are cut at 48 px. Near
 the frame edge the two are clamped differently (often by several pixels), so

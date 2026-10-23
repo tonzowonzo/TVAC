@@ -259,6 +259,15 @@ def test_val_mask_by_clip_for_piece_tables():
     ]
 
 
+def test_val_mask_none_holds_nothing_out():
+    tracks = pd.DataFrame({"clip": [1, 2, 3], "track": [0, 0, 1]})
+    mask = splits.val_mask(tracks, np.arange(3), "none")
+    assert mask.shape == (3,) and not mask.any()
+    pieces = tracks.assign(rule=["animal", "fp", "animal"])
+    mask = splits.val_mask(pieces, np.arange(3), "none")
+    assert mask.shape == (3,) and not mask.any()
+
+
 def test_val_mask_rejects_track_keys_for_piece_tables():
     pieces = pd.DataFrame({"clip": [1], "track": [0], "rule": ["animal"]})
     with pytest.raises(ValueError, match="-clips"):
