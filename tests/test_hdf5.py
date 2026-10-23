@@ -66,3 +66,22 @@ def test_match_track_none_when_no_box_at_point(clip_file, point):
 def test_tracks_compare_by_identity(clip_file):
     clip = hdf5.read_clip(clip_file, frames=False)
     assert clip.tracks[2] in clip.tracks
+
+
+def test_tag_labels_map_each_metadata_track_to_its_hdf5_tags(clip_file):
+    clip = hdf5.read_clip(clip_file, frames=False)
+    points = [(50.0, 40.0, 2), (100.5, 80.5, 4), (0.0, 0.0, 0)]
+    assert hdf5.tag_labels(clip, points) == ["possum", None, None]
+
+
+def test_tag_labels_keep_hierarchical_kiwi_tags(tmp_path):
+    path = tmp_path / "8.hdf5"
+    with h5py.File(path, "w") as f:
+        f.attrs.update(clip_id=8, start_time="2022-04-26T20:43:18+12:00")
+        f["frames/thermals"] = np.full((4, 120, 160), 3000, np.uint16)
+        g = f.create_group("tracks/1")
+        g["regions"] = np.array([_box(30, 30, i) for i in range(4)], np.uint16)
+        g.attrs["id"] = 1
+        g.attrs["human_tags"] = np.array(["bird/kiwi"], dtype=object)
+    clip = hdf5.read_clip(path, frames=False)
+    assert hdf5.tag_labels(clip, [(30.0, 30.0, 1)]) == ["kiwi"]

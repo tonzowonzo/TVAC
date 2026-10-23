@@ -7,9 +7,12 @@ track, `tracks/<id>/regions` with one row per frame:
 
 import dataclasses
 import os
+from collections.abc import Sequence
 
 import h5py
 import numpy as np
+
+from tvac.data import classes
 
 CENTRE_TOLERANCE_PX = 1.01
 
@@ -135,3 +138,27 @@ def match_track(
         if close and (best is None or len(t.regions) > len(best.regions)):
             best = t
     return best
+
+
+def tag_labels(
+    clip: Clip, first_points: Sequence[tuple[float, float, int]]
+) -> list[str | None]:
+    """Cacophony's own label for each metadata track, from the HDF5 tags.
+
+    LILA's metadata collapses hierarchical tags ("bird/kiwi" becomes
+    "bird"); the HDF5 file keeps them.
+
+    Args:
+        clip: The clip, from `read_clip` (frames are not needed).
+        first_points: `(x, y, frame)` of each metadata track's first point.
+
+    Returns:
+        Per point, the class (`classes.track_class`) of the matched HDF5
+        track's human tags, or None if no track matches or the tags are not
+        a single modelled class.
+    """
+    out = []
+    for point in first_points:
+        t = match_track(clip.tracks, point)
+        out.append(None if t is None else classes.track_class(t.human_tags))
+    return out
