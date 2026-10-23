@@ -38,6 +38,13 @@ def main() -> None:
         help="V-JEPA alone (no physics model; fusion weight fixed at 1)",
     )
     ap.add_argument(
+        "--params-from",
+        type=pathlib.Path,
+        help="a validated run's <checkpoint>_scores.json whose fusion "
+        "settings are reused instead of tuning; required for a run trained "
+        "with --val none",
+    )
+    ap.add_argument(
         "--min-val-tracks",
         type=int,
         default=20,
@@ -82,16 +89,26 @@ def main() -> None:
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y[train_rows], n_classes)
-    params = fuse.tune(
-        y[val["rows"]],
-        val["P"],
-        phys_val,
-        meta.iloc[val["rows"]].reset_index(drop=True),
-        prior,
-        fp,
-        min_tracks=args.min_val_tracks,
-        w_grid=w_grid,
-    )
+    if args.params_from:
+        params = fuse.FusionParams(
+            **json.loads(args.params_from.read_text())["params"]
+        )
+    elif not len(val["rows"]):
+        ap.error(
+            "no validation tracks (trained with --val none); pass "
+            "--params-from a validated run's scores.json"
+        )
+    else:
+        params = fuse.tune(
+            y[val["rows"]],
+            val["P"],
+            phys_val,
+            meta.iloc[val["rows"]].reset_index(drop=True),
+            prior,
+            fp,
+            min_tracks=args.min_val_tracks,
+            w_grid=w_grid,
+        )
     pred = fuse.predict(
         params,
         test["P"],
@@ -100,7 +117,12 @@ def main() -> None:
         prior,
         fp,
     )
-    print(f"tuned on validation: {params}")
+    source = (
+        f"from {args.params_from}"
+        if args.params_from
+        else "tuned on validation"
+    )
+    print(f"{source}: {params}")
 
     rows = test["rows"]
     scores = {}
@@ -146,6 +168,9 @@ def main() -> None:
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
                     no_physics=args.no_physics,
+                    params_from=str(args.params_from)
+                    if args.params_from
+                    else None,
                 ),
             ),
             indent=1,

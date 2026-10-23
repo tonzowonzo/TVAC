@@ -8,10 +8,15 @@ ft phase only while the validation score still rises by at least 0.005.
 Runs are seeded but not bit-reproducible: augmentation draws per data
 loader worker and GPU kernels are non-deterministic.
 
+`--val none` trains on the whole pool and reports no score. It is for a
+final model only: run exactly the phases the validated run kept, and score
+it with `evaluate.py --params-from` that run's settings.
+
 Usage:
   python scripts/train.py --run runs/b --val frozen-b --phase lp1
   python scripts/train.py --run runs/b --val frozen-b --phase ft1
   python scripts/train.py --run runs/b_v2 --val frozen-b-clips --phase lp1
+  python scripts/train.py --run runs/b_full --val none --phase lp1
 """
 
 import argparse
@@ -169,7 +174,12 @@ def main() -> None:
             rows=rows[va],
             val_rows=rows[is_val],
         )
-        result = {"phase": args.phase, "steps": steps, "val_mean_recall": score}
+        result = {
+            "phase": args.phase,
+            "steps": steps,
+            "val": args.val,
+            "val_mean_recall": score,
+        }
         print(json.dumps(result), file=log, flush=True)
         print(json.dumps(result))
 

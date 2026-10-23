@@ -269,9 +269,9 @@ def val_mask(
             track-keyed frozen set, whose keys would match an arbitrary
             subset of each validation clip's pieces.
     """
-    pool = tracks.iloc[rows]
     if val == "none":
         return np.zeros(len(rows), bool)
+    pool = tracks.iloc[rows]
     if val == "balanced":
         return balanced_val_split(pool) == "val"
     if "rule" in pool.columns and not val.endswith("-clips"):
