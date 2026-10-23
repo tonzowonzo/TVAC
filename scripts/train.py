@@ -50,8 +50,11 @@ def main() -> None:
             "frozen-v2-clips",
             "frozen-b-clips",
             "balanced",
+            "none",
         ],
         required=True,
+        help="validation set; 'none' trains on the whole pool and reports "
+        "no score (settings must come from an earlier validated run)",
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
@@ -153,8 +156,12 @@ def main() -> None:
             p = infer.predict_proba(encoder, head, val_crops, res=cfg.res)
         y = labels[va]
         found, counts = np.unique(y, return_counts=True)
-        score = metrics.mean_recall(
-            y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
+        score = (
+            metrics.mean_recall(
+                y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
+            )
+            if len(va)
+            else None
         )
         np.savez(
             args.run / f"{args.phase}_val_probs.npz",
