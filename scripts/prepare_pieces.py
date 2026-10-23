@@ -5,8 +5,10 @@ labels its `new_label` (excluded pieces are dropped). Pieces are rebuilt
 with the same repair code and checked against the ledger's frame range and
 box count. Only official train and test clips are kept and pieces under
 `--min-frames` are dropped, so scores on this table are not comparable
-with a track run's; scores against the original labels come from scoring
-the track run's crops with the piece-trained checkpoint.
+with a track run's. Scores against the original labels were produced by
+loading the piece-trained checkpoint and predicting the track run's crops
+with the research comparison script; `predict.py` and `evaluate.py` do not
+cross run directories.
 
 Writes into the run directory:
   tracks.parquet   one row per piece: clip, track (= piece index), label,
@@ -96,7 +98,7 @@ def _inputs(job: Job) -> tuple[int, list[tuple], str | None]:
         regions = pieces[k].regions
         rebuilt = (int(regions[0, 4]), int(regions[-1, 4]), len(regions))
         if rebuilt != (first, last, n_boxes):
-            errors.append(f"piece {k} frames differ from the ledger")
+            errors.append(f"piece {k} frames or boxes differ from the ledger")
             continue
         usable = crops.usable_regions(
             regions, len(clip.thermals), clip.ffc_frames

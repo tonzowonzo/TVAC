@@ -267,7 +267,9 @@ def val_mask(
     if val == "balanced":
         return balanced_val_split(pool) == "val"
     if "rule" in pool.columns and not val.endswith("-clips"):
-        raise ValueError("a piece table needs a '-clips' validation set")
+        raise ValueError(
+            "a piece table needs a '-clips' or 'balanced' validation set"
+        )
     model = val.removeprefix("frozen-").removesuffix("-clips")
     keys = frozen_val_tracks(model)
     if val.endswith("-clips"):
