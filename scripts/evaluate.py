@@ -143,7 +143,10 @@ def main() -> None:
             dict(
                 params=dataclasses.asdict(params),
                 scores=scores,
-                conventions=dict(cacophony_insect_as_false_positive=True),
+                conventions=dict(
+                    cacophony_insect_as_false_positive=True,
+                    no_physics=args.no_physics,
+                ),
             ),
             indent=1,
         )

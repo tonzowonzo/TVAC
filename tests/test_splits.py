@@ -257,3 +257,9 @@ def test_val_mask_by_clip_for_piece_tables():
         True,
         False,
     ]
+
+
+def test_val_mask_rejects_track_keys_for_piece_tables():
+    pieces = pd.DataFrame({"clip": [1], "track": [0], "rule": ["animal"]})
+    with pytest.raises(ValueError, match="-clips"):
+        splits.val_mask(pieces, np.arange(1), "frozen-b")

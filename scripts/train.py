@@ -11,6 +11,7 @@ loader worker and GPU kernels are non-deterministic.
 Usage:
   python scripts/train.py --run runs/b --val frozen-b --phase lp1
   python scripts/train.py --run runs/b --val frozen-b --phase ft1
+  python scripts/train.py --run runs/b_v2 --val frozen-b-clips --phase lp1
 """
 
 import argparse
