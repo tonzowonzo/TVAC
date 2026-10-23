@@ -2,11 +2,18 @@
 
 Like `prepare.py`, but the units are the ledger's repaired pieces and the
 labels its `new_label` (excluded pieces are dropped). Pieces are rebuilt
-with the same repair code and checked against the ledger's frame ranges.
+with the same repair code and checked against the ledger's frame range and
+box count. Only official train and test clips are kept and pieces under
+`--min-frames` are dropped, so scores on this table are not comparable
+with a track run's. Scores against the original labels were produced by
+loading the piece-trained checkpoint and predicting the track run's crops
+with the research comparison script; `predict.py` and `evaluate.py` do not
+cross run directories.
 
 Writes into the run directory:
   tracks.parquet   one row per piece: clip, track (= piece index), label,
-                   orig_label, rule, site, test, official
+                   orig_label, rule, site, test, official, frame range,
+                   n_frames
   crops.npy, matched.npy, tubes.npy, tube_len.npy, tube_rows.npy
   physics.parquet  only `t` (clip start); use `evaluate.py --no-physics`
   prepare_errors.tsv
@@ -59,6 +66,7 @@ def piece_table(ledger: pd.DataFrame, min_frames: int) -> pd.DataFrame:
                 official=pieces["official_split"],
                 start_frame=pieces["start_frame"].astype(int),
                 end_frame=pieces["end_frame"].astype(int),
+                n_frames=pieces["n_frames"].astype(int),
             )
         )
         .sort_values(["clip", "track"])
@@ -68,11 +76,11 @@ def piece_table(ledger: pd.DataFrame, min_frames: int) -> pd.DataFrame:
 
 @dataclasses.dataclass(frozen=True)
 class Job:
-    """One clip: (table row, piece index, start, end) and the pool rows."""
+    """One clip: (table row, piece, start, end, boxes) and the pool rows."""
 
     data: pathlib.Path
     clip_id: int
-    rows: list[tuple[int, int, int, int]]
+    rows: list[tuple[int, int, int, int, int]]
     pool_rows: frozenset[int]
 
 
@@ -83,13 +91,14 @@ def _inputs(job: Job) -> tuple[int, list[tuple], str | None]:
     old = transfer.labelled_tracks(clip)
     pieces = repair.repair_clip([o.regions for o in old], clip.thermals, scale)
     out, errors = [], []
-    for row, k, first, last in job.rows:
+    for row, k, first, last, n_boxes in job.rows:
         if k >= len(pieces):
             errors.append(f"piece {k} missing")
             continue
         regions = pieces[k].regions
-        if (int(regions[0, 4]), int(regions[-1, 4])) != (first, last):
-            errors.append(f"piece {k} frames differ from the ledger")
+        rebuilt = (int(regions[0, 4]), int(regions[-1, 4]), len(regions))
+        if rebuilt != (first, last, n_boxes):
+            errors.append(f"piece {k} frames or boxes differ from the ledger")
             continue
         usable = crops.usable_regions(
             regions, len(clip.thermals), clip.ffc_frames
@@ -157,7 +166,13 @@ def main() -> None:
             args.data,
             int(c),
             [
-                (int(i), int(r.track), int(r.start_frame), int(r.end_frame))
+                (
+                    int(i),
+                    int(r.track),
+                    int(r.start_frame),
+                    int(r.end_frame),
+                    int(r.n_frames),
+                )
                 for i, r in zip(g.index, g.itertuples(), strict=True)
             ],
             frozenset(set(g.index) & tube_index.keys()),

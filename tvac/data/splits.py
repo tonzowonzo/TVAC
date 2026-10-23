@@ -257,10 +257,19 @@ def val_mask(
 
     Returns:
         Bool array aligned with `rows`.
+
+    Raises:
+        ValueError: If a piece table (one with a `rule` column) is given a
+            track-keyed frozen set, whose keys would match an arbitrary
+            subset of each validation clip's pieces.
     """
     pool = tracks.iloc[rows]
     if val == "balanced":
         return balanced_val_split(pool) == "val"
+    if "rule" in pool.columns and not val.endswith("-clips"):
+        raise ValueError(
+            "a piece table needs a '-clips' or 'balanced' validation set"
+        )
     model = val.removeprefix("frozen-").removesuffix("-clips")
     keys = frozen_val_tracks(model)
     if val.endswith("-clips"):
