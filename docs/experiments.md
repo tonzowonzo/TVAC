@@ -113,11 +113,11 @@ arms with the same recipe, two fine-tuning epochs each, the same post-processing
 | ledger v2 | repaired pieces with ledger v2 labels | 82.8 | +1.2 [−0.2, +3.2] |
 | kiwi fix | Cacophony HDF5 tags on the original tracks | 81.3 | −0.2 [−1.9, +1.9] |
 
-The ledger-v2 gain is kiwi (81 → 97, the tag fix) and sheep (33 → 54, n=123); it costs false-positive −3 and bird −3,
-the two largest classes, so ledger labels were not adopted for training. The pre-registered bar (+1.0 on ledger labels
-with CI > 0 and ≥ −1.0 on original labels) was not met. The kiwi-fix model is B with kiwi corrected; its headline is
-flat because deer (n=75, mostly one camera) swung 44 → 27 between runs. Its validation was still climbing at epoch 2
-(+0.013), so it continues under the +0.005 rule.
+The ledger-v2 gain is kiwi (81 → 97, the tag fix) and sheep (33 → 54, n=123); it costs false-positive −3 and
+bird −3, the two largest classes, so ledger labels were not adopted for training. The pre-registered bar (+1.0 on
+ledger labels with CI > 0 and ≥ −1.0 on original labels) was not met. The kiwi-fix model is B with kiwi corrected;
+its headline is flat because deer (n=75, mostly one camera) swung 44 → 27 between runs. Its validation was still
+climbing at epoch 2 (+0.013), so it continues under the +0.005 rule.
 
 ## 8. Post-processing levers
 
@@ -147,9 +147,9 @@ Setting: official test split, kiwi-fix ft2, HDF5-tag labels.
 - **Remaining misses:** small far animals (12 px birds and rodents), single cameras (site 134 holds 181 of 841
   mustelids at 32 % recall; mustelid is 75 % elsewhere), data-starved classes (99 deer training pieces), rodent ↔
   hedgehog at 9–20 px, and one site-0 scene where "bird" tracks are called kiwi (label check pending).
-- **Faint animals:** tracks with 0–2 K of contrast are 15 % of animals and score 80.7 % against 87–89 % above 2 K; on
-  the fixed −2…+14 K input window they occupy 32 grey levels. A three-channel input (fixed ΔT, per-track contrast
-  stretch, background-subtracted) is the untested fix.
+- **Faint animals:** tracks with 0–2 K of contrast are 15 % of animals and score 80.7 % against 87–89 % above 2 K;
+  on the fixed −2…+14 K input window they occupy 32 grey levels. A three-channel input (fixed ΔT, per-track
+  contrast stretch, background-subtracted) is the untested fix.
 - **Against the 2020 Auckland I3D report** (91.6 % accuracy, 13 classes, random split, each clip trimmed to its 45
   highest-mass frames, 1,500 hold-out clips): under their protocol on our unseen-camera test we score 86.2–87.1 %
   accuracy and tie on mean recall (83.5 vs 83.1). Their model and split are not released.
