@@ -242,3 +242,18 @@ def test_unmatched_tracks_need_no_prediction():
 )
 def test_in_both_train(official, ours, expected):
     assert splits.in_both_train(official, ours) is expected
+
+
+def test_val_mask_by_clip_for_piece_tables():
+    keys = splits.frozen_val_tracks("b")
+    val_clip, val_track = sorted(keys)[0]
+    other_clip = max(c for c, _ in keys) + 1
+    pieces = pd.DataFrame(
+        {"clip": [val_clip, val_clip, other_clip], "track": [0, 7, 0]}
+    )
+    rows = np.arange(3)
+    assert splits.val_mask(pieces, rows, "frozen-b-clips").tolist() == [
+        True,
+        True,
+        False,
+    ]

@@ -17,6 +17,8 @@ def _write_clip(path, thermals, regions, tags):
             g["regions"] = r.astype(np.uint16)
             g.attrs["id"] = i
             g.attrs["human_tags"] = np.array([tag], dtype=object)
+            g.attrs["human_tag_confidence"] = 0.5 + i / 10
+            g.attrs["ai_tag"] = f"ai-{tag}"
 
 
 def test_v2_rows_explain_a_verified_flip(tmp_path):
@@ -70,8 +72,16 @@ def test_v2_merged_piece_takes_its_longest_sources_label(tmp_path):
     (v1,) = _rows(tmp_path, tracks, tags, 30, transfer.RULES_V1)
     (v2,) = _rows(tmp_path, tracks, tags, 30, transfer.RULES_V2)
     assert v1["op"] == v2["op"] == "merged"
-    assert v1["orig_label"] == "rodent"
-    assert v2["orig_label"] == "possum"
+    assert (v1["orig_label"], v1["orig_cacophony_ai_tag"]) == (
+        "rodent",
+        "ai-rat",
+    )
+    assert v1["orig_tag_conf"] == 0.5
+    assert (v2["orig_label"], v2["orig_cacophony_ai_tag"]) == (
+        "possum",
+        "ai-possum",
+    )
+    assert v2["orig_tag_conf"] == 0.6
 
 
 def test_v2_split_ignores_boxes_past_the_clip(tmp_path):

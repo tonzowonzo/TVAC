@@ -238,7 +238,9 @@ def in_both_train(official: str, our_split: str) -> bool:
     return official == "train" and our_split == "train"
 
 
-ValSplit = Literal["frozen-v2", "frozen-b", "balanced"]
+ValSplit = Literal[
+    "frozen-v2", "frozen-b", "frozen-v2-clips", "frozen-b-clips", "balanced"
+]
 
 
 def val_mask(
@@ -249,7 +251,9 @@ def val_mask(
     Args:
         tracks: Track table.
         rows: Pool rows, from `training_pool`.
-        val: A published frozen set or a new `balanced_val_split`.
+        val: A published frozen set of tracks, the clips holding one
+            ("-clips", for tables of repaired pieces rather than tracks), or
+            a new `balanced_val_split`.
 
     Returns:
         Bool array aligned with `rows`.
@@ -257,7 +261,11 @@ def val_mask(
     pool = tracks.iloc[rows]
     if val == "balanced":
         return balanced_val_split(pool) == "val"
-    keys = frozen_val_tracks(val.removeprefix("frozen-"))
+    model = val.removeprefix("frozen-").removesuffix("-clips")
+    keys = frozen_val_tracks(model)
+    if val.endswith("-clips"):
+        clips = {c for c, _ in keys}
+        return pool["clip"].isin(clips).to_numpy()
     pairs = zip(pool["clip"], pool["track"], strict=True)
     return np.array([p in keys for p in pairs], bool)
 
