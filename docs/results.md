@@ -10,8 +10,11 @@ Intervals are 95% site-bootstrap intervals: test sites are resampled with replac
 | **Cacophony** | LILA's official `new-zealand-wildlife-thermal-imaging-splits.json` | 30,117 at 63 sites | comparable with Cacophony's published numbers |
 | **ours** | site-disjoint: half the sites held out, seed 42 | 77,891 at 233 sites | measures generalisation to new camera sites |
 
-The Cacophony split is **not** site-disjoint: 79% of its test tracks come from locations that also appear in its
-training set. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are excluded
+The Cacophony split is **not** site-disjoint by location id: 79% of its test tracks are at locations that also appear
+in its training set, almost all of them "location 0", LILA's no-location bucket. Background fingerprints of every
+clip ([experiments.md](experiments.md), section 9) match only ~5% of those test clips to a training camera, so in
+practice the split is mostly unseen cameras; but the site bootstrap treats location 0 as one site, so intervals on
+this split are coarse. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are excluded
 from our split's evaluation, because wallaby only occurs at those sites.
 
 Post-processing settings (fusion weight, pooling strengths, prior correction τ) are tuned on validation sites only.

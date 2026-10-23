@@ -107,8 +107,8 @@ Everything goes under `data/`, which is git-ignored. `scripts/download_hdf5.sh` 
 Ported from the research workspace with tests against the published outputs: track table and splits, physics
 features, fusion scores (`tests/test_parity.py`) and the v1 label ledger reproduce exactly, and full-frame features to
 float precision (cosine ≥ 0.999).
-Ledger v2 is built; retraining on its labels is the next experiment (see the open threads in
-[docs/experiments.md](docs/experiments.md)).
+Ledger v2 is built; retraining on its labels did not beat the original labels, so models keep training on Cacophony's
+tags (see [docs/experiments.md](docs/experiments.md), sections 7–9, and its open threads).
 
 ## Acknowledgements
 

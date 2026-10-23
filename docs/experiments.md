@@ -103,61 +103,85 @@ See [labels.md](labels.md) for the rules and the provenance ledger.
 
 ## 7. Retraining on repaired labels
 
-Setting: Cacophony's official test split, scored against Cacophony's own HDF5 tags (LILA's metadata JSON collapses
-"bird/kiwi" to "bird", which had hidden 210 test kiwi), 16-class mean recall, insect calls counted as errors. Three
-arms with the same recipe, two fine-tuning epochs each, the same post-processing tuned per model on validation:
+Setting: Cacophony's official test split, scored against Cacophony's own HDF5 human tags, called **original labels**
+from here on. LILA's metadata JSON, which the earlier sections and `scripts/evaluate.py` use, collapses "bird/kiwi"
+to "bird"; that hid 210 test kiwi and relabelled 1,577 training kiwi as bird, and it is why B's 81.7 in
+[results.md](results.md) is 81.5 here. Insect calls count as errors in this section. Intervals are the site bootstrap
+of [results.md](results.md), with one caveat the next section explains: location 0 is a single "site" holding 77% of
+the test tracks, so intervals on this split are coarse. Sections 7–9 were produced with the research scripts in the
+thermalmap workspace (`retrain_compare.py`, `decision_layer.py`, `tracker_quality.py`), not with `evaluate.py`.
 
-| model (ft2) | training labels | mean recall | Δ vs B |
+Three arms, one run each, the same recipe for two fine-tuning epochs, post-processing tuned per model on validation:
+
+| model (ft2) | training labels | mean recall | Δ vs B (from unrounded scores) |
 |---|---|---|---|
-| B | Cacophony metadata labels | 81.5 | — |
+| B | LILA metadata labels | 81.5 | — |
 | ledger v2 | repaired pieces with ledger v2 labels | 82.8 | +1.2 [−0.2, +3.2] |
-| kiwi fix | Cacophony HDF5 tags on the original tracks | 81.3 | −0.2 [−1.9, +1.9] |
+| kiwi fix | original labels on Cacophony's tracks | 81.3 | −0.2 [−1.9, +1.9] |
 
-The ledger-v2 gain is kiwi (81 → 97, the tag fix) and sheep (33 → 54, n=123); it costs false-positive −3 and
-bird −3, the two largest classes, so ledger labels were not adopted for training. The pre-registered bar (+1.0 on
-ledger labels with CI > 0 and ≥ −1.0 on original labels) was not met. The kiwi-fix model is B with kiwi corrected;
-its headline is flat because deer (n=75, mostly one camera) swung 44 → 27 between runs. Its validation was still
-climbing at epoch 2 (+0.013), so it continues under the +0.005 rule.
+Scored instead on ledger-v2 pieces with ledger labels, B 81.8 → ledger v2 82.7 (+0.9 [−0.4, +2.2]). The
+pre-registered bar (≥ +1.0 on ledger labels with CI > 0, and ≥ −1.0 on original labels) was not met. The ledger
+model's gain is kiwi (81 → 97, the tag fix: B saw 300 kiwi-tagged training tracks, the kiwi-fix arm ~1,200) and
+sheep (33 → 54, n=123); it loses 3 points of false-positive and bird, the two largest classes. With one run per arm
+and a known run-to-run swing of ±3 on false-positive, the bar decides: ledger labels were not adopted for training.
+The kiwi-fix arm is B retrained with the kiwi tags corrected; its headline is flat because deer (n=75, mostly one
+camera) swung 44 → 27 between runs. Its validation mean recall was still rising at epoch 2 (+1.3 points), so it
+continues under the +0.5-point rule.
 
 ## 8. Post-processing levers
 
-Setting as in 7, B and kiwi-fix models at ft2. Each lever was fitted on validation and cross-fitted before test.
+Setting as in 7, B and kiwi-fix models at ft2. Levers were fitted or screened on validation first; the test numbers
+are confirmations, quoted so the reader can see what did and did not transfer.
 
 | lever | result | kept |
 |---|---|---|
-| insect call scored as false-positive (Cacophony's published table has no insect column) | +0.3, false-positive +4.5 | yes, `metrics.fold_insect` |
-| per-class decision biases in place of the single prior knob τ (coordinate ascent on validation mean recall, shrunk toward τ, classes with ≥ 150 validation tracks) | B +0.69 [+0.12, +0.85], kiwi fix +0.27 [−0.40, +0.51]; held-out site halves +0.1 to +0.3 | modest; refit on the final pipeline |
-| cold false-positive gate (track never ≥ 1 K above the frame median, or two-sided local contrast) | validation picks no gate; the +0.14 seen on test halves does not transfer | no |
-| horizontal-flip test-time augmentation | +2.1 on a 480-track validation sample; through fusion on the full test B −0.14 [−0.47, +0.57], kiwi fix +0.09 | no |
-| peak-mass 32-frame window instead of 32 frames spread over the track | −2.9 on 480 validation tracks; the whole trajectory is signal | no |
-| ΔT gain views ±15 % | 2.5–3.8 % of calls change, ensembles +0.2 at most | no; the model is scale-robust |
+| insect call scored as false-positive (a scoring convention, not a model change: Cacophony's published table has no insect column) | +0.3, false-positive +4.5 | yes, `metrics.fold_insect` |
+| per-class decision biases in place of the single prior knob τ | B +0.7 [+0.1, +0.9], kiwi fix +0.3 [−0.4, +0.5] on test; held-out validation site halves +0.1 to +0.3 | modest; refit on the final pipeline |
+| cold false-positive gate: track never ≥ 1 K above the frame median, or two-sided local contrast below 1 K | validation chooses no gate; a +0.1 seen on test halves did not transfer | no |
+| horizontal-flip test-time augmentation | +2.1 on 480 validation tracks; through fusion on the full test B −0.1 [−0.5, +0.6], kiwi fix +0.1 | no |
+| peak-mass 32-frame window instead of 32 frames spread over the track | −2.9 on the same 480 validation tracks; the whole trajectory is signal | no |
+| ΔT gain views ±15% | 2.5–3.8% of calls change on those 480 tracks, ensembles +0.2 at most | no; the model is scale-robust |
+
+The bias fit is coordinate ascent on validation mean recall with an L2 pull toward the τ solution, and classes with
+fewer than 150 validation tracks stay at τ. An earlier attempt with 17 free offsets overfit ([results.md](results.md));
+the held-out numbers above are what the constrained version is worth.
 
 ## 9. Where the misses are
 
-Setting: official test split, kiwi-fix ft2, HDF5-tag labels.
+Setting: official test split, kiwi-fix ft2, original labels, insect calls counted as errors. "Accuracy" below is
+per-track accuracy within a bucket; "recall" is per class.
 
-- **"Site 0" is LILA's no-location bucket:** 77 % of the official test (23,206 tracks, 15,252 clips, ~76 camera
-  batches by clip id). Background fingerprints of every clip show 5.4 % of those clips (6.6 % of tracks) matching a
-  training camera above a strict threshold, against a 1.8 % false-match floor, concentrated in vehicle, wallaby and
-  insect. The split is mostly unseen cameras; B's margin over Cacophony is not camera leakage.
-- **The tracker is not the limit.** Boxes sit on the hot blob (median cover 1.00, centroid 1–3 px off) for every class
-  but penguin crowds; recall is 85–90 % in every box-defect bucket and 83 % for clean boxes, which are the small far
-  animals. Splits, fragments and cold tails cost nothing measurable. 40 % of false-positive tracks are phantoms
-  (nothing ≥ 1 K in any frame) and 17 % of those are mis-called. A detector of our own is not worth building on this.
+- **Location 0 is LILA's no-location bucket:** 77% of the official test (23,206 tracks, 15,252 clips, ~76 batches of
+  consecutive clip ids). This is the "79% of test tracks at training locations" of [results.md](results.md). A
+  background fingerprint per clip (first and last frame, 32×24, correlation) matches 5.4% of those clips (6.6% of
+  tracks) to a training camera above a strict threshold, against a 1.8% floor measured on named-site test clips
+  matched to training clips of *different* named sites; the matches sit in vehicle, wallaby and insect. We read this as
+  mostly unseen cameras and no evidence that B's margin over Cacophony is camera leakage. It also means the site
+  bootstrap resamples location 0 as one unit; splitting it into camera batches is an open thread.
+- **The tracker does not limit animal recall.** Boxes sit on the hot blob (median cover 1.00, centroid 1–3 px off)
+  for every class but penguin crowds; track accuracy is 85–90% in every box-defect bucket and 83% for clean boxes,
+  and the clean-box tracks are the small, far animals. Splits, fragments and cold tails cost nothing measurable. The
+  false-positive class is a different matter (section 5): 40% of false-positive tracks are phantoms with nothing ≥ 1 K
+  in any frame, and 17% of those are mis-called. On this evidence a detector of our own is not worth building.
 - **Remaining misses:** small far animals (12 px birds and rodents), single cameras (site 134 holds 181 of 841
-  mustelids at 32 % recall; mustelid is 75 % elsewhere), data-starved classes (99 deer training pieces), rodent ↔
-  hedgehog at 9–20 px, and one site-0 scene where "bird" tracks are called kiwi (label check pending).
-- **Faint animals:** tracks with 0–2 K of contrast are 15 % of animals and score 80.7 % against 87–89 % above 2 K;
-  on the fixed −2…+14 K input window they occupy 32 grey levels. A three-channel input (fixed ΔT, per-track
-  contrast stretch, background-subtracted) is the untested fix.
-- **Against the 2020 Auckland I3D report** (91.6 % accuracy, 13 classes, random split, each clip trimmed to its 45
-  highest-mass frames, 1,500 hold-out clips): under their protocol on our unseen-camera test we score 86.2–87.1 %
-  accuracy and tie on mean recall (83.5 vs 83.1). Their model and split are not released.
+  mustelids at 32% recall; mustelid is 75% elsewhere), data-starved classes (99 deer training tracks), rodent ↔
+  hedgehog at 9–20 px, and one location-0 scene where "bird" tracks are called kiwi (label check pending).
+- **Faint animals:** tracks with 0–2 K of contrast are 15% of animals and score 80.7% track accuracy against 87–89%
+  above 2 K; on the fixed −2…+14 K input window they occupy 32 grey levels. A candidate fix is a three-channel input
+  (fixed ΔT, per-track contrast stretch, background-subtracted). A learned 1→3-channel adapter on the frozen model
+  gave nothing (section 3), so a fair test needs a fine-tune.
+- **Against the 2020 Auckland I3D report** ([PDF](https://www.cacophony.org.nz/s/Species-Classification-in-Thermal-Imaging-Videos.pdf):
+  91.6% accuracy over 13 classes on a random 1,500-clip hold-out, each clip trimmed to its 45 highest-mass frames):
+  under their 13 classes on our unseen-camera test, B scores 86.2% track accuracy (87.1% on tracks ≥ 45 frames) and
+  83.5 mean recall against their 83.1. Different data, so a comparison of protocols, not of models; theirs is not
+  released.
 
 ## Open threads
 
-- ft3/ft4 of the kiwi-fix model, continuing while validation gains ≥ +0.005.
-- Refresh the results tables with HDF5-tag labels and the insect fold, from the saved probabilities.
+- ft3/ft4 of the kiwi-fix model, continuing while validation gains ≥ +0.5 points.
+- `scripts/evaluate.py` scores against the metadata labels; switch it to the HDF5 tags and refresh the results tables
+  with the insect fold, from the saved probabilities.
+- Split location 0 into camera batches for the site bootstrap.
 - Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
 - A fresh fine-tune with the three-channel input and scale-adaptive crops for large boxes.
 - A clip- and visit-level species metric against Cacophony's own AI tags (in the ledger), using their visit rules.
