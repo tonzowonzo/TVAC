@@ -41,7 +41,9 @@ class FusionParams:
         visit_beta: Visit smoothing strength (0 disables).
         tau: Prior-correction strength.
         trust: Own fused probability at or above which a track keeps its own
-            call, skipping pooling and the prior; above 1 never.
+            call, skipping pooling and the prior; above 1 never. With w < 1
+            the fused probability is a renormalised mixture whose maximum
+            runs lower, so the same threshold gates less often.
     """
 
     w: float
@@ -119,7 +121,7 @@ def tune(
     w_grid: tuple[float, ...] = W_GRID,
     trust_grid: tuple[float, ...] = TRUST_GRID,
 ) -> FusionParams:
-    """Grid-searches w, b1, b2, then τ, then `trust`, for validation recall.
+    """Grid-searches w, b1, b2 (gate allowed), then τ × `trust`, for recall.
 
     Args:
         labels: Validation class indices.
@@ -134,8 +136,10 @@ def tune(
             the published models.
 
     Returns:
-        The best settings. Ties go to the largest (w, b1, b2), as in the
-        published models, then to the smallest τ, then to the gate being off.
+        The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
+        for each, ties to the largest, as in the published models; then τ and
+        `trust` are chosen together, ties to the first `trust_grid` entry
+        (the gate off, by default) and the smallest τ.
 
     Raises:
         ValueError: If no validation class has at least `min_tracks` tracks.
@@ -145,27 +149,26 @@ def tune(
         return metrics.mean_recall(labels, pred, min_n=min_tracks)
 
     best: FusionParams | None = None
-    best_score, best_logp, best_own = -1.0, None, None
-    for w, b1, b2 in itertools.product(w_grid, CLIP_GRID, VISIT_GRID):
-        p = FusionParams(float(w), b1, b2)
-        logp = pooled_logp(p, p_vjepa, p_physics, tracks, fp_class)
+    best_score = -1.0
+    best_logp = best_own = np.empty(0)
+    for w in w_grid:
         own = np.exp(fuse(float(w), p_vjepa, p_physics))
-        trust, trust_score = trust_grid[0], -1.0
-        for t in trust_grid:
-            s = score(_gate(logp.argmax(1), own, float(t)))
-            if s > trust_score:
-                trust, trust_score = float(t), s
-        if trust_score >= 0 and trust_score >= best_score:
-            best = dataclasses.replace(p, trust=trust)
-            best_score, best_logp, best_own = trust_score, logp, own
+        for b1, b2 in itertools.product(CLIP_GRID, VISIT_GRID):
+            p = FusionParams(float(w), b1, b2)
+            logp = pooled_logp(p, p_vjepa, p_physics, tracks, fp_class)
+            pooled = logp.argmax(1)
+            s = max(score(_gate(pooled, own, float(t))) for t in trust_grid)
+            if s >= 0 and s >= best_score:
+                best, best_score, best_logp, best_own = p, s, logp, own
     if best is None:
         raise ValueError(
             f"no validation class has at least {min_tracks} tracks"
         )
-    tau = max(
-        TAU_GRID,
-        key=lambda t: score(
-            _gate((best_logp - t * prior).argmax(1), best_own, best.trust)
-        ),
-    )
-    return dataclasses.replace(best, tau=float(tau))
+    tau, trust, joint = TAU_GRID[0], trust_grid[0], -1.0
+    for t in trust_grid:
+        for tau_k in TAU_GRID:
+            pooled = (best_logp - tau_k * prior).argmax(1)
+            s = score(_gate(pooled, best_own, float(t)))
+            if s > joint:
+                tau, trust, joint = float(tau_k), float(t), s
+    return dataclasses.replace(best, tau=tau, trust=trust)

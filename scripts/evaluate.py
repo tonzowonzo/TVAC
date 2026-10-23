@@ -38,6 +38,12 @@ def main() -> None:
         help="V-JEPA alone (no physics model; fusion weight fixed at 1)",
     )
     ap.add_argument(
+        "--no-trust",
+        action="store_true",
+        help="do not tune the confidence gate (the published tables were "
+        "made with it off)",
+    )
+    ap.add_argument(
         "--min-val-tracks",
         type=int,
         default=20,
@@ -91,6 +97,7 @@ def main() -> None:
         fp,
         min_tracks=args.min_val_tracks,
         w_grid=w_grid,
+        trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
     )
     pred = fuse.predict(
         params,
@@ -146,6 +153,7 @@ def main() -> None:
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
                     no_physics=args.no_physics,
+                    trust_gate_tuned=not args.no_trust,
                 ),
             ),
             indent=1,

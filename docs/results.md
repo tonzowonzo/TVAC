@@ -17,8 +17,8 @@ in practice the split is mostly unseen cameras; but the site bootstrap treats lo
 on this split are coarse. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are excluded
 from our split's evaluation, because wallaby only occurs at those sites.
 
-Post-processing settings (fusion weight, pooling strengths, prior correction τ, and `trust`, the confidence above
-which a track keeps its own call instead of the pooled one) are tuned on validation sites only. A split-half check
+Post-processing settings (fusion weight, pooling strengths, prior correction τ, and `trust`, the own confidence at or
+above which a track keeps its own call instead of the pooled one) are tuned on validation sites only. A split-half check
 (tune on one half of the validation sites, score the other) showed that 17 per-class offsets overfit, so a single
 prior-correction knob ("A1") is used. The published numbers below were produced with the gate off.
 

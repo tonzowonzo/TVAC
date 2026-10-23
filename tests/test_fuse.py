@@ -74,7 +74,11 @@ def test_tune_turns_the_gate_on_when_pooling_breaks_confident_minorities():
     )
     params = fuse.tune(labels, p, p, tracks, np.zeros(3), FP, w_grid=(1.0,))
     assert params.clip_beta > 0
-    assert params.trust == 0.9
+    assert params.trust <= 0.92  # the 0.92 track must be gated
+    off = fuse.tune(
+        labels, p, p, tracks, np.zeros(3), FP, w_grid=(1.0,), trust_grid=(2.0,)
+    )
+    assert off.trust == 2.0 and off.clip_beta == 0.0
     pred = fuse.predict(params, p, p, tracks, np.zeros(3), FP)
     assert (pred == labels).all()
 
