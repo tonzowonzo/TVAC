@@ -1,8 +1,12 @@
+import json
+
 import h5py
 import numpy as np
+import pandas as pd
 import pytest
 
 from tvac.data import hdf5
+from tvac.data import metadata
 
 
 def _box(cx, cy, frame, half=4):
@@ -55,6 +59,23 @@ def test_match_track_prefers_longest_track_at_the_point(clip_file):
     assert hdf5.match_track(tracks, (100.5, 80.5, 4)).id == 3
 
 
+def test_match_track_prefers_a_track_starting_at_the_point(tmp_path):
+    path = tmp_path / "9.hdf5"
+    with h5py.File(path, "w") as f:
+        f.attrs.update(clip_id=9, start_time="2022-04-26T20:43:18+12:00")
+        f["frames/thermals"] = np.full((30, 120, 160), 3000, np.uint16)
+        for k, frames in {"1": range(0, 30), "2": range(10, 20)}.items():
+            g = f.create_group(f"tracks/{k}")
+            g["regions"] = np.array(
+                [_box(60, 60, i) for i in frames], np.uint16
+            )
+            g.attrs["id"] = int(k)
+    tracks = hdf5.read_clip(path, frames=False).tracks
+    assert hdf5.match_track(tracks, (60.0, 60.0, 10)).id == 2
+    assert hdf5.match_track(tracks, (60.0, 60.0, 11)).id == 2
+    assert hdf5.match_track(tracks, (60.0, 60.0, 15)).id == 1
+
+
 @pytest.mark.parametrize(
     "point", [(50.0, 40.0, 9), (52.0, 40.0, 2), (0.0, 0.0, 0)]
 )
@@ -85,3 +106,24 @@ def test_tag_labels_keep_hierarchical_kiwi_tags(tmp_path):
         g.attrs["human_tags"] = np.array(["bird/kiwi"], dtype=object)
     clip = hdf5.read_clip(path, frames=False)
     assert hdf5.tag_labels(clip, [(30.0, 30.0, 1)]) == ["kiwi"]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_hdf5_labels_align_with_the_table_and_record_unreadable_clips(
+    clip_file, tmp_path, workers
+):
+    meta_dir = tmp_path / "meta"
+    meta_dir.mkdir()
+    points = [{"points": [[50.0, 40.0, 2]]}, {"points": [[100.5, 80.5, 4]]}]
+    for clip_id in (7, 99):
+        (meta_dir / f"{clip_id}_metadata.json").write_text(
+            json.dumps({"id": clip_id, "tracks": points})
+        )
+    table = pd.DataFrame(
+        {"clip": [99, 7, 7], "track": [0, 1, 0]}, index=[30, 10, 20]
+    )
+    labels, errors = metadata.hdf5_labels(
+        table, meta_dir, clip_file.parent, workers
+    )
+    assert labels.loc[[10, 20, 30]].tolist() == [None, "possum", None]
+    assert list(errors) == [99]

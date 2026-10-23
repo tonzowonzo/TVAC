@@ -17,6 +17,8 @@ def test_seventeen_classes_are_cacophonys_sixteen_plus_insect():
         (["hare", "rabbit"], "leporidae"),
         (["possum"], "possum"),
         (["rat", "cat"], None),
+        (["bird/kiwi"], "kiwi"),
+        (["bird", "bird/kiwi"], None),
         (["unidentified"], None),
         (["goat"], None),
         ([], None),
