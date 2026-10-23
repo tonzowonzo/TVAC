@@ -41,6 +41,42 @@ def test_tune_breaks_ties_towards_the_largest_settings():
     params = fuse.tune(labels, p, p, tracks, np.zeros(3), FP)
     assert (params.w, params.clip_beta, params.visit_beta) == (1.0, 2.0, 1.0)
     assert params.tau == 0.0
+    assert params.trust == 2.0
+
+
+def test_predict_trust_keeps_a_confident_own_call_from_pooling():
+    p = np.array([[0.95, 0.025, 0.025], [0.05, 0.9, 0.05], [0.05, 0.9, 0.05]])
+    tracks = pd.DataFrame({"clip": [1, 1, 1], "site": 0, "t": np.nan})
+    pooled = fuse.FusionParams(1.0, 2.0, 0.0)
+    gated = fuse.FusionParams(1.0, 2.0, 0.0, trust=0.9)
+    assert fuse.predict(pooled, p, p, tracks, np.zeros(3), FP).tolist() == [
+        1,
+        1,
+        1,
+    ]
+    assert fuse.predict(gated, p, p, tracks, np.zeros(3), FP).tolist() == [
+        0,
+        1,
+        1,
+    ]
+
+
+def test_tune_turns_the_gate_on_when_pooling_breaks_confident_minorities():
+    # clips A: a confident class-0 track with two very confident class-1 tracks
+    # clips B: a wrong, unsure class-1 track that pooling with its clip fixes
+    strong = [0.001, 0.998, 0.001]
+    a = [[0.92, 0.04, 0.04], strong, strong]
+    b = [[0.5, 0.45, 0.05], strong, strong]
+    p = np.array(a * 40 + b * 40)
+    labels = np.array([0, 1, 1] * 40 + [1, 1, 1] * 40)
+    tracks = pd.DataFrame(
+        {"clip": np.repeat(np.arange(80), 3), "site": 0, "t": np.nan}
+    )
+    params = fuse.tune(labels, p, p, tracks, np.zeros(3), FP, w_grid=(1.0,))
+    assert params.clip_beta > 0
+    assert params.trust == 0.9
+    pred = fuse.predict(params, p, p, tracks, np.zeros(3), FP)
+    assert (pred == labels).all()
 
 
 def test_log_prior():

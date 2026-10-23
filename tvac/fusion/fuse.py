@@ -7,8 +7,11 @@ The final prediction for each track is
 where `pool` is clip pooling (strength b1) then visit smoothing (b2), and
 the prior is the training class frequency. Both models are already trained
 class-balanced, so −τ · log prior is a tuned boost for rare classes rather
-than a removal of the training prior. w, b1, b2 and τ are the only tuned
-values; per-class offsets overfit the validation set and are not used.
+than a removal of the training prior. A track whose own fused probability
+reaches `trust` keeps its own call instead: pooling assumes one species per
+scene, which fails for a person with their dog or a cat at a possum site.
+w, b1, b2, τ and `trust` are the only tuned values; per-class offsets overfit
+the validation set and are not used.
 """
 
 import dataclasses
@@ -25,6 +28,7 @@ W_GRID = tuple(np.linspace(0.5, 1.0, 6))
 CLIP_GRID = (0.0, 0.5, 1.0, 2.0)
 VISIT_GRID = (0.0, 0.5, 1.0)
 TAU_GRID = tuple(np.arange(0, 1.51, 0.1))
+TRUST_GRID = (2.0, 0.95, 0.9, 0.8, 0.7)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -36,12 +40,15 @@ class FusionParams:
         clip_beta: Clip pooling strength (0 disables).
         visit_beta: Visit smoothing strength (0 disables).
         tau: Prior-correction strength.
+        trust: Own fused probability at or above which a track keeps its own
+            call, skipping pooling and the prior; above 1 never.
     """
 
     w: float
     clip_beta: float
     visit_beta: float
     tau: float = 0.0
+    trust: float = 2.0
 
 
 def log_prior(train_labels: np.ndarray, n_classes: int) -> np.ndarray:
@@ -92,7 +99,13 @@ def predict(
 ) -> np.ndarray:
     """Final class index per track."""
     logp = pooled_logp(params, p_vjepa, p_physics, tracks, fp_class)
-    return (logp - params.tau * prior).argmax(1)
+    own = np.exp(fuse(params.w, p_vjepa, p_physics))
+    return _gate((logp - params.tau * prior).argmax(1), own, params.trust)
+
+
+def _gate(pooled: np.ndarray, own: np.ndarray, trust: float) -> np.ndarray:
+    """Tracks whose own probability reaches `trust` keep their own call."""
+    return np.where(own.max(1) >= trust, own.argmax(1), pooled)
 
 
 def tune(
@@ -104,8 +117,9 @@ def tune(
     fp_class: int,
     min_tracks: int = 20,
     w_grid: tuple[float, ...] = W_GRID,
+    trust_grid: tuple[float, ...] = TRUST_GRID,
 ) -> FusionParams:
-    """Grid-searches w, b1, b2, then τ, for validation mean recall.
+    """Grid-searches w, b1, b2, then τ, then `trust`, for validation recall.
 
     Args:
         labels: Validation class indices.
@@ -116,10 +130,12 @@ def tune(
         fp_class: Index of false-positive.
         min_tracks: Classes with fewer validation tracks are not scored.
         w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
+        trust_grid: Confidence gates to try; (2.0,) keeps the gate off, as in
+            the published models.
 
     Returns:
         The best settings. Ties go to the largest (w, b1, b2), as in the
-        published models, and then to the smallest τ.
+        published models, then to the smallest τ, then to the gate being off.
 
     Raises:
         ValueError: If no validation class has at least `min_tracks` tracks.
@@ -129,18 +145,27 @@ def tune(
         return metrics.mean_recall(labels, pred, min_n=min_tracks)
 
     best: FusionParams | None = None
-    best_score = -1.0
+    best_score, best_logp, best_own = -1.0, None, None
     for w, b1, b2 in itertools.product(w_grid, CLIP_GRID, VISIT_GRID):
         p = FusionParams(float(w), b1, b2)
-        s = score(
-            pooled_logp(p, p_vjepa, p_physics, tracks, fp_class).argmax(1)
-        )
-        if s >= best_score:
-            best, best_score = p, s
+        logp = pooled_logp(p, p_vjepa, p_physics, tracks, fp_class)
+        own = np.exp(fuse(float(w), p_vjepa, p_physics))
+        trust, trust_score = trust_grid[0], -1.0
+        for t in trust_grid:
+            s = score(_gate(logp.argmax(1), own, float(t)))
+            if s > trust_score:
+                trust, trust_score = float(t), s
+        if trust_score >= 0 and trust_score >= best_score:
+            best = dataclasses.replace(p, trust=trust)
+            best_score, best_logp, best_own = trust_score, logp, own
     if best is None:
         raise ValueError(
             f"no validation class has at least {min_tracks} tracks"
         )
-    logp = pooled_logp(best, p_vjepa, p_physics, tracks, fp_class)
-    tau = max(TAU_GRID, key=lambda t: score((logp - t * prior).argmax(1)))
+    tau = max(
+        TAU_GRID,
+        key=lambda t: score(
+            _gate((best_logp - t * prior).argmax(1), best_own, best.trust)
+        ),
+    )
     return dataclasses.replace(best, tau=float(tau))
