@@ -180,7 +180,7 @@ only on clips in the training part of both splits. Those clips are scored out-of
 probe fitted on all of them. Tubelet AUC animal vs false-positive: 0.959 (training clips, out-of-fold), 0.970 (all
 other clips). Features were extracted for the clips of every v1 `clip-animal` flip; one candidate exists only under the
 v2 rules and stays unverified (excluded). The published features came from the research extractor, which
-`scripts/extract_fullframe.py` reproduces (cosine ≥ 0.999 per tubelet).
+`scripts/extract_fullframe.py` reproduces (cosine ≥ 0.999 per tubelet on the checked clips; the test requires > 0.99).
 
 **Tried and dropped:** blocking a flip while that species is already tracked by another piece at the same time. On
 Tim's reviewed pieces it rejected real animals (all 5 blind cards voted "on the animal", 10 gallery pieces with the box
@@ -201,7 +201,8 @@ block, were made on these same 119 pieces, so this table is not an independent t
 
 **Summary (all clips):** 280,489 pieces from 121,159 clips (24 clips unreadable); 7,165 change modelled label.
 False-positive → animal: 6,294 in v1, 869 in v2 (850 V-JEPA-verified flips, 19 false-positive pieces that overlap a
-human-labelled animal track once cover is counted per class). Per-class animal labels fall by 1.6–10.9% over all clips
-(bird −10.3%, vehicle −10.9%), mostly cut-off cold tails and rejected flips; within Cacophony's training split by
-0.7–11.7%, and within the training part of both splits by up to 16.8% (vehicle) and 15.0% (bird). False-positive
-gains 5,470 pieces.
+human-labelled animal track, 13 of them merged false-positive + animal fragments; v1 has 19 such pieces too).
+Compared with v1, per-class animal labels fall by 1.6–10.9% over all clips (bird −10.3%, vehicle −10.9%), mostly
+cut-off cold tails and rejected flips; within Cacophony's training split by 0.7–11.7%, and within the training part of
+both splits by up to 16.8% (vehicle) and 15.0% (bird). Compared with Cacophony's original labels, per-class counts
+change by −4.4% to +9.9% and false-positive loses 1,021 pieces.

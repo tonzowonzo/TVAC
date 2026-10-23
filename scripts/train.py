@@ -42,7 +42,15 @@ def main() -> None:
     ap.add_argument("--run", type=pathlib.Path, required=True)
     ap.add_argument("--phase", required=True, help="lp1, ft1, ft2, ...")
     ap.add_argument(
-        "--val", choices=["frozen-v2", "frozen-b", "balanced"], required=True
+        "--val",
+        choices=[
+            "frozen-v2",
+            "frozen-b",
+            "frozen-v2-clips",
+            "frozen-b-clips",
+            "balanced",
+        ],
+        required=True,
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
