@@ -38,6 +38,12 @@ def main() -> None:
         help="V-JEPA alone (no physics model; fusion weight fixed at 1)",
     )
     ap.add_argument(
+        "--no-trust",
+        action="store_true",
+        help="do not tune the confidence gate (the published tables were "
+        "made with it off)",
+    )
+    ap.add_argument(
         "--params-from",
         type=pathlib.Path,
         help="a validated run's <checkpoint>_scores.json whose fusion "
@@ -108,6 +114,7 @@ def main() -> None:
             fp,
             min_tracks=args.min_val_tracks,
             w_grid=w_grid,
+            trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
         )
     pred = fuse.predict(
         params,
@@ -168,6 +175,7 @@ def main() -> None:
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
                     no_physics=args.no_physics,
+                    trust_gate_tuned=not (args.no_trust or args.params_from),
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,

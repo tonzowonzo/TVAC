@@ -64,9 +64,11 @@ uv run python scripts/predict.py --run runs/b --checkpoint ft2 --split both
 uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
 ```
 
-`evaluate.py` fits the physics LightGBM, tunes fusion, pooling and the prior
-knob on validation only, and prints mean per-class recall on Cacophony's test
-split next to their published 71.1 (75.5 best case). The Cacophony score counts
+`evaluate.py` fits the physics LightGBM, tunes fusion, pooling, the prior
+knob and the confidence gate (`trust`) on validation only, and prints mean
+per-class recall on Cacophony's test split next to their published 71.1 (75.5
+best case). The published tables were made with the gate off; `--no-trust`
+reproduces them. The Cacophony score counts
 an insect call as false-positive (`metrics.fold_insect`), so it runs about 0.3
 above the pre-fold tables in [results.md](results.md). Pass `--our-split` for a
 model trained on the `both-train` pool to also score unseen sites (it

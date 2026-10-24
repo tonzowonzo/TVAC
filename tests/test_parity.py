@@ -50,6 +50,7 @@ def _published(run_dir: str, best: str, legacy: bool):
         meta.iloc[val_rows].reset_index(drop=True),
         prior,
         fp,
+        trust_grid=(2.0,),
     )
 
     scored: list[int] = []
