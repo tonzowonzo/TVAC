@@ -1,3 +1,6 @@
+import dataclasses
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -5,6 +8,12 @@ import pytest
 from tvac.fusion import fuse
 
 FP = 2
+
+
+def test_fusion_params_round_trip_through_scores_json():
+    params = fuse.FusionParams(0.9, 1.0, 0.5, 0.2)
+    blob = json.dumps({"params": dataclasses.asdict(params)})
+    assert fuse.FusionParams(**json.loads(blob)["params"]) == params
 
 
 def test_fuse_weight_one_is_vjepa_only():

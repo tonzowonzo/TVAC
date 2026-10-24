@@ -1,13 +1,16 @@
 """LILA per-clip metadata and the table of labelled tracks."""
 
 import json
+import multiprocessing
 import os
 from collections.abc import Iterator
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from tvac.data import classes
+from tvac.data import hdf5
 
 MIN_POINTS = 9
 
@@ -86,3 +89,58 @@ def track_table(metadata_dir: str | os.PathLike) -> pd.DataFrame:
         .sort_values(["clip", "track"])
         .reset_index(drop=True)
     )
+
+
+def _clip_tag_labels(
+    job: tuple[str, str, int, list[int]],
+) -> tuple[int, list[str | None], str | None]:
+    metadata_dir, hdf_dir, clip_id, track_ids = job
+    try:
+        meta = load_clip_metadata(metadata_dir, clip_id)
+        points = [meta["tracks"][k]["points"][0] for k in track_ids]
+        clip = hdf5.read_clip(
+            os.path.join(hdf_dir, f"{clip_id}.hdf5"), frames=False
+        )
+        return clip_id, hdf5.tag_labels(clip, points), None
+    except Exception as e:  # noqa: BLE001 - recorded, the run continues
+        error = f"{type(e).__name__}: {e}"[:200]
+        return clip_id, [None] * len(track_ids), error
+
+
+def hdf5_labels(
+    tracks: pd.DataFrame,
+    metadata_dir: str | os.PathLike,
+    hdf_dir: str | os.PathLike,
+    workers: int = 1,
+) -> tuple[pd.Series, dict[int, str]]:
+    """Cacophony's own label for every track, from its HDF5 human tags.
+
+    Args:
+        tracks: Track table with `clip` and `track` (index in the metadata).
+        metadata_dir: The LILA `individual-metadata` directory.
+        hdf_dir: Directory of `<clip_id>.hdf5` files.
+        workers: Processes to read clips with.
+
+    Returns:
+        A Series aligned with `tracks` (class or None, see
+        `hdf5.tag_labels`), and clip id → error for clips that could not be
+        read; their tracks are None.
+    """
+    positions = tracks.groupby("clip").indices
+    clip_tracks = tracks["track"].to_numpy()
+    jobs = [
+        (str(metadata_dir), str(hdf_dir), int(c), clip_tracks[i].tolist())
+        for c, i in positions.items()
+    ]
+    labels = np.full(len(tracks), None, dtype=object)
+    errors = {}
+    if workers > 1:
+        with multiprocessing.Pool(workers) as p:
+            results = list(p.imap_unordered(_clip_tag_labels, jobs, 32))
+    else:
+        results = [_clip_tag_labels(job) for job in jobs]
+    for clip_id, clip_labels, error in results:
+        labels[positions[clip_id]] = clip_labels
+        if error:
+            errors[clip_id] = error
+    return pd.Series(labels, index=tracks.index, dtype=object), errors

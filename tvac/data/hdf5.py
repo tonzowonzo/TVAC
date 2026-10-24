@@ -7,9 +7,12 @@ track, `tracks/<id>/regions` with one row per frame:
 
 import dataclasses
 import os
+from collections.abc import Sequence
 
 import h5py
 import numpy as np
+
+from tvac.data import classes
 
 CENTRE_TOLERANCE_PX = 1.01
 
@@ -110,28 +113,59 @@ def match_track(
 
     The metadata's start and end frames are off by one for older clips, so
     tracks are matched on the box centre at the first point's frame instead.
+    A longer track (often a false positive) can pass through the same spot on
+    that frame, so a track that starts there is preferred.
 
     Args:
         tracks: The clip's HDF5 tracks.
         first_point: `(x, y, frame)` of the metadata track's first point.
 
     Returns:
-        The longest matching track (the first in `tracks` on a tie), or None
-        if no track has a box centred within `CENTRE_TOLERANCE_PX` of the
-        point on that frame.
+        Among the tracks with a box centred within `CENTRE_TOLERANCE_PX` of
+        the point on that frame, the longest of those starting within one
+        frame of it, else the longest of all (the first in `tracks` on a
+        tie); None if no track is centred there.
     """
     x0, y0, f0 = first_point
-    best = None
+    centred = []
     for t in tracks:
         hit = t.regions[t.regions[:, 4] == int(f0)]
         if not len(hit):
             continue
         cx = (hit[0, 0] + hit[0, 2]) / 2
         cy = (hit[0, 1] + hit[0, 3]) / 2
-        close = (
+        if (
             abs(cx - x0) < CENTRE_TOLERANCE_PX
             and abs(cy - y0) < CENTRE_TOLERANCE_PX
-        )
-        if close and (best is None or len(t.regions) > len(best.regions)):
+        ):
+            centred.append(t)
+    starting = [t for t in centred if abs(int(t.regions[0, 4]) - f0) <= 1]
+    best = None
+    for t in starting or centred:
+        if best is None or len(t.regions) > len(best.regions):
             best = t
     return best
+
+
+def tag_labels(
+    clip: Clip, first_points: Sequence[tuple[float, float, int]]
+) -> list[str | None]:
+    """Cacophony's own label for each metadata track, from the HDF5 tags.
+
+    LILA's metadata collapses hierarchical tags ("bird/kiwi" becomes
+    "bird"); the HDF5 file keeps them.
+
+    Args:
+        clip: The clip, from `read_clip` (frames are not needed).
+        first_points: `(x, y, frame)` of each metadata track's first point.
+
+    Returns:
+        Per point, the class (`classes.track_class`) of the matched HDF5
+        track's human tags, or None if no track matches or the tags are not
+        a single modelled class.
+    """
+    out = []
+    for point in first_points:
+        t = match_track(clip.tracks, point)
+        out.append(None if t is None else classes.track_class(t.human_tags))
+    return out

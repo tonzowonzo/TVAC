@@ -239,7 +239,12 @@ def in_both_train(official: str, our_split: str) -> bool:
 
 
 ValSplit = Literal[
-    "frozen-v2", "frozen-b", "frozen-v2-clips", "frozen-b-clips", "balanced"
+    "frozen-v2",
+    "frozen-b",
+    "frozen-v2-clips",
+    "frozen-b-clips",
+    "balanced",
+    "none",
 ]
 
 
@@ -252,8 +257,9 @@ def val_mask(
         tracks: Track table.
         rows: Pool rows, from `training_pool`.
         val: A published frozen set of tracks, the clips holding one
-            ("-clips", for tables of repaired pieces rather than tracks), or
-            a new `balanced_val_split`.
+            ("-clips", for tables of repaired pieces rather than tracks), a
+            new `balanced_val_split`, or "none" to train on the whole pool
+            with settings frozen from an earlier validated run.
 
     Returns:
         Bool array aligned with `rows`.
@@ -263,6 +269,8 @@ def val_mask(
             track-keyed frozen set, whose keys would match an arbitrary
             subset of each validation clip's pieces.
     """
+    if val == "none":
+        return np.zeros(len(rows), bool)
     pool = tracks.iloc[rows]
     if val == "balanced":
         return balanced_val_split(pool) == "val"

@@ -8,10 +8,15 @@ ft phase only while the validation score still rises by at least 0.005.
 Runs are seeded but not bit-reproducible: augmentation draws per data
 loader worker and GPU kernels are non-deterministic.
 
+`--val none` trains on the whole pool and reports no score. It is for a
+final model only: run exactly the phases the validated run kept, and score
+it with `evaluate.py --params-from` that run's settings.
+
 Usage:
   python scripts/train.py --run runs/b --val frozen-b --phase lp1
   python scripts/train.py --run runs/b --val frozen-b --phase ft1
   python scripts/train.py --run runs/b_v2 --val frozen-b-clips --phase lp1
+  python scripts/train.py --run runs/b_full --val none --phase lp1
 """
 
 import argparse
@@ -50,8 +55,11 @@ def main() -> None:
             "frozen-v2-clips",
             "frozen-b-clips",
             "balanced",
+            "none",
         ],
         required=True,
+        help="validation set; 'none' trains on the whole pool and reports "
+        "no score (settings must come from an earlier validated run)",
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
@@ -153,8 +161,12 @@ def main() -> None:
             p = infer.predict_proba(encoder, head, val_crops, res=cfg.res)
         y = labels[va]
         found, counts = np.unique(y, return_counts=True)
-        score = metrics.mean_recall(
-            y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
+        score = (
+            metrics.mean_recall(
+                y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
+            )
+            if len(va)
+            else None
         )
         np.savez(
             args.run / f"{args.phase}_val_probs.npz",
@@ -162,7 +174,12 @@ def main() -> None:
             rows=rows[va],
             val_rows=rows[is_val],
         )
-        result = {"phase": args.phase, "steps": steps, "val_mean_recall": score}
+        result = {
+            "phase": args.phase,
+            "steps": steps,
+            "val": args.val,
+            "val_mean_recall": score,
+        }
         print(json.dumps(result), file=log, flush=True)
         print(json.dumps(result))
 
