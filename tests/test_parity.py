@@ -1,9 +1,11 @@
 """Recomputes the published scores from the saved model probabilities.
 
 Runs when `TVAC_RUNS` points at the research run directory (v2/ and v2off/).
-The research code pooled with a stale false-positive index (8, kiwi in the
-17-class list); passing that index reproduces the originally reported
-numbers, and the correct index gives the numbers now in docs/results.md.
+`_published` scores the metadata labels as first published: the research
+code pooled with a stale false-positive index (8, kiwi in the 17-class
+list); passing that index reproduces the originally reported numbers, and
+the correct index gives the "as first published" column of docs/results.md.
+`_refreshed` gives the current numbers on Cacophony's HDF5 tags.
 """
 
 import json
@@ -111,9 +113,12 @@ HDF5_LABELS = RUNS / "v2" / "tracks_hdf5.parquet"
 def _refreshed(run_dir: str, best: str):
     """The published runs on Cacophony's HDF5 tags, with the confidence gate.
 
-    Tuning and scoring use `label_hdf5` (tracks without one are left out);
-    the prior stays the one each model trained with (metadata labels).
-    Insect calls count as false-positive on the Cacophony split.
+    Tuning (17-class, unfolded) and scoring use `label_hdf5`; validation
+    tracks without one are left out of tuning, test tracks without one are
+    pooled with but not scored. The prior stays the one each model trained
+    with (metadata labels). As in `_published`, each split is predicted on
+    its own, so pooling only sees tracks of that split. Insect calls count
+    as false-positive on the Cacophony split.
     """
     tracks = pd.read_parquet(RUNS / "v2" / "tracks.parquet")
     starts = pd.read_parquet(RUNS / "v2" / "hdf_phys.parquet", columns=["t"])
@@ -149,30 +154,30 @@ def _refreshed(run_dir: str, best: str):
         prior,
         fp,
     )
-    pred = pd.Series(
-        fuse.predict(
-            params,
-            test["P"],
-            physics["te"],
-            meta.iloc[test["rows"]].reset_index(drop=True),
-            prior,
-            fp,
-        ),
-        index=test["rows"],
-    )
+    scored: list[int] = []
 
     def score(mask: np.ndarray, class_names: list[str] | None) -> float:
         rows = np.array([r for r in np.where(mask)[0] if r in pos])
-        rows = rows[yh[rows] >= 0]
-        p = pred.loc[rows].to_numpy()
+        k = np.array([pos[r] for r in rows])
+        pred = fuse.predict(
+            params,
+            test["P"][k],
+            physics["te"][k],
+            meta.iloc[rows].reset_index(drop=True),
+            prior,
+            fp,
+        )
+        labelled = yh[rows] >= 0
+        scored.append(int(labelled.sum()))
+        p, yt = pred[labelled], yh[rows][labelled]
         if class_names:
             p = metrics.fold_insect(p, insect, fp)
             cls = [classes.index(c) for c in class_names]
         else:
-            cls = np.unique(yh[rows])
-        return 100 * metrics.mean_recall(yh[rows], p, classes=cls)
+            cls = np.unique(yt)
+        return 100 * metrics.mean_recall(yt, p, classes=cls)
 
-    return tracks, score, params
+    return tracks, score, params, scored
 
 
 @pytest.mark.skipif(
@@ -184,7 +189,7 @@ def _refreshed(run_dir: str, best: str):
     [("v2", "ft3", 0.7, 76.2, 73.6), ("v2off", "ft2", 2.0, 81.6, None)],
 )
 def test_refreshed_scores(run_dir, best, trust, caco, ours):
-    tracks, score, params = _refreshed(run_dir, best)
+    tracks, score, params, scored = _refreshed(run_dir, best)
     assert params.trust == pytest.approx(trust)
     official = (tracks["official"] == "test").to_numpy()
     assert score(official, CACO16) == pytest.approx(caco, abs=0.05)
@@ -192,3 +197,4 @@ def test_refreshed_scores(run_dir, best, trust, caco, ours):
         wallaby_sites = set(tracks.loc[tracks["label"] == "wallaby", "site"])
         our_test = tracks["test"] & ~tracks["site"].isin(wallaby_sites)
         assert score(our_test.to_numpy(), None) == pytest.approx(ours, abs=0.05)
+    assert scored == ([30110, 77884] if ours is not None else [30110])

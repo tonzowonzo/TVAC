@@ -19,13 +19,15 @@ Cacophony's official test split, 16 classes, mean per-class recall against Cacop
 | Cacophony, best case (abstentions removed) | 75.5 |
 | TVAC v2 (trained on tracks in both splits' train sets) | 76.2 |
 | TVAC B (trained on Cacophony's full train split) | 81.6 |
-| **TVAC kiwi-fix (B's recipe, trained on the HDF5 tags)** | **82.6** |
+| **TVAC kiwi-fix (B's training split, trained on the HDF5 tags)** | **82.6** |
 
-TVAC kiwi-fix beats Cacophony on 14 of 16 classes and still loses on false-positive (91.5 vs 97) and rodent (85.3 vs
-87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
-[docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites unseen in training), v2 scores
-73.6. The first published numbers (77.2 and 81.7) used LILA's metadata labels, which hide 308 test kiwi as bird; full
-numbers, intervals, the protocol history and caveats are in [docs/results.md](docs/results.md).
+Insect calls count as false-positive (Cacophony's table has no insect class), and post-processing, including a
+confidence gate, is tuned on validation only. TVAC kiwi-fix beats Cacophony on 14 of 16 classes and still loses on
+false-positive (91.5 vs 97) and rodent (85.3 vs 87). The false-positive gap is mostly tracking and labelling convention
+rather than model error; see [docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites
+unseen in training), v2 scores 73.6. The first published numbers (77.2 and 81.7) used LILA's metadata labels, which hide
+308 test kiwi as bird; full numbers, intervals, the protocol history and caveats are in
+[docs/results.md](docs/results.md).
 
 ## How it works
 
