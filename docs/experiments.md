@@ -157,10 +157,10 @@ per-track accuracy within a bucket; "recall" is per class.
 - **Location 0 is LILA's no-location bucket:** 77% of the official test (23,206 tracks, 15,252 clips, ~76 batches of
   consecutive clip ids). This is the "79% of test tracks at training locations" of [results.md](results.md). A
   background fingerprint per clip (first and last frame, 32×24, correlation) matches 5.4% of those clips (6.6% of
-  tracks) to a training camera above a strict threshold, against a 1.8% floor measured on named-site test clips
-  matched to training clips of *different* named sites; the matches sit in vehicle, wallaby and insect. We read this as
-  mostly unseen cameras and no evidence that B's margin over Cacophony is camera leakage. It also means the site
-  bootstrap resamples location 0 as one unit; splitting it into camera batches is an open thread.
+  tracks) to a training camera above a strict threshold, against a 1.8% floor measured on named-site test clips matched
+  to training clips of *different* named sites; the matches sit in vehicle, wallaby and insect. We read this as mostly
+  unseen cameras and no evidence that B's margin over Cacophony is camera leakage. It also means the site bootstrap
+  resamples location 0 as one unit; [results.md](results.md) gives intervals with it split into camera batches.
 - **The tracker does not limit animal recall.** Boxes sit on the hot blob (median cover 1.00, centroid 1–3 px off)
   for every class but penguin crowds; track accuracy is 85–90% in every box-defect bucket and 83% for clean boxes,
   and the clean-box tracks are the small, far animals. Splits, fragments and cold tails cost nothing measurable. The

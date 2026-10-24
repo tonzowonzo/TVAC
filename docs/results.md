@@ -7,7 +7,7 @@ Intervals are 95% site-bootstrap intervals: test sites are resampled with replac
 
 | split | definition | test tracks | why |
 |---|---|---|---|
-| **Cacophony** | LILA's official `new-zealand-wildlife-thermal-imaging-splits.json` | 30,110 at 63 sites | comparable with Cacophony's published numbers |
+| **Cacophony** | LILA's official `new-zealand-wildlife-thermal-imaging-splits.json` | 30,110 at 62 sites | comparable with Cacophony's published numbers |
 | **ours** | site-disjoint: half the sites held out, seed 42 | 77,884 at 233 sites | measures generalisation to new camera sites |
 
 **Labels** are Cacophony's own human tags from the raw HDF5 files (`scripts/build_tracks.py --hdf5-labels`). LILA's
@@ -28,13 +28,13 @@ into camera batches as well. Our split is harder and closer to how a new camera 
 excluded from our split's evaluation, because wallaby only occurs at those sites.
 
 Post-processing settings (fusion weight, pooling strengths, prior correction τ, and `trust`, the own confidence at or
-above which a track keeps its own call instead of the pooled one) are tuned on validation sites only, on 17-class
-recall against the HDF5 tags without the insect fold; the prior correction uses the labels each model was trained on.
-A split-half check (tune on one half of the validation sites, score the other) showed that 17 per-class offsets
-overfit, so a single prior-correction knob ("A1") is used. Clip pooling and visit smoothing use the other tracks in the
-same clip and visits within ±5 minutes at the same camera, among the test tracks of the split being scored; tracks
-without an HDF5 label take part in pooling but are not scored. Cacophony's published numbers are per track, so this
-context is an advantage they did not use.
+above which a track keeps its own call instead of the pooled one) are tuned on validation sites only, on 17-class recall
+against the HDF5 tags without the insect fold; the prior correction uses the labels each model was trained on. A
+split-half check (tune on one half of the validation sites, score the other) showed that 17 per-class offsets overfit,
+so a single prior-correction knob ("A1") is used. Clip pooling and visit smoothing use the other tracks in the same clip
+and clips within ±5 minutes at the same location id (at location 0 that is every unlocated camera), among the test
+tracks of the split being scored; tracks without an HDF5 label take part in pooling but are not scored. Cacophony's
+published numbers are per track, so this context is an advantage they did not use.
 
 ## Models
 
@@ -105,49 +105,61 @@ that setting.
 
 ## Intervals on the Cacophony split
 
-Location 0 holds 77% of the test tracks, so with it as one site the bootstrap draws one huge unit or none, and the
-intervals are lumpy. Its real cameras cannot be recovered exactly: background fingerprints split one camera into many
-pieces across seasons and re-pointing, but clip ids run in time order per camera (at named locations, test clips next to
-each other by id share a site 96% of the time). Cutting location 0 wherever consecutive test clip ids jump by more than
-3,000 gives 76 batches. On the 61 named test sites, where the true site is known, units built this way give intervals
-0–15% narrower than resampling the true sites; none of the groupings tried (fingerprint links, clip-id links, both) was
-fully honest. The table therefore gives both: location 0 as one unit, and split (slightly optimistic).
+Location 0 holds 77% of the test tracks, so with it as one site its weight in a bootstrap resample swings between none
+and most of the sample, and the intervals are lumpy. Its real cameras cannot be recovered exactly: background
+fingerprints split one camera into many pieces across seasons and re-pointing, but clip ids run in time order per camera
+(at named locations, test clips next to each other by id share a site 96% of the time). Cutting location 0 wherever
+consecutive test clip ids jump by more than 3,000 gives 76 batches. On the 61 named test sites with scored tracks, where
+the true site is known, batches built the same way give intervals 0–15% narrower than resampling the true sites (about
+90% coverage at worst for a nominal 95%); groupings by fingerprint, alone or combined with clip ids, did worse. The
+table uses the 76 batches; the last column widens each side of their interval by 1/0.85 as a check. With location 0 as
+one site the intervals are not conservative either: four of the five are narrower than the split ones.
 
-| | location 0 as one site | location 0 split into 76 batches |
-|---|---|---|
-| v2 | 76.2 [71.2, 79.0] | 76.2 [69.0, 78.8] |
-| B | 81.6 [75.5, 83.0] | 81.6 [75.9, 84.2] |
-| kiwi-fix | 82.6 [74.9, 83.5] | 82.6 [78.6, 85.1] |
-| B − v2 | +5.4 [+0.3, +8.2] | +5.4 [+2.6, +11.2] |
-| kiwi-fix − B | +1.0 [−2.2, +1.7] | +1.0 [−1.2, +3.8] |
+| | location 0 split (76 batches) | widened by 1/0.85 | location 0 as one site |
+|---|---|---|---|
+| v2 | 76.2 [69.0, 78.8] | [67.8, 79.2] | [71.2, 79.0] |
+| B | 81.6 [75.9, 84.2] | [74.9, 84.7] | [75.5, 83.0] |
+| kiwi-fix | 82.6 [78.6, 85.1] | [77.9, 85.6] | [74.9, 83.5] |
+| B − v2 | +5.4 [+2.6, +11.2] | [+2.1, +12.2] | [+0.3, +8.2] |
+| kiwi-fix − B | +1.0 [−1.2, +3.8] | [−1.6, +4.3] | [−2.2, +1.7] |
 
-Under either grouping B is better than v2, and B and kiwi-fix stay above Cacophony's published 71.1 (a fixed number:
-there are no per-track Cacophony predictions to resample). kiwi-fix's gain over B is not established, and v2's lower
-bound reaches 69 once location 0 is split.
+B is better than v2, and B and kiwi-fix are above Cacophony's published 71.1, under every grouping. kiwi-fix's gain over
+B is not established, nor is v2's margin over 71.1 once location 0 is split. Two caveats: Cacophony's number is fixed
+(there are no per-track Cacophony predictions to resample), so its own sampling error is left out; and a resample that
+misses a rare class (deer, sheep and penguin sit at few sites) averages over fewer than 16 classes.
 
 ## Clip and visit level
 
-A camera user mostly asks which species were seen, not how each track was labelled. On the same 30,110 test tracks, a
-clip's truth is the set of animal species among its tracks' tags, and a system's answer is the set of animal species it
-called on them (false-positive and insect are not species). A visit groups a camera's clips while each starts within
-10 minutes of the previous one, after Cacophony's visit rule, with location 0 split into the 76 batches above. Recall,
-precision and F1 are per species over clips or visits, averaged over the 15 animal classes of Cacophony's table.
+A camera user mostly asks what was seen, not how each track was labelled. On the same 30,110 test tracks, a clip's
+truth is the set of classes among its tracks' tags other than false-positive and insect (so human and vehicle count),
+and a system's answer is the set of such classes it called on them. A visit chains a camera's clips while each starts
+within 10 minutes of the previous one's start, after Cacophony's visit rule (which counts from the previous recording's
+end); location 0 is split into the 76 batches above. Recall, precision and F1 are per class over clips or visits, then
+averaged over the 15 classes of Cacophony's table other than false-positive (F1 is the mean of per-class F1). "Empty"
+units have only false-positive or insect tracks.
 
-| | clips: recall / precision / F1 | clips without an animal reported empty | clips: species set exactly right | visits: recall / precision / F1 | visits: species set exactly right |
-|---|---|---:|---:|---|---:|
-| v2 | 76.4 / 69.4 / 71.5 | 80.3% | 83.1% | 78.6 / 69.2 / 72.4 | 78.4% |
-| B | 80.6 / 70.5 / 73.8 | 92.4% | 85.7% | 81.4 / 71.1 / 74.4 | 81.8% |
-| **kiwi-fix** | **82.3 / 71.9 / 75.1** | **93.5%** | **87.1%** | **83.7 / 72.5 / 76.2** | **83.1%** |
+| clips (20,021; 2,423 empty) | recall | precision | F1 | empty reported empty | class set exactly right |
+|---|---:|---:|---:|---:|---:|
+| v2 | 76.4 | 69.4 | 71.5 | 80.3% | 83.1% |
+| B | 80.6 | 70.5 | 73.8 | 92.4% | 85.7% |
+| kiwi-fix | 82.3 | 71.9 | 75.1 | 93.5% | 87.1% |
 
-20,021 clips (2,423 without an animal) and 9,833 visits. Precision trails recall because of the rare classes: for
-kiwi-fix, clip-level precision is 12% for deer, 29% for sheep, 36% for penguin and 60% for kiwi, against 80–97% for the
-other species. The prior correction raises rare-class calls to maximise mean recall; a system that reports species to
-users would choose a different operating point.
+| visits (9,833; 920 empty) | recall | precision | F1 | empty reported empty | class set exactly right |
+|---|---:|---:|---:|---:|---:|
+| v2 | 78.6 | 69.2 | 72.4 | 78.0% | 78.4% |
+| B | 81.4 | 71.1 | 74.4 | 88.9% | 81.8% |
+| kiwi-fix | 83.7 | 72.5 | 76.2 | 91.1% | 83.1% |
 
-Cacophony's AI tags stored in the HDF5 files are not a usable reference here. They come from whichever model processed
-each clip at upload (2017–2023), give a class on only 50% of the test tracks (39% "unidentified", 12% none), never name
-deer, dog or penguin, and reach a track-level mean recall of 22.9 (43.2 on the tracks they tag), against 71.1 in
-Cacophony's published table. A clip-level comparison with Cacophony needs their current model run on these clips.
+These have no intervals yet; at track level kiwi-fix's gain over B is not established. Precision trails recall because
+of the rare classes: for kiwi-fix, clip-level precision is 12% for deer, 29% for sheep, 36% for penguin and 60% for
+kiwi, against 80–97% for the other classes. The prior correction, which raises rare-class calls to maximise mean recall,
+is the likely cause; a system that reports species to users would choose a different operating point.
+
+Cacophony's AI tags stored in the HDF5 files are not a usable reference here. The files do not record which model
+produced them, but they look like the models that processed each clip over 2017–2023: of the 30,118 official test
+tracks, 49.5% get a class, 38.6% are "unidentified" and 11.9% have no tag; they never name deer, dog or penguin; and
+their track-level mean recall is 22.9 (43.2 on the tracks they tag), against 71.1 in Cacophony's published table. A
+clip-level comparison with Cacophony needs their current model run on these clips.
 
 The interval and clip-level numbers come from research scripts (`camera_ci.py`, `clip_metric.py` in the thermalmap
 workspace) applied to the predictions of the current protocol; they are not yet reproducible from TVAC.
