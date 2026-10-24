@@ -11,22 +11,21 @@ that records every label change and the reason for it.
 
 ## Results
 
-Cacophony's official test split, 16 classes, mean per-class recall:
+Cacophony's official test split, 16 classes, mean per-class recall against Cacophony's own (HDF5) tags:
 
 | model | mean recall |
 |---|---|
 | Cacophony's published classifier | 71.1 |
 | Cacophony, best case (abstentions removed) | 75.5 |
-| TVAC v2 (trained on tracks in both splits' train sets) | 77.2 |
-| **TVAC B (trained on Cacophony's full train split)** | **81.7** |
+| TVAC v2 (trained on tracks in both splits' train sets) | 76.2 |
+| TVAC B (trained on Cacophony's full train split) | 81.6 |
+| **TVAC kiwi-fix (B's recipe, trained on the HDF5 tags)** | **82.6** |
 
-These numbers count insect calls as errors; `evaluate.py` now scores them as false-positive (about +0.3), see
-[docs/results.md](docs/results.md).
-
-TVAC B beats Cacophony on 13 of 16 classes. It still loses on bird (76 vs 82), false-positive (86 vs 97) and rodent
-(84 vs 87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
+TVAC kiwi-fix beats Cacophony on 14 of 16 classes and still loses on false-positive (91.5 vs 97) and rodent (85.3 vs
+87). The false-positive gap is mostly tracking and labelling convention rather than model error; see
 [docs/labels.md](docs/labels.md). On our harder site-disjoint split (half of all sites unseen in training), v2 scores
-72.1. Full numbers, intervals and caveats are in [docs/results.md](docs/results.md).
+73.6. The first published numbers (77.2 and 81.7) used LILA's metadata labels, which hide 308 test kiwi as bird; full
+numbers, intervals, the protocol history and caveats are in [docs/results.md](docs/results.md).
 
 ## How it works
 
@@ -37,7 +36,7 @@ raw HDF5 clip (uint16 thermals + Cacophony's track boxes)
 V-JEPA 2.1 ViT-B, top 8 blocks fine-tuned ──► full-token attentive head ──► 17-class log-probs ─┐
 track physics (speed, size, heat, gait) ──► LightGBM ──────────────────────────────────────────┤
                                                                                                ▼
-                    late fusion → one-knob prior correction → clip pooling → visit smoothing (±5 min)
+     late fusion → clip pooling → visit smoothing (±5 min) → one-knob prior correction; a confident track keeps its call
 ```
 
 - **Inputs** are the raw radiometric HDF5 frames, not the MP4s. Lepton 3.5 frames are centi-kelvin. Lepton 3 frames
@@ -51,7 +50,7 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
   transferred back onto the repaired tracks by rule. Ledger v2 only turns a hot Cacophony false-positive into an
   animal when full-frame V-JEPA agrees there is an animal in the box (869 relabels instead of 6,294; tuned and
   checked on 119 manually reviewed tracks). [docs/labels.md](docs/labels.md) describes the rules and the provenance ledger. The
-  published models were trained on the original labels.
+  models are trained on Cacophony's tags (v2 and B on the LILA metadata, kiwi-fix on the HDF5 tags), not the ledger.
 
 [docs/experiments.md](docs/experiments.md) is the log of what was tried and what did and didn't help.
 

@@ -104,12 +104,13 @@ See [labels.md](labels.md) for the rules and the provenance ledger.
 ## 7. Retraining on repaired labels
 
 Setting: Cacophony's official test split, scored against Cacophony's own HDF5 human tags, called **original labels**
-from here on. LILA's metadata JSON, which the earlier sections and `scripts/evaluate.py` use, collapses "bird/kiwi"
-to "bird"; that hid 210 test kiwi and relabelled 1,577 training kiwi as bird, and it is why B's 81.7 in
-[results.md](results.md) is 81.5 here. Insect calls count as errors in this section. Intervals are the site bootstrap
-of [results.md](results.md), with one caveat the next section explains: location 0 is a single "site" holding 77% of
-the test tracks, so intervals on this split are coarse. Sections 7–9 were produced with the research scripts in the
-thermalmap workspace (`retrain_compare.py`, `decision_layer.py`, `tracker_quality.py`), not with `evaluate.py`.
+from here on. LILA's metadata JSON, which the earlier sections use, collapses "bird/kiwi" to "bird"; that relabelled
+1,475 kiwi tracks as bird (1,167 training, 308 test), and it is why B's 81.7 as first published is 81.5 here. Insect
+calls count as errors in this section. Intervals are the site bootstrap of [results.md](results.md), with one caveat
+the next section explains: location 0 is a single "site" holding 77% of the test tracks, so intervals on this split
+are coarse. Sections 7–9 were produced with the research scripts in the thermalmap workspace (`retrain_compare.py`,
+`decision_layer.py`, `tracker_quality.py`), not with `evaluate.py`; [results.md](results.md) has the numbers on the
+current protocol.
 
 Three arms, one run each, the same recipe for two fine-tuning epochs, post-processing tuned per model on validation:
 
@@ -178,9 +179,10 @@ per-track accuracy within a bucket; "recall" is per class.
 
 ## Open threads
 
-- ft3/ft4 of the kiwi-fix model, continuing while validation gains ≥ +0.5 points.
-- `scripts/evaluate.py` scores against the metadata labels; switch it to the HDF5 tags and refresh the results tables
-  with the insect fold, from the saved probabilities.
+- A final kiwi-fix model on the whole training split (`train.py --val none`, three epochs, settings from the
+  validated run via `evaluate.py --params-from`).
+- `scripts/evaluate.py` takes labels from the run's `tracks.parquet`; an option to score on `label_hdf5` would let a
+  metadata-label run be scored on the HDF5 tags without a research script.
 - Split location 0 into camera batches for the site bootstrap.
 - Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
 - A fresh fine-tune with the three-channel input and scale-adaptive crops for large boxes.
