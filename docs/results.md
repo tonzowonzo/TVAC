@@ -62,34 +62,39 @@ numbers only.
 |---|---|
 | Cacophony published | 71.1 |
 | Cacophony best case | 75.5 |
+| Cacophony server-v1.2, run here | 61.4 |
+| Cacophony server-v1.2, run here, argmax | 70.2 |
 | TVAC v2 | 76.2 |
 | TVAC B | 81.6 |
 | **TVAC kiwi-fix** | **82.6** |
 
 B vs v2: +5.4 [+0.3, +8.2]; kiwi-fix vs B: +1.0 [−2.2, +1.7]. A fourth kiwi-fix epoch (flat on validation) scores
 82.9 (+0.3 [−1.8, +1.1] over ft3). "Best case" is Cacophony's recall over only the tracks it did not mark
-unidentified (each recall divided by its non-abstained fraction).
+unidentified (each recall divided by its non-abstained fraction). The server-v1.2 rows are Cacophony's current model
+run through their own pipeline on these tracks; "argmax" ignores their per-class thresholds (see
+[Cacophony's current model on these tracks](#cacophonys-current-model-on-these-tracks)).
 
-| class | n | Cacophony | Cacophony best | v2 | B | kiwi-fix |
-|---|---:|---:|---:|---:|---:|---:|
-| bird | 4,748 | 82 | 88.2 | **83.6** | 80.7 | 83.1 |
-| cat | 948 | 64 | 68.1 | 70.6 | 84.3 | **85.0** |
-| deer | 75 | 31 | 36.0 | 8.0 | **44.0** | 34.7 |
-| dog | 212 | 47 | 52.8 | 82.1 | **87.7** | 86.8 |
-| false-positive | 7,272 | **97** | 98.0 | 81.9 | 90.4 | 91.5 |
-| hedgehog | 1,902 | 74 | 78.7 | 88.5 | **88.9** | 87.7 |
-| human | 1,487 | 74 | 78.7 | 95.2 | **95.7** | 95.6 |
-| kiwi | 331 | 78 | 82.1 | 55.6 | 81.6 | **97.3** |
-| leporidae | 2,864 | 80 | 85.1 | 84.6 | 94.1 | **94.4** |
-| mustelid | 841 | 58 | 63.0 | 57.0 | 68.0 | **68.3** |
-| penguin | 130 | 86 | 89.6 | 96.2 | **97.7** | **97.7** |
-| possum | 2,850 | 77 | 82.8 | **93.9** | 91.4 | 91.8 |
-| rodent | 4,902 | **87** | 89.7 | 84.8 | 83.8 | 85.3 |
-| sheep | 123 | 30 | 35.7 | **43.1** | 31.7 | 32.5 |
-| vehicle | 453 | 84 | 87.5 | **98.0** | 95.1 | 97.8 |
-| wallaby | 515 | 88 | 91.7 | **96.5** | 90.3 | 92.4 |
+| class | n | Cacophony | Cacophony best | server-v1.2 here | v2 | B | kiwi-fix |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bird | 4,748 | 82 | 88.2 | **87.1** | 83.6 | 80.7 | 83.1 |
+| cat | 948 | 64 | 68.1 | 41.6 | 70.6 | 84.3 | **85.0** |
+| deer | 75 | 31 | 36.0 | **45.3** | 8.0 | 44.0 | 34.7 |
+| dog | 212 | 47 | 52.8 | 48.6 | 82.1 | **87.7** | 86.8 |
+| false-positive | 7,272 | **97** | 98.0 | 97.3 | 81.9 | 90.4 | 91.5 |
+| hedgehog | 1,902 | 74 | 78.7 | 53.4 | 88.5 | **88.9** | 87.7 |
+| human | 1,487 | 74 | 78.7 | 74.7 | 95.2 | **95.7** | 95.6 |
+| kiwi | 331 | 78 | 82.1 | 74.6 | 55.6 | 81.6 | **97.3** |
+| leporidae | 2,864 | 80 | 85.1 | 89.5 | 84.6 | 94.1 | **94.4** |
+| mustelid | 841 | 58 | 63.0 | 26.3 | 57.0 | 68.0 | **68.3** |
+| penguin | 130 | 86 | 89.6 | 87.7 | 96.2 | **97.7** | **97.7** |
+| possum | 2,850 | 77 | 82.8 | 80.1 | **93.9** | 91.4 | 91.8 |
+| rodent | 4,902 | **87** | 89.7 | 61.2 | 84.8 | 83.8 | 85.3 |
+| sheep | 123 | 30 | 35.7 | 22.8 | **43.1** | 31.7 | 32.5 |
+| vehicle | 453 | 84 | 87.5 | 76.6 | **98.0** | 95.1 | 97.8 |
+| wallaby | 515 | 88 | 91.7 | 15.1 | **96.5** | 90.3 | 92.4 |
 
-kiwi-fix beats Cacophony's published recall on 14 of 16 classes, B on 13, v2 on 11. Deer (75 tracks), sheep (123)
+kiwi-fix beats Cacophony's published recall on 14 of 16 classes, B on 13, v2 on 11. Against server-v1.2 run on these
+tracks, kiwi-fix is ahead on 13 classes and behind on bird, deer and false-positive. Deer (75 tracks), sheep (123)
 and penguin (130) are small and sit at few cameras, so their per-class numbers are noisy.
 
 ## Our split (unseen sites, 16 classes present: insect in, wallaby out)
@@ -124,9 +129,10 @@ one site the intervals are not conservative either: four of the five are narrowe
 | kiwi-fix − B | +1.0 [−1.2, +3.8] | [−1.6, +4.3] | [−2.2, +1.7] |
 
 B is better than v2, and B and kiwi-fix are above Cacophony's published 71.1, under every grouping. kiwi-fix's gain over
-B is not established, nor is v2's margin over 71.1 once location 0 is split. Two caveats: Cacophony's number is fixed
-(there are no per-track Cacophony predictions to resample), so its own sampling error is left out; and a resample that
-misses a rare class (deer, sheep and penguin sit at few sites) averages over fewer than 16 classes.
+B is not established, nor is v2's margin over 71.1 once location 0 is split. Two caveats: the published 71.1 is a fixed
+number, so its own sampling error is left out (paired intervals against Cacophony's current model, run on these tracks,
+are [below](#cacophonys-current-model-on-these-tracks)); and a resample that misses a rare class (deer, sheep and
+penguin sit at few sites) averages over fewer than 16 classes.
 
 ## Clip and visit level
 
@@ -143,12 +149,16 @@ units have only false-positive or insect tracks.
 | v2 | 76.4 | 69.4 | 71.5 | 80.3% | 83.1% |
 | B | 80.6 | 70.5 | 73.8 | 92.4% | 85.7% |
 | kiwi-fix | 82.3 | 71.9 | 75.1 | 93.5% | 87.1% |
+| Cacophony server-v1.2 | 62.2 | **81.7** | 66.7 | **97.4%** | 73.4% |
+| server-v1.2, argmax | 70.7 | 72.1 | 67.2 | 94.2% | 76.5% |
 
 | visits (9,833; 920 empty) | recall | precision | F1 | empty reported empty | class set exactly right |
 |---|---:|---:|---:|---:|---:|
 | v2 | 78.6 | 69.2 | 72.4 | 78.0% | 78.4% |
 | B | 81.4 | 71.1 | 74.4 | 88.9% | 81.8% |
 | kiwi-fix | 83.7 | 72.5 | 76.2 | 91.1% | 83.1% |
+| Cacophony server-v1.2 | 66.4 | **78.3** | 67.6 | **94.8%** | 69.3% |
+| server-v1.2, argmax | 74.7 | 67.4 | 66.2 | 89.1% | 68.5% |
 
 These have no intervals yet; at track level kiwi-fix's gain over B is not established. Precision trails recall because
 of the rare classes: for kiwi-fix, clip-level precision is 12% for deer, 29% for sheep, 36% for penguin and 60% for
@@ -158,11 +168,60 @@ is the likely cause; a system that reports species to users would choose a diffe
 Cacophony's AI tags stored in the HDF5 files are not a usable reference here. The files do not record which model
 produced them, but they look like the models that processed each clip over 2017–2023: of the 30,118 official test
 tracks, 49.5% get a class, 38.6% are "unidentified" and 11.9% have no tag; they never name deer, dog or penguin; and
-their track-level mean recall is 22.9 (43.2 on the tracks they tag), against 71.1 in Cacophony's published table. A
-clip-level comparison with Cacophony needs their current model run on these clips.
+their track-level mean recall is 22.9 (43.2 on the tracks they tag), against 71.1 in Cacophony's published table. The
+server-v1.2 rows are their current model, run on these clips (next section).
 
-The interval and clip-level numbers come from research scripts (`camera_ci.py`, `clip_metric.py` in the thermalmap
-workspace) applied to the predictions of the current protocol; they are not yet reproducible from TVAC.
+## Cacophony's current model on these tracks
+
+Cacophony's current thermal classifier is AI-Model server-v1.2 (EfficientNetV2-B3 on 25-frame segments of 32-pixel
+crops, 18 labels, trained in August 2026). It was run through their own code (classifier-pipeline tag v2.46.4) on all
+20,023 official test clips, on CPU as their evaluator runs it. Their evaluator reads CPTV files; LILA ships HDF5, so a
+small adapter serves each clip through their `RawDatabase` interface: frames and the background-subtracted channel
+computed as their loader computes them (their running background, started from the clip's stored background frame when
+the file has one, as the CPTV's first frame), and the HDF5 tracks and boxes. Everything after that is their code,
+called as `modelevaluate.evaluate_dir` calls it. As in their evaluator, a track whose confidence is below its label's
+threshold counts as no prediction ("unidentified"); "argmax" ignores the thresholds. Their chicken and weka are scored
+as bird; a parent tag ("mammal", "all") counts as wrong. One clip has no HDF5 file. Intervals resample the camera units
+above (1,000 resamples).
+
+| mean recall (16 classes) | all (30,110 tracks) | Lepton 3.5 clips (17,586) | Lepton 3 clips (12,524) |
+|---|---|---|---|
+| v2 | 76.2 [69.4, 78.8] | 74.1 [64.1, 78.1] | 73.2 [65.5, 79.0] |
+| B | 81.6 [76.0, 84.3] | 78.9 [72.6, 83.6] | 81.7 [71.0, 86.6] |
+| kiwi-fix | **82.6** [78.4, 85.1] | 80.4 [74.6, 85.1] | **82.0** [72.1, 86.4] |
+| server-v1.2 | 61.4 [54.1, 66.9] | 75.0 [67.7, 79.6] | 47.6 [40.5, 51.1] |
+| server-v1.2, argmax | 70.2 [63.3, 75.4] | **83.8** [76.2, 88.6] | 56.0 [48.5, 60.2] |
+| kiwi-fix − server-v1.2 | +21.3 [+14.6, +28.1] | +5.3 [+2.3, +11.1] | +34.4 [+28.6, +38.9] |
+| kiwi-fix − server-v1.2 argmax | +12.4 [+6.3, +19.1] | −3.4 [−6.0, +1.9] | +26.0 [+20.5, +30.3] |
+
+| clips: recall / precision / F1 | Lepton 3.5 (10,874 clips) | Lepton 3 (9,147 clips) |
+|---|---|---|
+| kiwi-fix | 79.6 / 66.4 / 70.7 | **81.6 / 70.3 / 71.8** |
+| server-v1.2 | 79.1 / **86.6 / 81.9** | 47.5 / 65.8 / 47.1 |
+| server-v1.2, argmax | **87.6** / 78.0 / 81.3 | 55.8 / 59.2 / 49.1 |
+
+- **The test set mixes two sensors, and their model fails on the older one.** 42% of the scored tracks come from
+  Lepton 3 cameras: every test clip below id 600,000, about half of those between 600,000 and 900,000, and a few
+  later. Their raw frames average about 3,000 counts, against about 28,500 (centi-kelvin) for the Lepton 3.5;
+  Cacophony's loader tells them apart with the same cut at 10,000. On Lepton 3 clips server-v1.2's mean recall falls
+  from 75.0 to 47.6; across all clips its main confusions are cats, hedgehogs and mustelids called possum, and
+  wallabies called possum or leporid. TVAC's models score about the same on both sensors. No clip below id 600,000
+  stored a background frame, so for those the adapter's input matches their loader's exactly.
+- **On Lepton 3.5 clips, the sensor in all recent clips, server-v1.2 is the better species reporter.** At clip level it matches
+  kiwi-fix's recall at 20 points higher precision. Its argmax has the higher track mean recall, though the gap is not
+  established. Their thresholds trade about 9 points of track recall for that precision. TVAC's operating point (the
+  prior correction) maximises mean recall, and its rare-class calls are where its precision goes (deer, sheep, penguin).
+- **Their published 71.1 is in line with their model on the Lepton 3.5 clips** (75.0 thresholded), so the adapter is
+  unlikely to be what pulls the overall number down.
+- **Their model may have been trained on these test clips.** server-v1.2 was trained in 2026 on Cacophony's own
+  recordings, and its metadata does not record the split. On a random 3,000 official-train clips with id above
+  900,000 (all Lepton 3.5) it scores 76.8 argmax mean recall, against 76.0 on the test clips of the same period. No
+  gap fits training on both splits, but also a model that has not memorised its training clips, so the check is
+  inconclusive. If they did train on the test clips, the Lepton 3.5 numbers flatter server-v1.2.
+
+The interval, clip-level and server-v1.2 numbers come from research scripts (`camera_ci.py`, `clip_metric.py`,
+`caco_eval.py`, `caco_score.py`, `caco_contam.py` in the thermalmap workspace) applied to the predictions of the
+current protocol; they are not yet reproducible from TVAC.
 
 ## How the headline numbers moved
 
