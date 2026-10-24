@@ -185,8 +185,9 @@ per-track accuracy within a bucket; "recall" is per class.
   validated run via `evaluate.py --params-from`).
 - `scripts/evaluate.py` takes labels from the run's `tracks.parquet`; an option to score on `label_hdf5` would let a
   metadata-label run be scored on the HDF5 tags without a research script.
-- Split location 0 into camera batches for the site bootstrap.
+- Port the location-0 camera batches and the clip/visit metric ([results.md](results.md)) into TVAC.
 - Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
 - A fresh fine-tune with the three-channel input and scale-adaptive crops for large boxes.
-- A clip- and visit-level species metric against Cacophony's own AI tags (in the ledger), using their visit rules.
+- Run Cacophony's current classifier on the test clips for a clip-level comparison; the AI tags in the HDF5 files
+  come from older models and are not a fair reference.
 - Use animal-ness inside tracker association (stage 3b).

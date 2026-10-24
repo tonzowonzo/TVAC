@@ -19,11 +19,12 @@ On the Cacophony split the 16-class mean leaves out the 457 insect test tracks, 
 and an insect call on any other track is scored as false-positive (`metrics.fold_insect`): their table has no insect
 class, and to a camera user an insect call is not a false alarm.
 
-The Cacophony split is **not** site-disjoint by location id: 79% of its test tracks are at locations that also
-appear in its training set, almost all of them "location 0", LILA's no-location bucket. Background fingerprints of
-every clip ([experiments.md](experiments.md), section 9) match only ~5% of those test clips to a training camera, so
-in practice the split is mostly unseen cameras; but the site bootstrap treats location 0 as one site, so intervals
-on this split are coarse. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are
+The Cacophony split is **not** site-disjoint by location id: 79% of its test tracks are at locations that also appear in
+its training set, almost all of them "location 0", LILA's no-location bucket. Background fingerprints of every clip
+([experiments.md](experiments.md), section 9) match only ~5% of those test clips to a training camera, so in practice
+the split is mostly unseen cameras. The site bootstrap treats location 0 as one site, which makes intervals on this
+split coarse; [Intervals on the Cacophony split](#intervals-on-the-cacophony-split) shows them with location 0 split
+into camera batches as well. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are
 excluded from our split's evaluation, because wallaby only occurs at those sites.
 
 Post-processing settings (fusion weight, pooling strengths, prior correction τ, and `trust`, the own confidence at or
@@ -102,6 +103,55 @@ v2: **73.6**.
 Penguin, deer and kiwi occur at very few sites, so at unseen sites the model has seen few or no examples of them in
 that setting.
 
+## Intervals on the Cacophony split
+
+Location 0 holds 77% of the test tracks, so with it as one site the bootstrap draws one huge unit or none, and the
+intervals are lumpy. Its real cameras cannot be recovered exactly: background fingerprints split one camera into many
+pieces across seasons and re-pointing, but clip ids run in time order per camera (at named locations, test clips next to
+each other by id share a site 96% of the time). Cutting location 0 wherever consecutive test clip ids jump by more than
+3,000 gives 76 batches. On the 61 named test sites, where the true site is known, units built this way give intervals
+0–15% narrower than resampling the true sites; none of the groupings tried (fingerprint links, clip-id links, both) was
+fully honest. The table therefore gives both: location 0 as one unit, and split (slightly optimistic).
+
+| | location 0 as one site | location 0 split into 76 batches |
+|---|---|---|
+| v2 | 76.2 [71.2, 79.0] | 76.2 [69.0, 78.8] |
+| B | 81.6 [75.5, 83.0] | 81.6 [75.9, 84.2] |
+| kiwi-fix | 82.6 [74.9, 83.5] | 82.6 [78.6, 85.1] |
+| B − v2 | +5.4 [+0.3, +8.2] | +5.4 [+2.6, +11.2] |
+| kiwi-fix − B | +1.0 [−2.2, +1.7] | +1.0 [−1.2, +3.8] |
+
+Under either grouping B is better than v2, and B and kiwi-fix stay above Cacophony's published 71.1 (a fixed number:
+there are no per-track Cacophony predictions to resample). kiwi-fix's gain over B is not established, and v2's lower
+bound reaches 69 once location 0 is split.
+
+## Clip and visit level
+
+A camera user mostly asks which species were seen, not how each track was labelled. On the same 30,110 test tracks, a
+clip's truth is the set of animal species among its tracks' tags, and a system's answer is the set of animal species it
+called on them (false-positive and insect are not species). A visit groups a camera's clips while each starts within
+10 minutes of the previous one, after Cacophony's visit rule, with location 0 split into the 76 batches above. Recall,
+precision and F1 are per species over clips or visits, averaged over the 15 animal classes of Cacophony's table.
+
+| | clips: recall / precision / F1 | clips without an animal reported empty | clips: species set exactly right | visits: recall / precision / F1 | visits: species set exactly right |
+|---|---|---:|---:|---|---:|
+| v2 | 76.4 / 69.4 / 71.5 | 80.3% | 83.1% | 78.6 / 69.2 / 72.4 | 78.4% |
+| B | 80.6 / 70.5 / 73.8 | 92.4% | 85.7% | 81.4 / 71.1 / 74.4 | 81.8% |
+| **kiwi-fix** | **82.3 / 71.9 / 75.1** | **93.5%** | **87.1%** | **83.7 / 72.5 / 76.2** | **83.1%** |
+
+20,021 clips (2,423 without an animal) and 9,833 visits. Precision trails recall because of the rare classes: for
+kiwi-fix, clip-level precision is 12% for deer, 29% for sheep, 36% for penguin and 60% for kiwi, against 80–97% for the
+other species. The prior correction raises rare-class calls to maximise mean recall; a system that reports species to
+users would choose a different operating point.
+
+Cacophony's AI tags stored in the HDF5 files are not a usable reference here. They come from whichever model processed
+each clip at upload (2017–2023), give a class on only 50% of the test tracks (39% "unidentified", 12% none), never name
+deer, dog or penguin, and reach a track-level mean recall of 22.9 (43.2 on the tracks they tag), against 71.1 in
+Cacophony's published table. A clip-level comparison with Cacophony needs their current model run on these clips.
+
+The interval and clip-level numbers come from research scripts (`camera_ci.py`, `clip_metric.py` in the thermalmap
+workspace) applied to the predictions of the current protocol; they are not yet reproducible from TVAC.
+
 ## How the headline numbers moved
 
 | | as first published | HDF5 tags (insect folded on the Cacophony split) | + confidence gate (current) |
@@ -125,8 +175,8 @@ validation, the gate is 0.7 for v2, 0.8 for kiwi-fix and stays off for B; it mov
   These were hand-picked confident errors, not a random sample, but they point to tracking and labelling convention
   rather than the model being fooled. See [labels.md](labels.md).
 - **Rodent** (85.3 vs 87) is most often called hedgehog, at 9–20 px. **Deer** and **sheep** have few training tracks
-  (130 and 426 in Cacophony's training split) and none from the test cameras. [experiments.md](experiments.md), section 9,
-  has the error analysis.
+  (130 and 426 in Cacophony's training split) and none from the test cameras. [experiments.md](experiments.md), section
+  9, has the error analysis.
 
 ## Corrections
 
