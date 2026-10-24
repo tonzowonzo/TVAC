@@ -40,8 +40,8 @@ def main() -> None:
     ap.add_argument(
         "--no-trust",
         action="store_true",
-        help="do not tune the confidence gate (the published tables were "
-        "made with it off)",
+        help="do not tune the confidence gate (off in the first published "
+        "tables)",
     )
     ap.add_argument(
         "--params-from",

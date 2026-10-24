@@ -133,7 +133,7 @@ def tune(
         min_tracks: Classes with fewer validation tracks are not scored.
         w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
         trust_grid: Confidence gates to try; (2.0,) keeps the gate off, as in
-            the published models.
+            the first published models.
 
     Returns:
         The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
