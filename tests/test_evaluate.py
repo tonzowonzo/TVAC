@@ -47,6 +47,7 @@ def _peaked(classes_idx: list[int]) -> np.ndarray:
 def _run(
     tmp_path: pathlib.Path,
     val_labels_npz: str | None = None,
+    neighbour: bool = False,
     val_none: bool = False,
 ) -> pathlib.Path:
     """Pool: 4 official-train tracks per class (half validation) and one
@@ -73,6 +74,15 @@ def _run(
         rows.append(
             dict(label="cat", label_hdf5=None, official="test", pred="possum")
         )
+    if neighbour:
+        rows.append(
+            dict(
+                label="possum",
+                label_hdf5="possum",
+                official="train",
+                pred="possum",
+            )
+        )
     t = pd.DataFrame(rows)
     n = len(t)
     t["clip"] = np.arange(n)
@@ -81,6 +91,11 @@ def _run(
     t["raw_label"] = t["label"]
     t["n_tracks_clip"] = 1
     t["test"] = t["official"] == "test"
+    cat = int(
+        np.flatnonzero((t["official"] == "test") & (t["label"] == "cat"))[0]
+    )
+    if neighbour:
+        t.loc[n - 1, ["test", "site"]] = [True, t.loc[cat, "site"]]
     t.drop(columns="pred").to_parquet(tmp_path / "tracks.parquet")
     rng = np.random.default_rng(0)
     feats = pd.DataFrame(
@@ -88,6 +103,8 @@ def _run(
         columns=list(physics.PHYSICS_COLUMNS),
     )
     feats["t"] = 1e6 * np.arange(n)
+    if neighbour:
+        feats.loc[n - 1, "t"] = feats.loc[cat, "t"] + 60
     feats.to_parquet(tmp_path / "physics.parquet")
     pool = np.arange(len(pool_classes) + 1)
     val = pool[:0] if val_none else pool[1 : len(pool_classes) : 2]
@@ -103,7 +120,12 @@ def _run(
         val_rows=val,
         **extra,
     )
-    np.savez(tmp_path / "ft1_test_probs.npz", P=_peaked(pred[test]), rows=test)
+    p_test = _peaked(pred[test])
+    if neighbour:
+        weak = np.full(len(C), 0.25 / (len(C) - 2))
+        weak[[C.index("cat"), C.index("possum")]] = [0.4, 0.35]
+        p_test[test == cat] = weak
+    np.savez(tmp_path / "ft1_test_probs.npz", P=p_test, rows=test)
     return tmp_path
 
 
@@ -137,6 +159,46 @@ def test_our_split_scores_only_labelled_tracks(tmp_path):
         _run(tmp_path), "--no-physics", "--labels", "hdf5", "--our-split"
     )
     assert out["scores"]["ours"] == pytest.approx(100.0)
+
+
+def test_pooling_stays_within_the_split_being_scored(tmp_path):
+    """An our-split-only track next to a Cacophony test track in place and
+    time must not visit-smooth it: alone, its weak cat call stands."""
+    run = _run(tmp_path, neighbour=True)
+    (run / "donor.json").write_text(
+        json.dumps(
+            dict(
+                params=dict(w=1.0, clip_beta=0.0, visit_beta=1.0, tau=0.0),
+                conventions=dict(labels="hdf5", trained_on="metadata"),
+            )
+        )
+    )
+    out = _evaluate(
+        run,
+        "--no-physics",
+        "--labels",
+        "hdf5",
+        "--params-from",
+        str(run / "donor.json"),
+        "--our-split",
+    )
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    cats = preds[
+        (preds["split"] == "cacophony") & (preds["label"] == C.index("cat"))
+    ]
+    calls = preds[preds["row"] == cats["row"].min()].set_index("split")["pred"]
+    assert calls["cacophony"] == C.index("cat")
+    assert calls["ours"] == C.index("possum")
+    alone = _evaluate(
+        run,
+        "--no-physics",
+        "--labels",
+        "hdf5",
+        "--params-from",
+        str(run / "donor.json"),
+    )
+    assert alone["scores"]["cacophony"] == out["scores"]["cacophony"]
 
 
 def test_physics_fusion_runs_on_the_training_labels(tmp_path):

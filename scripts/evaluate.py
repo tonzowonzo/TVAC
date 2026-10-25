@@ -1,5 +1,9 @@
 """Fuses V-JEPA and physics, tunes post-processing on validation, scores test.
 
+Clip pooling and visit smoothing see only the test tracks of the split being
+scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
+track in both splits can get two different calls.
+
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
   python scripts/evaluate.py --run runs/v2 --checkpoint ft3 --our-split
@@ -175,14 +179,6 @@ def main() -> None:
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
         )
-    pred = fuse.predict(
-        params,
-        test["P"],
-        phys_test,
-        meta.iloc[test["rows"]].reset_index(drop=True),
-        prior,
-        fp,
-    )
     source = (
         f"from {args.params_from}"
         if args.params_from
@@ -194,15 +190,32 @@ def main() -> None:
     scores = {}
     caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
     insect = classes.CLASSES.index("insect")
-    masks = {
-        "cacophony" if name == "official" else name: np.isin(
-            rows, splits.test_rows(tracks, name)
+    out = []
+    for split in splits_to_score:
+        name = "cacophony" if split == "official" else split
+        in_split = np.isin(rows, splits.test_rows(tracks, split))
+        r = rows[in_split]
+        pred = fuse.predict(
+            params,
+            test["P"][in_split],
+            phys_test[in_split],
+            meta.iloc[r].reset_index(drop=True),
+            prior,
+            fp,
         )
-        & (y[rows] >= 0)
-        for name in splits_to_score
-    }
-    for name, m in masks.items():
-        yt, pt = y[rows][m], pred[m]
+        out.append(
+            pd.DataFrame(
+                {
+                    "split": name,
+                    "row": r,
+                    "label": y[r],
+                    "pred": pred,
+                    "site": meta["site"].to_numpy()[r],
+                }
+            )
+        )
+        m = y[r] >= 0
+        yt, pt = y[r][m], pred[m]
         if name == "cacophony":
             pt = metrics.fold_insect(pt, insect, fp)
         cls = caco if name == "cacophony" else np.unique(yt)
@@ -219,14 +232,9 @@ def main() -> None:
             f"Cacophony published {metrics.cacophony_mean():.1f}, "
             f"best case {metrics.cacophony_mean(best_case=True):.1f}"
         )
-    pd.DataFrame(
-        {
-            "row": rows,
-            "label": y[rows],
-            "pred": pred,
-            "site": meta["site"].to_numpy()[rows],
-        }
-    ).to_parquet(args.run / f"{args.checkpoint}_preds.parquet")
+    pd.concat(out, ignore_index=True).to_parquet(
+        args.run / f"{args.checkpoint}_preds.parquet"
+    )
     (args.run / f"{args.checkpoint}_scores.json").write_text(
         json.dumps(
             dict(
