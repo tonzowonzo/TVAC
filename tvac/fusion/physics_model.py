@@ -22,15 +22,33 @@ PARAMS = types.MappingProxyType(
         verbose=-1,
     )
 )
+TUNED_PARAMS = types.MappingProxyType(
+    {
+        **PARAMS,
+        "n_estimators": 1200,
+        "learning_rate": 0.03,
+        "num_leaves": 31,
+        "min_child_samples": 60,
+    }
+)
 
 
 class PhysicsModel:
     """A seed ensemble of balanced LightGBM classifiers."""
 
-    def __init__(self, n_seeds: int = N_SEEDS, n_jobs: int = 8) -> None:
-        """Initialises unfitted models with seeds 0 … n_seeds − 1."""
+    def __init__(
+        self,
+        n_seeds: int = N_SEEDS,
+        n_jobs: int = 8,
+        params: types.MappingProxyType = PARAMS,
+    ) -> None:
+        """Initialises unfitted models with seeds 0 … n_seeds − 1.
+
+        `params` defaults to the published settings; `TUNED_PARAMS` are
+        smaller trees, more of them, at a lower learning rate.
+        """
         self.models = [
-            lgb.LGBMClassifier(random_state=s, n_jobs=n_jobs, **PARAMS)
+            lgb.LGBMClassifier(random_state=s, n_jobs=n_jobs, **params)
             for s in range(n_seeds)
         ]
 

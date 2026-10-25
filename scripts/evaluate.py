@@ -43,6 +43,14 @@ def main() -> None:
         help="V-JEPA alone (no physics model; fusion weight fixed at 1)",
     )
     ap.add_argument(
+        "--physics-model",
+        choices=["published", "tuned"],
+        default="published",
+        help="published: the LightGBM settings and 81 features of the "
+        "published tables; tuned: smaller trees, more of them, without the "
+        "absolute time and month (which identify cameras)",
+    )
+    ap.add_argument(
         "--no-trust",
         action="store_true",
         help="do not tune the confidence gate (off in the first published "
@@ -119,6 +127,15 @@ def main() -> None:
                 f"{args.params_from} was tuned with no_physics="
                 f"{donor_conv.get('no_physics', False)}; pass the same setting"
             )
+        donor_model = donor_conv.get("physics_model", "published")
+        if not args.no_physics and donor_model not in (
+            None,
+            args.physics_model,
+        ):
+            ap.error(
+                f"{args.params_from} was tuned with --physics-model "
+                f"{donor_model}; pass the same setting"
+            )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
                 f"{args.params_from} is for checkpoint "
@@ -152,10 +169,12 @@ def main() -> None:
         phys_test = np.full((len(test["rows"]), n_classes), 1 / n_classes)
         w_grid = (1.0,)
     else:
-        x = feats[list(physics.PHYSICS_COLUMNS)]
-        model = physics_model.PhysicsModel().fit(
-            x.iloc[train_rows], y_train[train_rows]
-        )
+        tuned = args.physics_model == "tuned"
+        cols = physics.TOKEN_COLUMNS if tuned else physics.PHYSICS_COLUMNS
+        x = feats[list(cols)]
+        model = physics_model.PhysicsModel(
+            params=physics_model.TUNED_PARAMS if tuned else physics_model.PARAMS
+        ).fit(x.iloc[train_rows], y_train[train_rows])
         phys_val = (
             model.predict_proba(x.iloc[val["rows"]], n_classes)
             if len(val["rows"])
@@ -245,6 +264,9 @@ def main() -> None:
                     labels=labels,
                     trained_on=trained_on,
                     no_physics=args.no_physics,
+                    physics_model=None
+                    if args.no_physics
+                    else args.physics_model,
                     checkpoint=args.checkpoint,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None

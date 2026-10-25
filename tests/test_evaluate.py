@@ -298,3 +298,26 @@ def test_unreadable_params_from_is_an_error(tmp_path, capsys):
         final, capsys, "--params-from", str(tmp_path / "missing.json")
     )
     assert "cannot read settings" in err
+
+
+def test_tuned_physics_model_is_recorded_and_runs(tmp_path):
+    out = _evaluate(_run(tmp_path, "hdf5"), "--physics-model", "tuned")
+    assert out["conventions"]["physics_model"] == "tuned"
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_params_from_refuses_another_physics_model(tmp_path, capsys):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    donor = _run(tmp_path / "a", "hdf5")
+    _evaluate(donor)
+    run = _run(tmp_path / "b", "hdf5")
+    err = _refused(
+        run,
+        capsys,
+        "--physics-model",
+        "tuned",
+        "--params-from",
+        str(donor / "ft1_scores.json"),
+    )
+    assert "--physics-model published" in err
