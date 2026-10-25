@@ -105,8 +105,12 @@ donor's gate is on.
 
 Known difference, kept from the published recipe: validation views are the
 centre of the 64 px training tube, while test crops are cut at 48 px. Near
-the frame edge the two are clamped differently (often by several pixels), so
-validation and test see slightly different framing.
+the frame edge the two are clamped differently (by up to 8 px), and for tracks
+with more than 96 usable boxes the frames picked differ too; only 10% of test
+tracks get identical inputs. Scoring test with tube-style views instead lowers
+B by 0.8 and kiwi-fix by 1.4 (with its validation re-framed as well), also on
+the tracks where only the window differs ([experiments.md](experiments.md),
+section 8), so the direct crops are kept.
 
 The published scores can be checked without retraining from the saved
 probabilities: `TVAC_RUNS=<runs> uv run pytest tests/test_parity.py`.
