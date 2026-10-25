@@ -16,16 +16,13 @@ def test_predict_proba_has_a_column_for_every_class():
     assert (p.argmax(1) == y).mean() > 0.95
 
 
-def test_tuned_settings_and_shortcut_free_columns():
+def test_tuned_settings_and_columns():
     from tvac.features import physics
     from tvac.fusion import physics_model
 
     m = physics_model.PhysicsModel(n_seeds=1, params=physics_model.TUNED_PARAMS)
     assert m.models[0].get_params()["num_leaves"] == 31
-    assert (
-        physics_model.PhysicsModel(n_seeds=1)
-        .models[0]
-        .get_params()["num_leaves"]
-        == 63
-    )
-    assert not set(physics.CAMERA_SHORTCUTS) & set(physics.TOKEN_COLUMNS)
+    default = physics_model.PhysicsModel(n_seeds=1)
+    assert default.models[0].get_params()["num_leaves"] == 63
+    assert set(physics.NOT_IN_TOKEN) <= set(physics.PHYSICS_COLUMNS)
+    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2

@@ -1,6 +1,8 @@
 """LightGBM classifier on the hand-made physics features."""
 
 import types
+from collections.abc import Mapping
+from typing import Any
 
 import lightgbm as lgb
 import numpy as np
@@ -40,7 +42,7 @@ class PhysicsModel:
         self,
         n_seeds: int = N_SEEDS,
         n_jobs: int = 8,
-        params: types.MappingProxyType = PARAMS,
+        params: Mapping[str, Any] = PARAMS,
     ) -> None:
         """Initialises unfitted models with seeds 0 … n_seeds − 1.
 

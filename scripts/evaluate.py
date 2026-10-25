@@ -47,8 +47,9 @@ def main() -> None:
         choices=["published", "tuned"],
         default="published",
         help="published: the LightGBM settings and 81 features of the "
-        "published tables; tuned: smaller trees, more of them, without the "
-        "absolute time and month (which identify cameras)",
+        "published tables; tuned: smaller trees, more of them, on "
+        "physics.TOKEN_COLUMNS (without the recording month, which identifies "
+        "cameras, and the clip's count of human-tagged tracks)",
     )
     ap.add_argument(
         "--no-trust",
@@ -80,6 +81,8 @@ def main() -> None:
         "tuning fusion (20 in the published runs)",
     )
     args = ap.parse_args()
+    if args.no_physics and args.physics_model != "published":
+        ap.error("--physics-model has no effect with --no-physics")
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
@@ -128,10 +131,7 @@ def main() -> None:
                 f"{donor_conv.get('no_physics', False)}; pass the same setting"
             )
         donor_model = donor_conv.get("physics_model", "published")
-        if not args.no_physics and donor_model not in (
-            None,
-            args.physics_model,
-        ):
+        if not args.no_physics and donor_model != args.physics_model:
             ap.error(
                 f"{args.params_from} was tuned with --physics-model "
                 f"{donor_model}; pass the same setting"
