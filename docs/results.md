@@ -78,11 +78,11 @@ numbers only.
 
 B vs v2: +5.4 [+0.3, +8.2]; kiwi-fix vs B: +1.0 [−2.2, +1.7] (location 0 as one site; split into camera batches, +5.4
 [+2.6, +11.2] and +1.0 [−1.2, +3.8], see [Intervals](#intervals-on-the-cacophony-split)). A fourth kiwi-fix epoch (flat
-on validation) scores 82.9 (+0.3 [−1.8, +1.1] over ft3, location 0 as one site). "Best case" is Cacophony's recall over only the tracks it did
-not mark unidentified (each recall divided by its non-abstained fraction). The server-v1.2 rows are Cacophony's current
-model run through their own pipeline on these tracks; "argmax" ignores their per-class thresholds. They include the 42%
-of tracks from older Lepton 3 cameras, which that model was not built for; on the Lepton 3.5 tracks it scores 75.0 (83.8
-argmax) against kiwi-fix's 80.4 (see [Cacophony's current model on these
+on validation) scores 82.9 (+0.3 [−1.8, +1.1] over ft3, location 0 as one site). "Best case" is Cacophony's recall over
+only the tracks it did not mark unidentified (each recall divided by its non-abstained fraction). The server-v1.2 rows
+are Cacophony's current model run through their own pipeline on these tracks; "argmax" ignores their per-class
+thresholds. They include the 42% of tracks from older Lepton 3 cameras, which that model was not built for; on the
+Lepton 3.5 tracks it scores 75.0 (83.8 argmax) against kiwi-fix's 80.4 (see [Cacophony's current model on these
 tracks](#cacophonys-current-model-on-these-tracks)).
 
 | class | n | Cacophony | Cacophony best | server-v1.2 here (thresholded) | v2 | B | kiwi-fix |
