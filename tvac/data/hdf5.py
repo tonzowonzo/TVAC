@@ -114,7 +114,8 @@ def match_track(
     The metadata's start and end frames are off by one for older clips, so
     tracks are matched on the box centre at the first point's frame instead.
     A longer track (often a false positive) can pass through the same spot on
-    that frame, so a track that starts there is preferred.
+    that frame, so a track that starts there is preferred, and one starting
+    on exactly that frame over one starting a frame away.
 
     Args:
         tracks: The clip's HDF5 tracks.
@@ -122,9 +123,9 @@ def match_track(
 
     Returns:
         Among the tracks with a box centred within `CENTRE_TOLERANCE_PX` of
-        the point on that frame, the longest of those starting within one
-        frame of it, else the longest of all (the first in `tracks` on a
-        tie); None if no track is centred there.
+        the point on that frame, the longest of those starting on that frame,
+        else of those starting within one frame of it, else of all (the first
+        in `tracks` on a tie); None if no track is centred there.
     """
     x0, y0, f0 = first_point
     centred = []
@@ -139,9 +140,10 @@ def match_track(
             and abs(cy - y0) < CENTRE_TOLERANCE_PX
         ):
             centred.append(t)
-    starting = [t for t in centred if abs(int(t.regions[0, 4]) - f0) <= 1]
+    exact = [t for t in centred if int(t.regions[0, 4]) == int(f0)]
+    near = [t for t in centred if abs(int(t.regions[0, 4]) - int(f0)) <= 1]
     best = None
-    for t in starting or centred:
+    for t in exact or near or centred:
         if best is None or len(t.regions) > len(best.regions):
             best = t
     return best
