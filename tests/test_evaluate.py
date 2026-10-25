@@ -183,7 +183,21 @@ def test_pooling_stays_within_the_split_being_scored(tmp_path):
     )
     assert out["scores"]["cacophony"] == pytest.approx(100.0)
     preds = pd.read_parquet(run / "ft1_preds.parquet")
-    assert set(preds["split"]) == {"cacophony", "ours"}
+    cats = preds[
+        (preds["split"] == "cacophony") & (preds["label"] == C.index("cat"))
+    ]
+    calls = preds[preds["row"] == cats["row"].min()].set_index("split")["pred"]
+    assert calls["cacophony"] == C.index("cat")
+    assert calls["ours"] == C.index("possum")
+    alone = _evaluate(
+        run,
+        "--no-physics",
+        "--labels",
+        "hdf5",
+        "--params-from",
+        str(run / "donor.json"),
+    )
+    assert alone["scores"]["cacophony"] == out["scores"]["cacophony"]
 
 
 def test_physics_fusion_runs_on_the_training_labels(tmp_path):
