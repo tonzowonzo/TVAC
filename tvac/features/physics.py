@@ -77,6 +77,8 @@ HEAT_COLUMNS = (
     "hdf_ffc_frac",
 )
 PHYSICS_COLUMNS = MOTION_COLUMNS + BLOB_COLUMNS + HEAT_COLUMNS
+NOT_IN_TOKEN = ("hdf_month", "n_tracks_clip")
+TOKEN_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_TOKEN)
 
 
 def clip_physics(
