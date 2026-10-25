@@ -334,3 +334,82 @@ def test_phase_seeds_differ_between_phases_and_seeds():
         train.phase_seed(s, p) for s in (0, 1) for p in ("lp1", "ft1", "ft2")
     }
     assert len(seeds) == 6
+
+
+def _phys_head(n_physics=5, dropout=0.0):
+    torch.manual_seed(0)
+    return head_lib.TokenHead(
+        3, N_TOKENS, 192, n_physics=n_physics, physics_dropout=dropout
+    )
+
+
+def test_physics_norm_is_robust_and_saved_with_the_weights():
+    h = _phys_head(3)
+    x = torch.tensor(
+        [
+            [1.0, 10.0, float("nan")],
+            [2.0, 20.0, 5.0],
+            [3.0, 30.0, 5.0],
+            [100.0, 40.0, 5.0],
+        ]
+    )
+    h.set_physics_norm(x)
+    torch.testing.assert_close(h.phys_center, torch.tensor([2.5, 25.0, 5.0]))
+    assert h.phys_scale[2] == 1.0
+    assert {"phys_center", "phys_scale"} <= set(h.state_dict())
+
+
+def test_physics_token_changes_the_call_and_handles_missing_values():
+    h = _phys_head().eval()
+    tok = torch.randn(2, N_TOKENS, 192)
+    a = torch.zeros(2, 5)
+    b = torch.full((2, 5), 3.0)
+    with torch.no_grad():
+        assert not torch.allclose(h(tok, a), h(tok, b))
+        nan = torch.full((2, 5), float("nan"))
+        assert torch.isfinite(h(tok, nan)).all()
+        torch.testing.assert_close(h(tok, a), h(tok, a))
+        assert h(tok).shape == (2, 3)
+
+
+def test_physics_dropout_only_in_training():
+    h = _phys_head(dropout=1.0)
+    x = torch.full((4, 5), 2.0)
+    missing = h.phys_missing.expand(4, -1, -1)
+    h.train()
+    torch.testing.assert_close(h._physics_token(x, 4), missing)
+    h.eval()
+    assert not torch.allclose(h._physics_token(x, 4), missing)
+    torch.testing.assert_close(h._physics_token(None, 4), missing)
+
+
+def test_training_step_reaches_the_physics_layers(tiny):
+    tubes, lengths, labels = _tubes(4)
+    phys = np.random.default_rng(0).normal(size=(4, 5)).astype(np.float32)
+    ds = train.TubeDataset(
+        tubes, lengths, labels, np.arange(4), True, physics=phys
+    )
+    assert len(ds[0]) == 3
+    loader = torch.utils.data.DataLoader(ds, batch_size=2)
+    h = _phys_head()
+    h.set_physics_norm(torch.from_numpy(phys))
+    before = h.phys[0].weight.detach().clone()
+    cfg = train.TrainConfig(res=RES, accumulate=1, warmup_steps=1)
+    state = train.make_state(tiny, h, cfg, fine_tune=False)
+    _steps(tiny, h, loader, state, cfg, 1)
+    assert not torch.equal(before, h.phys[0].weight)
+    p = infer.predict_proba(
+        tiny,
+        h,
+        np.stack([augment.eval_view(t, 10).numpy() for t in tubes]),
+        res=RES,
+        physics=phys,
+    )
+    assert p.shape == (4, 3) and np.allclose(p.sum(1), 1, atol=1e-4)
+
+
+def test_physics_token_leaves_out_camera_shortcuts():
+    from tvac.features import physics
+
+    assert not set(physics.CAMERA_SHORTCUTS) & set(physics.TOKEN_COLUMNS)
+    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2

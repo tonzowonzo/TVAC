@@ -9,7 +9,12 @@ class TokenHead(nn.Module):
 
     Tokens are projected, given a learned position embedding, mixed by one
     self-attention block, then read out by a single learned query with
-    cross-attention.
+    cross-attention. With `n_physics` > 0 the track's physics features join
+    as one more token: robust-standardised (statistics set by
+    `set_physics_norm` and saved with the weights), missing values zeroed
+    with a mask, embedded by a small MLP. In training the token is replaced
+    by a learned "no physics" token with probability `physics_dropout`, which
+    is also what a track without features gets.
     """
 
     def __init__(
@@ -18,6 +23,8 @@ class TokenHead(nn.Module):
         n_tokens: int = 16 * 49,
         d_in: int = 768,
         d: int = 256,
+        n_physics: int = 0,
+        physics_dropout: float = 0.2,
     ) -> None:
         """Initialises the head.
 
@@ -26,6 +33,8 @@ class TokenHead(nn.Module):
             n_tokens: Tokens per track (tubelets × pooled grid cells).
             d_in: Encoder token width.
             d: Head width.
+            n_physics: Physics features per track (0: no physics token).
+            physics_dropout: Training probability of hiding the token.
         """
         super().__init__()
         self.inp = nn.Sequential(
@@ -44,9 +53,61 @@ class TokenHead(nn.Module):
         self.head = nn.Sequential(
             nn.LayerNorm(d), nn.Dropout(0.2), nn.Linear(d, n_classes)
         )
+        self.n_physics, self.physics_dropout = n_physics, physics_dropout
+        if n_physics:
+            self.register_buffer("phys_center", torch.zeros(n_physics))
+            self.register_buffer("phys_scale", torch.ones(n_physics))
+            self.phys = nn.Sequential(
+                nn.Linear(2 * n_physics, d), nn.GELU(), nn.Linear(d, d)
+            )
+            self.phys_type = nn.Parameter(torch.zeros(1, 1, d))
+            self.phys_missing = nn.Parameter(torch.randn(1, 1, d) * 0.02)
 
-    def forward(self, tokens: torch.Tensor) -> torch.Tensor:
-        """Returns class logits (batch, n_classes) for (batch, n, d_in)."""
-        h = self.enc(self.inp(tokens) + self.pos)
+    def set_physics_norm(self, features: torch.Tensor) -> None:
+        """Sets the robust standardisation from training features.
+
+        `features` is (n, n_physics). Centre is the median, scale the
+        interquartile range / 1.349 (the standard deviation of a normal),
+        ignoring missing values.
+        """
+        x = features.float()
+        q = torch.nanquantile(x, torch.tensor([0.25, 0.5, 0.75]), dim=0)
+        center, scale = q[1], (q[2] - q[0]) / 1.349
+        self.phys_center.copy_(torch.nan_to_num(center, nan=0.0))
+        self.phys_scale.copy_(
+            torch.where(scale > 1e-6, scale, torch.ones_like(scale))
+        )
+
+    def _physics_token(
+        self, physics: torch.Tensor | None, n: int
+    ) -> torch.Tensor:
+        missing = self.phys_missing.expand(n, -1, -1)
+        if physics is None:
+            return missing
+        x = physics.float().to(self.phys_center.device)
+        known = torch.isfinite(x)
+        z = ((x - self.phys_center) / self.phys_scale).clamp(-5, 5)
+        z = torch.where(known, z, torch.zeros_like(z))
+        tok = (
+            self.phys(torch.cat([z, known.float()], 1))[:, None]
+            + self.phys_type
+        )
+        if self.training and self.physics_dropout > 0:
+            drop = torch.rand(n, 1, 1, device=tok.device) < self.physics_dropout
+            tok = torch.where(drop, missing, tok)
+        return tok
+
+    def forward(
+        self, tokens: torch.Tensor, physics: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Class logits (batch, n_classes) for tokens (batch, n, d_in).
+
+        `physics` (batch, n_physics), with NaN for missing features, is used
+        only when the head was built with `n_physics` > 0.
+        """
+        h = self.inp(tokens) + self.pos
+        if self.n_physics:
+            h = torch.cat([h, self._physics_token(physics, len(h))], 1)
+        h = self.enc(h)
         query = self.q.expand(len(h), -1, -1)
         return self.head(self.attn(query, h, h)[0][:, 0])

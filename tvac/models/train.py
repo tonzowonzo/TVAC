@@ -88,6 +88,7 @@ class TubeDataset(torch.utils.data.Dataset):
         labels: np.ndarray,
         index: np.ndarray,
         train: bool,
+        physics: np.ndarray | None = None,
     ) -> None:
         """Initialises the dataset.
 
@@ -98,6 +99,8 @@ class TubeDataset(torch.utils.data.Dataset):
             labels: Class index per tube.
             index: Rows of `tubes` in this dataset.
             train: Random training views if True, else evaluation views.
+            physics: float32 (n, n_physics) physics features aligned with
+                `tubes` (NaN = missing); items then carry them too.
 
         Raises:
             ValueError: If an indexed tube is empty.
@@ -106,13 +109,14 @@ class TubeDataset(torch.utils.data.Dataset):
             raise ValueError("empty tubes in index; filter lengths > 0")
         self.tubes, self.lengths, self.labels = tubes, lengths, labels
         self.index, self.train = index, train
+        self.physics = physics
 
     def __len__(self) -> int:
         """Returns the number of tracks."""
         return len(self.index)
 
-    def __getitem__(self, k: int) -> tuple[torch.Tensor, int]:
-        """Returns (uint8 view, label) for the k-th track."""
+    def __getitem__(self, k: int) -> tuple:
+        """(uint8 view, label), or (view, physics, label) with physics."""
         i = self.index[k]
         n = int(self.lengths[i])
         tube = np.asarray(self.tubes[i, :n])
@@ -120,6 +124,8 @@ class TubeDataset(torch.utils.data.Dataset):
             view = augment.train_view(tube, n, np.random.default_rng())
         else:
             view = augment.eval_view(tube, n)
+        if self.physics is not None:
+            return view, torch.from_numpy(self.physics[i]), int(self.labels[i])
         return view, int(self.labels[i])
 
 
@@ -244,7 +250,8 @@ def train_steps(
     Args:
         encoder: V-JEPA encoder.
         head: Classification head.
-        loader: Yields (uint8 views, labels); must not run out early.
+        loader: Yields (uint8 views, labels), or (views, physics, labels)
+            for a head with a physics token; must not run out early.
         state: Optimiser, EMA, phase and global step; updated in place.
         cfg: Training config.
         loss_fn: Loss on (logits, labels), e.g. from `make_loss`.
@@ -264,11 +271,16 @@ def train_steps(
             g["lr"] = g["base_lr"] * scale
         total = 0.0
         for _ in range(cfg.accumulate):
-            x, y = next(batches)
+            batch = next(batches)
+            x, y = batch[0], batch[-1]
+            phys = batch[1] if len(batch) == 3 else None
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
                     tok = vjepa.pooled_tokens(encoder, x, cfg.res)
-                loss = loss_fn(head(tok).float(), y.to(device))
+                logits = (
+                    head(tok) if phys is None else head(tok, phys.to(device))
+                )
+                loss = loss_fn(logits.float(), y.to(device))
             (loss / cfg.accumulate).backward()
             total += loss.item() / cfg.accumulate
         torch.nn.utils.clip_grad_norm_(params, cfg.grad_clip)

@@ -55,7 +55,7 @@ uv run python scripts/train.py --run runs/b --val frozen-b --phase ft1
 uv run python scripts/train.py --run runs/b --val frozen-b --phase ft2
 ```
 
-Each call prints `val_mean_recall`. kiwi-fix is B's recipe on the HDF5 tags,
+Each call prints `val_mean_recall`. `--physics-token` (on every phase) gives the head the track's physics features as one more token, so the physics model needs no separate fusion; it needs `physics.parquet` with the features, and leaves out the absolute time and month, which identify cameras. kiwi-fix is B's recipe on the HDF5 tags,
 with `--labels hdf5` on every phase (`train.py --run runs/b --val frozen-b
 --labels hdf5 --phase lp1`, and so on); pool tracks without an HDF5 label are
 then left out (kiwi-fix's own table kept their metadata labels instead), and a

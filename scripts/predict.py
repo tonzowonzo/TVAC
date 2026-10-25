@@ -12,6 +12,7 @@ import torch
 
 from tvac.data import classes
 from tvac.data import splits
+from tvac.features import physics
 from tvac.models import augment
 from tvac.models import head as head_lib
 from tvac.models import infer
@@ -41,14 +42,33 @@ def main() -> None:
     rows = rows[matched[rows]]
     encoder = vjepa.build_encoder(args.size)
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
-    head = head_lib.TokenHead(len(classes.CLASSES), n_tokens, encoder.embed_dim)
+    phys = None
+    val_file = args.run / f"{args.checkpoint}_val_probs.npz"
+    if val_file.exists():
+        with np.load(val_file) as z:
+            if "physics_token" in z and bool(z["physics_token"]):
+                feats = pd.read_parquet(args.run / "physics.parquet")
+                cols = list(physics.TOKEN_COLUMNS)
+                phys = feats[cols].to_numpy(np.float32)
+    head = head_lib.TokenHead(
+        len(classes.CLASSES),
+        n_tokens,
+        encoder.embed_dim,
+        n_physics=0 if phys is None else phys.shape[1],
+    )
     train.load_for_inference(
         str(args.run / f"{args.checkpoint}.pt"), encoder, head
     )
     encoder, head = encoder.to(device), head.to(device)
     p = np.concatenate(
         [
-            infer.predict_proba(encoder, head, crops[chunk], res=cfg.res)
+            infer.predict_proba(
+                encoder,
+                head,
+                crops[chunk],
+                res=cfg.res,
+                physics=None if phys is None else phys[chunk],
+            )
             for chunk in np.array_split(rows, max(1, len(rows) // CHUNK))
         ]
     )

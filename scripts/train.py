@@ -31,6 +31,7 @@ from tvac.data import classes
 from tvac.data import metadata
 from tvac.data import splits
 from tvac.evaluation import metrics
+from tvac.features import physics
 from tvac.models import augment
 from tvac.models import head as head_lib
 from tvac.models import infer
@@ -71,6 +72,13 @@ def main() -> None:
         "validated on. Every phase of a run must use the same labels; "
         "--val balanced stratifies on the metadata labels either way",
     )
+    ap.add_argument(
+        "--physics-token",
+        action="store_true",
+        help="feed the track's physics features (physics.parquet, without "
+        "the absolute time and month, which identify cameras) to the head as "
+        "one more token",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
@@ -107,6 +115,13 @@ def main() -> None:
             previous_labels = str(z["labels"]) if "labels" in z else "metadata"
             if previous_labels != args.labels:
                 ap.error(f"--labels differs from the one {previous} used")
+            previous_phys = (
+                bool(z["physics_token"]) if "physics_token" in z else False
+            )
+            if previous_phys != args.physics_token:
+                ap.error(
+                    f"--physics-token differs from the one {previous} used"
+                )
     labelled = labels >= 0
     if not labelled.all():
         print(
@@ -118,7 +133,21 @@ def main() -> None:
     if args.size == "base":
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
-    head = head_lib.TokenHead(len(classes.CLASSES), n_tokens, encoder.embed_dim)
+    phys = None
+    if args.physics_token:
+        feats = pd.read_parquet(args.run / "physics.parquet")
+        cols = list(physics.TOKEN_COLUMNS)
+        if any(c not in feats for c in cols) or feats[cols].isna().all().all():
+            ap.error("physics.parquet has no physics features")
+        phys = feats[cols].to_numpy(np.float32)[rows]
+    head = head_lib.TokenHead(
+        len(classes.CLASSES),
+        n_tokens,
+        encoder.embed_dim,
+        n_physics=0 if phys is None else phys.shape[1],
+    )
+    if phys is not None:
+        head.set_physics_norm(torch.from_numpy(phys[tr]))
     encoder, head = encoder.to(device), head.to(device)
     if args.phase == "ft1":
         train.load_for_inference(str(args.run / "lp1.pt"), encoder, head)
@@ -126,7 +155,7 @@ def main() -> None:
     if fine_tune and epoch >= 2:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
 
-    ds = train.TubeDataset(tubes, lengths, labels, tr, True)
+    ds = train.TubeDataset(tubes, lengths, labels, tr, True, phys)
     sampler = torch.utils.data.WeightedRandomSampler(
         train.sampling_weights(labels[tr], sites[tr]),
         len(tr),
@@ -179,7 +208,13 @@ def main() -> None:
         for j, i in enumerate(va):
             val_crops[j] = augment.eval_view(tubes[i], int(lengths[i])).numpy()
         with state.ema.swapped():
-            p = infer.predict_proba(encoder, head, val_crops, res=cfg.res)
+            p = infer.predict_proba(
+                encoder,
+                head,
+                val_crops,
+                res=cfg.res,
+                physics=None if phys is None else phys[va],
+            )
         y = labels[va]
         found, counts = np.unique(y, return_counts=True)
         score = (
@@ -195,6 +230,7 @@ def main() -> None:
             rows=rows[va],
             val_rows=rows[is_val],
             labels=args.labels,
+            physics_token=args.physics_token,
         )
         result = {
             "phase": args.phase,

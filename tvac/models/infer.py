@@ -14,6 +14,7 @@ def predict_proba(
     crops: np.ndarray,
     batch_size: int = 48,
     res: int = vjepa.INPUT_RES,
+    physics: np.ndarray | None = None,
 ) -> np.ndarray:
     """Softmax class probabilities.
 
@@ -23,6 +24,7 @@ def predict_proba(
         crops: uint8 (n, frames, side, side) ΔT crops, may be a memmap.
         batch_size: Tracks per forward pass.
         res: Encoder input resolution.
+        physics: (n, n_physics) features for a head with a physics token.
 
     Returns:
         float32 (n, n_classes).
@@ -37,7 +39,12 @@ def predict_proba(
                 np.ascontiguousarray(crops[lo : lo + batch_size])
             )
             tok = vjepa.pooled_tokens(encoder, x, res)
-            out.append(head(tok).float().softmax(1).cpu().numpy())
+            if physics is None:
+                logits = head(tok)
+            else:
+                ph = torch.from_numpy(np.asarray(physics[lo : lo + batch_size]))
+                logits = head(tok, ph.to(device))
+            out.append(logits.float().softmax(1).cpu().numpy())
     if not out:
         return np.zeros((0, head.head[-1].out_features), np.float32)
     return np.concatenate(out)
