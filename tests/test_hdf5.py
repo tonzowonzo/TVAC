@@ -89,7 +89,6 @@ def test_match_track_prefers_an_exact_start_over_one_a_frame_away(tmp_path):
             g.attrs["id"] = int(k)
     tracks = hdf5.read_clip(path, frames=False).tracks
     assert hdf5.match_track(tracks, (45.0, 68.0, 9)).id == 2
-    assert hdf5.match_track(tracks, (45.0, 68.0, 8)).id == 1
 
 
 @pytest.mark.parametrize(

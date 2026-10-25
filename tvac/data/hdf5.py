@@ -141,7 +141,7 @@ def match_track(
         ):
             centred.append(t)
     exact = [t for t in centred if int(t.regions[0, 4]) == int(f0)]
-    near = [t for t in centred if abs(int(t.regions[0, 4]) - f0) <= 1]
+    near = [t for t in centred if abs(int(t.regions[0, 4]) - int(f0)) <= 1]
     best = None
     for t in exact or near or centred:
         if best is None or len(t.regions) > len(best.regions):
