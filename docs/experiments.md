@@ -157,10 +157,10 @@ per-track accuracy within a bucket; "recall" is per class.
 - **Location 0 is LILA's no-location bucket:** 77% of the official test (23,206 tracks, 15,252 clips, ~76 batches of
   consecutive clip ids). This is the "79% of test tracks at training locations" of [results.md](results.md). A
   background fingerprint per clip (first and last frame, 32×24, correlation) matches 5.4% of those clips (6.6% of
-  tracks) to a training camera above a strict threshold, against a 1.8% floor measured on named-site test clips
-  matched to training clips of *different* named sites; the matches sit in vehicle, wallaby and insect. We read this as
-  mostly unseen cameras and no evidence that B's margin over Cacophony is camera leakage. It also means the site
-  bootstrap resamples location 0 as one unit; splitting it into camera batches is an open thread.
+  tracks) to a training camera above a strict threshold, against a 1.8% floor measured on named-site test clips matched
+  to training clips of *different* named sites; the matches sit in vehicle, wallaby and insect. We read this as mostly
+  unseen cameras and no evidence that B's margin over Cacophony is camera leakage. It also means the site bootstrap
+  resamples location 0 as one unit; [results.md](results.md) gives intervals with it split into camera batches.
 - **The tracker does not limit animal recall.** Boxes sit on the hot blob (median cover 1.00, centroid 1–3 px off)
   for every class but penguin crowds; track accuracy is 85–90% in every box-defect bucket and 83% for clean boxes,
   and the clean-box tracks are the small, far animals. Splits, fragments and cold tails cost nothing measurable. The
@@ -185,8 +185,11 @@ per-track accuracy within a bucket; "recall" is per class.
   validated run via `evaluate.py --params-from`).
 - `scripts/evaluate.py` takes labels from the run's `tracks.parquet`; an option to score on `label_hdf5` would let a
   metadata-label run be scored on the HDF5 tags without a research script.
-- Split location 0 into camera batches for the site bootstrap.
+- Port the location-0 camera batches and the clip/visit metric ([results.md](results.md)) into TVAC.
 - Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
 - A fresh fine-tune with the three-channel input and scale-adaptive crops for large boxes.
-- A clip- and visit-level species metric against Cacophony's own AI tags (in the ledger), using their visit rules.
+- A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
+  against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused
+  probabilities, fitted on validation, would show what TVAC's precision is at matched recall.
+- Ask Cacophony whether server-v1.2's training set includes LILA's official test clips.
 - Use animal-ness inside tracker association (stage 3b).
