@@ -165,14 +165,9 @@ def test_pooling_stays_within_the_split_being_scored(tmp_path):
     """An our-split-only track next to a Cacophony test track in place and
     time must not visit-smooth it: alone, its weak cat call stands."""
     run = _run(tmp_path, neighbour=True)
-    (run / "donor.json").write_text(
-        json.dumps(
-            dict(
-                params=dict(w=1.0, clip_beta=0.0, visit_beta=1.0, tau=0.0),
-                conventions=dict(labels="hdf5", trained_on="metadata"),
-            )
-        )
-    )
+    donor = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    donor["params"] = dict(w=1.0, clip_beta=0.0, visit_beta=1.0, tau=0.0)
+    (run / "donor.json").write_text(json.dumps(donor))
     out = _evaluate(
         run,
         "--no-physics",
@@ -207,17 +202,20 @@ def test_physics_fusion_runs_on_the_training_labels(tmp_path):
     assert out["scores"]["cacophony"] == pytest.approx(100.0)
 
 
-def test_params_from_a_run_with_other_labels_is_an_error(tmp_path):
+def test_params_from_a_run_with_other_labels_is_an_error(tmp_path, capsys):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     donor = _run(tmp_path / "a")
     _evaluate(donor, "--no-physics")
     run = _run(tmp_path / "b", "hdf5")
-    with pytest.raises(SystemExit) as e:
-        _evaluate(
-            run, "--no-physics", "--params-from", str(donor / "ft1_scores.json")
-        )
-    assert e.value.code == 2
+    err = _refused(
+        run,
+        capsys,
+        "--no-physics",
+        "--params-from",
+        str(donor / "ft1_scores.json"),
+    )
+    assert "tuned with labels" in err
 
 
 def test_missing_hdf5_column_is_an_error(tmp_path):
