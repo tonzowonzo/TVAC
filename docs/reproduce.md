@@ -82,7 +82,11 @@ validation tracks are left out of tuning, unlabelled test tracks take part in
 pooling but are not scored), corrects the prior with the training labels, and
 on the
 Cacophony split it counts an insect call as false-positive
-(`metrics.fold_insect`); `--no-trust` keeps the gate off. Clip pooling and
+(`metrics.fold_insect`); `--no-trust` keeps the gate off.
+`--physics-model tuned` fits the physics LightGBM with smaller trees on
+`physics.TOKEN_COLUMNS`, without the recording month (it identifies cameras)
+and the clip's count of human-tagged tracks; the published tables used
+`published`. Clip pooling and
 visit smoothing see only the test tracks of the split being scored, so
 `<checkpoint>_preds.parquet` has a `split` column ("cacophony", "ours") and a
 track in both splits appears once per split. The numbers in

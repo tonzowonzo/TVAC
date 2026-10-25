@@ -144,6 +144,7 @@ are confirmations, quoted so the reader can see what did and did not transfer.
 | horizontal-flip test-time augmentation | +2.1 on 480 validation tracks; through fusion on the full test B −0.1 [−0.5, +0.6], kiwi fix +0.1 | no |
 | peak-mass 32-frame window instead of 32 frames spread over the track | −2.9 on the same 480 validation tracks; the whole trajectory is signal | no |
 | ΔT gain views ±15% | 2.5–3.8% of calls change on those 480 tracks, ensembles +0.2 at most | no; the model is scale-robust |
+| physics side model: smaller trees, more of them (31 leaves, 1,200 trees at 0.03), without the recording month and the clip's count of human-tagged tracks | alone: validation 57.6 → 57.4, Cacophony test 54.7 → 55.9 (+1.1 [−0.3, +2.5]); the month adds about 1.5 on validation (cameras shared with training) and nothing on test, and drives wallaby over-calls | opt-in, `evaluate.py --physics-model tuned`; gain not established |
 | test views cut like the validation views (centre 48 px of the clamped 64 px tube) instead of 48 px crops cut directly; kiwi-fix ft3 and results.md's B | kiwi-fix −1.4 [−4.2, +0.5], B −0.8 [−2.6, +0.0]; on tracks where only the window differs, −1.4 [−3.0, +0.2] and −1.0 [−2.6, −0.2] | no |
 
 The bias fit is coordinate ascent on validation mean recall with an L2 pull toward the τ solution, and classes with

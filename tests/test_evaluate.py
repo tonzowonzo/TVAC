@@ -298,3 +298,65 @@ def test_unreadable_params_from_is_an_error(tmp_path, capsys):
         final, capsys, "--params-from", str(tmp_path / "missing.json")
     )
     assert "cannot read settings" in err
+
+
+def _capture_physics_fit(monkeypatch):
+    from tvac.fusion import physics_model
+
+    seen = {}
+    fit = physics_model.PhysicsModel.fit
+
+    def spy(self, features, labels):
+        seen["columns"] = list(features.columns)
+        seen["leaves"] = self.models[0].get_params()["num_leaves"]
+        return fit(self, features, labels)
+
+    monkeypatch.setattr(physics_model.PhysicsModel, "fit", spy)
+    return seen
+
+
+def test_physics_model_settings_reach_the_fit(tmp_path, monkeypatch):
+    seen = _capture_physics_fit(monkeypatch)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    out = _evaluate(_run(tmp_path / "a", "hdf5"), "--physics-model", "tuned")
+    assert out["conventions"]["physics_model"] == "tuned"
+    assert seen["columns"] == list(physics.TOKEN_COLUMNS)
+    assert seen["leaves"] == 31
+    _evaluate(_run(tmp_path / "b", "hdf5"))
+    assert seen["columns"] == list(physics.PHYSICS_COLUMNS)
+    assert seen["leaves"] == 63
+
+
+def test_params_from_checks_the_physics_model(tmp_path, capsys):
+    for d in "abc":
+        (tmp_path / d).mkdir()
+    published, tuned = (
+        _run(tmp_path / "a", "hdf5"),
+        _run(tmp_path / "b", "hdf5"),
+    )
+    _evaluate(published)
+    _evaluate(tuned, "--physics-model", "tuned")
+    run = _run(tmp_path / "c", "hdf5")
+    err = _refused(
+        run,
+        capsys,
+        "--physics-model",
+        "tuned",
+        "--params-from",
+        str(published / "ft1_scores.json"),
+    )
+    assert "--physics-model published" in err
+    err = _refused(run, capsys, "--params-from", str(tuned / "ft1_scores.json"))
+    assert "--physics-model tuned" in err
+    old = json.loads((published / "ft1_scores.json").read_text())
+    del old["conventions"]["physics_model"]
+    (published / "old.json").write_text(json.dumps(old))
+    assert _evaluate(run, "--params-from", str(published / "old.json"))
+
+
+def test_physics_model_without_physics_is_an_error(tmp_path, capsys):
+    err = _refused(
+        _run(tmp_path), capsys, "--no-physics", "--physics-model", "tuned"
+    )
+    assert "no effect" in err
