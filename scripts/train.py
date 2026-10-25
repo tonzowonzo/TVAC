@@ -75,9 +75,8 @@ def main() -> None:
     ap.add_argument(
         "--physics-token",
         action="store_true",
-        help="feed the track's physics features (physics.parquet, without "
-        "the absolute time and month, which identify cameras) to the head as "
-        "one more token",
+        help="feed the track's physics features (physics.TOKEN_COLUMNS of "
+        "physics.parquet) to the head as one more token",
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")

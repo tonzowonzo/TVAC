@@ -10,11 +10,12 @@ class TokenHead(nn.Module):
     Tokens are projected, given a learned position embedding, mixed by one
     self-attention block, then read out by a single learned query with
     cross-attention. With `n_physics` > 0 the track's physics features join
-    as one more token: robust-standardised (statistics set by
-    `set_physics_norm` and saved with the weights), missing values zeroed
-    with a mask, embedded by a small MLP. In training the token is replaced
-    by a learned "no physics" token with probability `physics_dropout`, which
-    is also what a track without features gets.
+    as one more token: signed-log transformed (sign(x)·log(1 + |x|), which
+    tames heavy tails such as areas and speeds), robust-standardised
+    (statistics set by `set_physics_norm` and saved with the weights),
+    missing values zeroed with a mask, embedded by a small MLP. In training
+    the token is replaced by a learned "no physics" token with probability
+    `physics_dropout`; a track with no features at all always gets it.
     """
 
     def __init__(
@@ -63,28 +64,34 @@ class TokenHead(nn.Module):
             self.phys_type = nn.Parameter(torch.zeros(1, 1, d))
             self.phys_missing = nn.Parameter(torch.randn(1, 1, d) * 0.02)
 
+    @staticmethod
+    def _signed_log(x: torch.Tensor) -> torch.Tensor:
+        return torch.sign(x) * torch.log1p(torch.abs(x))
+
     def set_physics_norm(self, features: torch.Tensor) -> None:
         """Sets the robust standardisation from training features.
 
-        `features` is (n, n_physics). Centre is the median, scale the
-        interquartile range / 1.349 (the standard deviation of a normal),
-        ignoring missing values.
+        `features` is (n, n_physics), raw. After the signed log, the centre is
+        the median and the scale the interquartile range / 1.349 (the
+        standard deviation of a normal), ignoring missing values; a feature
+        whose interquartile range is ~0 falls back to its standard deviation,
+        then to 1.
         """
-        x = features.float()
-        q = torch.nanquantile(x, torch.tensor([0.25, 0.5, 0.75]), dim=0)
-        center, scale = q[1], (q[2] - q[0]) / 1.349
-        self.phys_center.copy_(torch.nan_to_num(center, nan=0.0))
-        self.phys_scale.copy_(
-            torch.where(scale > 1e-6, scale, torch.ones_like(scale))
+        x = self._signed_log(features.float())
+        q = torch.nanquantile(
+            x, torch.tensor([0.25, 0.5, 0.75], device=x.device), dim=0
         )
+        iqr = (q[2] - q[0]) / 1.349
+        mean = torch.nanmean(x, 0)
+        std = torch.sqrt(torch.nanmean((x - mean) ** 2, 0))
+        scale = torch.where(iqr > 1e-6, iqr, std)
+        scale = torch.where(torch.nan_to_num(scale) > 1e-6, scale, 1.0)
+        self.phys_center.copy_(torch.nan_to_num(q[1], nan=0.0))
+        self.phys_scale.copy_(torch.nan_to_num(scale, nan=1.0))
 
-    def _physics_token(
-        self, physics: torch.Tensor | None, n: int
-    ) -> torch.Tensor:
+    def _physics_token(self, physics: torch.Tensor, n: int) -> torch.Tensor:
         missing = self.phys_missing.expand(n, -1, -1)
-        if physics is None:
-            return missing
-        x = physics.float().to(self.phys_center.device)
+        x = self._signed_log(physics.float().to(self.phys_center.device))
         known = torch.isfinite(x)
         z = ((x - self.phys_center) / self.phys_scale).clamp(-5, 5)
         z = torch.where(known, z, torch.zeros_like(z))
@@ -92,19 +99,30 @@ class TokenHead(nn.Module):
             self.phys(torch.cat([z, known.float()], 1))[:, None]
             + self.phys_type
         )
+        none = ~known.any(1)[:, None, None]
         if self.training and self.physics_dropout > 0:
-            drop = torch.rand(n, 1, 1, device=tok.device) < self.physics_dropout
-            tok = torch.where(drop, missing, tok)
-        return tok
+            none = none | (
+                torch.rand(n, 1, 1, device=tok.device) < self.physics_dropout
+            )
+        return torch.where(none, missing, tok)
 
     def forward(
         self, tokens: torch.Tensor, physics: torch.Tensor | None = None
     ) -> torch.Tensor:
         """Class logits (batch, n_classes) for tokens (batch, n, d_in).
 
-        `physics` (batch, n_physics), with NaN for missing features, is used
-        only when the head was built with `n_physics` > 0.
+        `physics` (batch, n_physics), with NaN for missing features, is
+        required by a head built with `n_physics` > 0 and refused otherwise.
+
+        Raises:
+            ValueError: If `physics` is given to a head without a physics
+                token, or missing for one with it.
         """
+        if bool(self.n_physics) != (physics is not None):
+            raise ValueError(
+                "physics features must be passed exactly when the head has a "
+                f"physics token (n_physics={self.n_physics})"
+            )
         h = self.inp(tokens) + self.pos
         if self.n_physics:
             h = torch.cat([h, self._physics_token(physics, len(h))], 1)

@@ -343,44 +343,52 @@ def _phys_head(n_physics=5, dropout=0.0):
     )
 
 
-def test_physics_norm_is_robust_and_saved_with_the_weights():
-    h = _phys_head(3)
+def test_physics_norm_values_and_round_trip():
+    h = _phys_head(2)
     x = torch.tensor(
-        [
-            [1.0, 10.0, float("nan")],
-            [2.0, 20.0, 5.0],
-            [3.0, 30.0, 5.0],
-            [100.0, 40.0, 5.0],
-        ]
+        [[0.0, 7.0], [1.0, 7.0], [3.0, 7.0], [7.0, 7.0], [float("nan"), 7.0]]
     )
     h.set_physics_norm(x)
-    torch.testing.assert_close(h.phys_center, torch.tensor([2.5, 25.0, 5.0]))
-    assert h.phys_scale[2] == 1.0
-    assert {"phys_center", "phys_scale"} <= set(h.state_dict())
+    logs = torch.log1p(torch.tensor([0.0, 1.0, 3.0, 7.0]))
+    q = torch.quantile(logs, torch.tensor([0.25, 0.5, 0.75]))
+    torch.testing.assert_close(h.phys_center[0], q[1])
+    torch.testing.assert_close(h.phys_scale[0], (q[2] - q[0]) / 1.349)
+    assert h.phys_scale[1] == 1.0
+    fresh = _phys_head(2)
+    fresh.load_state_dict(h.state_dict())
+    torch.testing.assert_close(fresh.phys_center, h.phys_center)
+    torch.testing.assert_close(fresh.phys_scale, h.phys_scale)
+
+
+def test_physics_wiring_mismatch_is_an_error():
+    tok = torch.randn(2, N_TOKENS, 192)
+    with pytest.raises(ValueError, match="physics"):
+        _phys_head().eval()(tok)
+    with pytest.raises(ValueError, match="physics"):
+        head_lib.TokenHead(3, N_TOKENS, 192).eval()(tok, torch.zeros(2, 5))
 
 
 def test_physics_token_changes_the_call_and_handles_missing_values():
     h = _phys_head().eval()
     tok = torch.randn(2, N_TOKENS, 192)
-    a = torch.zeros(2, 5)
-    b = torch.full((2, 5), 3.0)
     with torch.no_grad():
-        assert not torch.allclose(h(tok, a), h(tok, b))
-        nan = torch.full((2, 5), float("nan"))
-        assert torch.isfinite(h(tok, nan)).all()
-        torch.testing.assert_close(h(tok, a), h(tok, a))
-        assert h(tok).shape == (2, 3)
+        a = h(tok, torch.zeros(2, 5))
+        assert not torch.allclose(a, h(tok, torch.full((2, 5), 3.0)))
+        part = torch.tensor([[0.0, float("nan"), 0.0, 0.0, 0.0]] * 2)
+        assert torch.isfinite(h(tok, part)).all()
+        assert not torch.allclose(a, h(tok, part))
 
 
-def test_physics_dropout_only_in_training():
+def test_no_features_and_training_dropout_give_the_missing_token():
     h = _phys_head(dropout=1.0)
-    x = torch.full((4, 5), 2.0)
     missing = h.phys_missing.expand(4, -1, -1)
+    x = torch.full((4, 5), 2.0)
     h.train()
     torch.testing.assert_close(h._physics_token(x, 4), missing)
     h.eval()
     assert not torch.allclose(h._physics_token(x, 4), missing)
-    torch.testing.assert_close(h._physics_token(None, 4), missing)
+    nan = torch.full((4, 5), float("nan"))
+    torch.testing.assert_close(h._physics_token(nan, 4), missing)
 
 
 def test_training_step_reaches_the_physics_layers(tiny):
@@ -398,18 +406,15 @@ def test_training_step_reaches_the_physics_layers(tiny):
     state = train.make_state(tiny, h, cfg, fine_tune=False)
     _steps(tiny, h, loader, state, cfg, 1)
     assert not torch.equal(before, h.phys[0].weight)
-    p = infer.predict_proba(
-        tiny,
-        h,
-        np.stack([augment.eval_view(t, 10).numpy() for t in tubes]),
-        res=RES,
-        physics=phys,
-    )
+    views = np.stack([augment.eval_view(t, 10).numpy() for t in tubes])
+    p = infer.predict_proba(tiny, h, views, res=RES, physics=phys)
     assert p.shape == (4, 3) and np.allclose(p.sum(1), 1, atol=1e-4)
 
 
-def test_physics_token_leaves_out_camera_shortcuts():
+def test_physics_token_leaves_out_month_and_tagged_track_count():
     from tvac.features import physics
 
-    assert not set(physics.CAMERA_SHORTCUTS) & set(physics.TOKEN_COLUMNS)
+    assert "hdf_month" not in physics.TOKEN_COLUMNS
+    assert "n_tracks_clip" not in physics.TOKEN_COLUMNS
+    assert "start_t" in physics.TOKEN_COLUMNS
     assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2

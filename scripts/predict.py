@@ -42,14 +42,23 @@ def main() -> None:
     rows = rows[matched[rows]]
     encoder = vjepa.build_encoder(args.size)
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
+    ckpt_head = torch.load(
+        args.run / f"{args.checkpoint}.pt",
+        map_location="cpu",
+        weights_only=True,
+    )["head"]
     phys = None
-    val_file = args.run / f"{args.checkpoint}_val_probs.npz"
-    if val_file.exists():
-        with np.load(val_file) as z:
-            if "physics_token" in z and bool(z["physics_token"]):
-                feats = pd.read_parquet(args.run / "physics.parquet")
-                cols = list(physics.TOKEN_COLUMNS)
-                phys = feats[cols].to_numpy(np.float32)
+    if "phys_center" in ckpt_head:
+        feats = pd.read_parquet(args.run / "physics.parquet")
+        cols = list(physics.TOKEN_COLUMNS)
+        if len(feats) != len(tracks) or ckpt_head["phys_center"].shape[
+            0
+        ] != len(cols):
+            ap.error(
+                "physics.parquet does not match the track table or the "
+                "checkpoint"
+            )
+        phys = feats[cols].to_numpy(np.float32)
     head = head_lib.TokenHead(
         len(classes.CLASSES),
         n_tokens,

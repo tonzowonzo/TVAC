@@ -78,6 +78,14 @@ def main() -> None:
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
+    if (
+        "physics_token" in val
+        and bool(val["physics_token"])
+        and not args.no_physics
+    ):
+        ap.error(
+            "the model already uses the physics features; pass --no-physics"
+        )
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
