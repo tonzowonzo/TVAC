@@ -144,10 +144,20 @@ are confirmations, quoted so the reader can see what did and did not transfer.
 | horizontal-flip test-time augmentation | +2.1 on 480 validation tracks; through fusion on the full test B −0.1 [−0.5, +0.6], kiwi fix +0.1 | no |
 | peak-mass 32-frame window instead of 32 frames spread over the track | −2.9 on the same 480 validation tracks; the whole trajectory is signal | no |
 | ΔT gain views ±15% | 2.5–3.8% of calls change on those 480 tracks, ensembles +0.2 at most | no; the model is scale-robust |
+| test views cut like the training views (centre 48 px of the clamped 64 px tube) instead of 48 px crops cut directly; kiwi-fix ft3 and B ft2 | kiwi-fix −1.4 [−4.2, +0.5], B −0.8 [−2.6, +0.0]; 6.3% of calls change | no; the direct crops frame edge animals better |
 
 The bias fit is coordinate ascent on validation mean recall with an L2 pull toward the τ solution, and classes with
 fewer than 150 validation tracks stay at τ. An earlier attempt with 17 free offsets overfit ([results.md](results.md));
 the held-out numbers above are what the constrained version is worth.
+
+Training and validation views are the centre 48 px of a 64 px tube, and both windows are clamped to the frame, so for
+a box centre within 32 px of an edge the view sits up to 8 px further in than a 48 px crop cut directly around the box,
+and an animal near the edge lands near, or partly past, the view's border. Only 10% of test tracks get identical
+inputs either way (30% of frames). Rebuilt from the HDF5 clips, the training-style views match the stored training
+tubes exactly. Using them for kiwi-fix's validation and test views, and for B's test views (B's validation views were
+already tube-framed), lowers both models. The intervals resample camera units with location 0 split into clip-id
+batches.
+So the published test path is kept, and the training views are the ones to change.
 
 ## 9. Where the misses are
 
@@ -191,3 +201,5 @@ per-track accuracy within a bucket; "recall" is per class.
   probabilities, fitted on validation, would show what TVAC's precision is at matched recall.
 - Ask Cacophony whether server-v1.2's training set includes LILA's official test clips.
 - Use animal-ness inside tracker association (stage 3b).
+- Cut training tubes so that their centre 48 px is the direct test crop (padding past the frame edge instead of
+  shifting the window), and retrain: section 8 shows the current training framing is the worse one.
