@@ -68,6 +68,11 @@ def main() -> None:
         "tuning fusion (20 in the published runs)",
     )
     args = ap.parse_args()
+    if args.params_from and args.no_trust:
+        ap.error(
+            "--no-trust has no effect with --params-from (the gate comes "
+            "from the donor run)"
+        )
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
@@ -113,7 +118,11 @@ def main() -> None:
         model = physics_model.PhysicsModel().fit(
             x.iloc[train_rows], y_train[train_rows]
         )
-        phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
+        phys_val = (
+            model.predict_proba(x.iloc[val["rows"]], n_classes)
+            if len(val["rows"])
+            else np.empty((0, n_classes))
+        )
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
@@ -129,6 +138,11 @@ def main() -> None:
                 f"{args.params_from} was tuned with labels {theirs[0]} on a "
                 f"model trained on {theirs[1]}; this run is {labels} / "
                 f"{trained_on}"
+            )
+        if conv.get("no_physics", False) != args.no_physics:
+            ap.error(
+                f"{args.params_from} was tuned with no_physics="
+                f"{conv.get('no_physics', False)}; pass the same setting"
             )
         params = fuse.FusionParams(**donor["params"])
     elif not len(val["rows"]):

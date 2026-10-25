@@ -94,7 +94,9 @@ A final model can train on the whole pool, validation tracks included, with
 `train.py --val none`. Nothing is selected on such a run: run exactly the
 phases the validated run kept (its last phase that passed the +0.005 rule)
 and score with `evaluate.py --params-from <validated run>/<checkpoint>_scores.json`,
-which reuses that run's fusion, pooling and prior settings instead of tuning.
+which reuses that run's fusion, pooling, prior and gate settings instead of
+tuning. It refuses a donor scored with other labels or another physics setting,
+and `--no-trust` together with `--params-from`.
 
 Known difference, kept from the published recipe: validation views are the
 centre of the 64 px training tube, while test crops are cut at 48 px. Near

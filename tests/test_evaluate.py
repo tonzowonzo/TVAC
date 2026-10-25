@@ -45,7 +45,9 @@ def _peaked(classes_idx: list[int]) -> np.ndarray:
 
 
 def _run(
-    tmp_path: pathlib.Path, val_labels_npz: str | None = None
+    tmp_path: pathlib.Path,
+    val_labels_npz: str | None = None,
+    val_none: bool = False,
 ) -> pathlib.Path:
     """Pool: 4 official-train tracks per class (half validation) and one
     training track with no HDF5 label; test: 4 classes x 10.
@@ -88,7 +90,7 @@ def _run(
     feats["t"] = 1e6 * np.arange(n)
     feats.to_parquet(tmp_path / "physics.parquet")
     pool = np.arange(len(pool_classes) + 1)
-    val = pool[1 : len(pool_classes) : 2]
+    val = pool[:0] if val_none else pool[1 : len(pool_classes) : 2]
     test = np.arange(len(pool), n)
     np.save(tmp_path / "tube_rows.npy", pool)
     np.save(tmp_path / "matched.npy", np.ones(n, bool))
@@ -163,4 +165,39 @@ def test_missing_hdf5_column_is_an_error(tmp_path):
     ).to_parquet(run / "tracks.parquet")
     with pytest.raises(SystemExit) as e:
         _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert e.value.code == 2
+
+
+def _two_runs(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    return _run(tmp_path / "a", "hdf5"), _run(
+        tmp_path / "b", "hdf5", val_none=True
+    )
+
+
+def test_final_model_flow_scores_with_a_validated_runs_settings(tmp_path):
+    validated, final = _two_runs(tmp_path)
+    tuned = _evaluate(validated)
+    out = _evaluate(final, "--params-from", str(validated / "ft1_scores.json"))
+    assert out["params"] == tuned["params"]
+    assert out["conventions"]["params_from"] is not None
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_final_model_flow_without_params_from_is_an_error(tmp_path):
+    _, final = _two_runs(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        _evaluate(final)
+    assert e.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--no-physics", "--no-trust"])
+def test_params_from_refuses_conflicting_settings(tmp_path, flag):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    with pytest.raises(SystemExit) as e:
+        _evaluate(
+            final, flag, "--params-from", str(validated / "ft1_scores.json")
+        )
     assert e.value.code == 2
