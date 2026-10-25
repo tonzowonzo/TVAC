@@ -183,8 +183,6 @@ per-track accuracy within a bucket; "recall" is per class.
 
 - A final kiwi-fix model on the whole training split (`train.py --val none`, three epochs, settings from the
   validated run via `evaluate.py --params-from`).
-- `scripts/evaluate.py` takes labels from the run's `tracks.parquet`; an option to score on `label_hdf5` would let a
-  metadata-label run be scored on the HDF5 tags without a research script.
 - Port the location-0 camera batches and the clip/visit metric ([results.md](results.md)) into TVAC.
 - Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
 - A fresh fine-tune with the three-channel input and scale-adaptive crops for large boxes.

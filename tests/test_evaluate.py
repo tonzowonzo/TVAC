@@ -78,7 +78,7 @@ def _run(
     t["site"] = 1000 + np.arange(n)
     t["raw_label"] = t["label"]
     t["n_tracks_clip"] = 1
-    t["test"] = False
+    t["test"] = t["official"] == "test"
     t.drop(columns="pred").to_parquet(tmp_path / "tracks.parquet")
     rng = np.random.default_rng(0)
     feats = pd.DataFrame(
@@ -123,13 +123,37 @@ def test_hdf5_labels_are_scored_and_unlabelled_tracks_stay_in_the_output(
     assert (preds.loc[preds["label"] == -1, "pred"] == C.index("possum")).all()
 
 
-def test_training_label_source_comes_from_the_validation_file(tmp_path):
-    """A model trained on HDF5 tags gets its prior from them, skipping the
-    unlabelled training track."""
-    out = _evaluate(_run(tmp_path, "hdf5"), "--no-physics", "--labels", "hdf5")
+def test_labels_default_to_the_ones_the_model_trained_on(tmp_path):
+    out = _evaluate(_run(tmp_path, "hdf5"), "--no-physics")
+    assert out["conventions"]["labels"] == "hdf5"
     assert out["conventions"]["trained_on"] == "hdf5"
-    out = _evaluate(_run(tmp_path), "--no-physics", "--labels", "hdf5")
-    assert out["conventions"]["trained_on"] == "metadata"
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_our_split_scores_only_labelled_tracks(tmp_path):
+    out = _evaluate(
+        _run(tmp_path), "--no-physics", "--labels", "hdf5", "--our-split"
+    )
+    assert out["scores"]["ours"] == pytest.approx(100.0)
+
+
+def test_physics_fusion_runs_on_the_training_labels(tmp_path):
+    out = _evaluate(_run(tmp_path, "hdf5"))
+    assert out["conventions"]["no_physics"] is False
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_params_from_a_run_with_other_labels_is_an_error(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    donor = _run(tmp_path / "a")
+    _evaluate(donor, "--no-physics")
+    run = _run(tmp_path / "b", "hdf5")
+    with pytest.raises(SystemExit) as e:
+        _evaluate(
+            run, "--no-physics", "--params-from", str(donor / "ft1_scores.json")
+        )
+    assert e.value.code == 2
 
 
 def test_missing_hdf5_column_is_an_error(tmp_path):

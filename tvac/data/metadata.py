@@ -164,9 +164,9 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
     """
     column = LABEL_SOURCES[source]
     if column not in tracks:
+        hint = " --hdf5-labels" if source == "hdf5" else ""
         raise KeyError(
-            f"no {column} column; build the table with "
-            "build_tracks.py --hdf5-labels"
+            f"no {column} column; build the table with build_tracks.py{hint}"
         )
     labels = tracks[column]
     known = labels.notna().to_numpy()

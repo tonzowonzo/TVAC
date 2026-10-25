@@ -68,7 +68,8 @@ def main() -> None:
         default="metadata",
         help="label column: LILA's metadata labels or Cacophony's HDF5 tags "
         "(kiwi-fix); pool tracks without a label are not trained or "
-        "validated on",
+        "validated on. Every phase of a run must use the same labels; "
+        "--val balanced stratifies on the metadata labels either way",
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
@@ -90,7 +91,7 @@ def main() -> None:
     try:
         labels = metadata.label_indices(tracks, args.labels)[rows]
     except KeyError as e:
-        ap.error(str(e))
+        ap.error(e.args[0])
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
     previous = "lp1" if args.phase == "ft1" else f"ft{epoch - 1}"
@@ -103,6 +104,9 @@ def main() -> None:
                 ap.error(f"{previous_val} predates val_rows; re-run {previous}")
             if not np.array_equal(z["val_rows"], rows[is_val]):
                 ap.error(f"--val differs from the one {previous} used")
+            previous_labels = str(z["labels"]) if "labels" in z else "metadata"
+            if previous_labels != args.labels:
+                ap.error(f"--labels differs from the one {previous} used")
     labelled = labels >= 0
     if not labelled.all():
         print(

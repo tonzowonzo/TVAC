@@ -54,10 +54,11 @@ def main() -> None:
     ap.add_argument(
         "--labels",
         choices=sorted(metadata.LABEL_SOURCES),
-        default="metadata",
         help="label column to tune and score on: LILA's metadata labels or "
-        "Cacophony's HDF5 tags (the published tables); tracks without a "
-        "label take part in pooling but are not tuned or scored on",
+        "Cacophony's HDF5 tags (the published tables); default: the labels "
+        "the model trained on. Unlabelled validation tracks are left out of "
+        "tuning; unlabelled test tracks take part in pooling but are not "
+        "scored",
     )
     ap.add_argument(
         "--min-val-tracks",
@@ -70,19 +71,24 @@ def main() -> None:
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
-    try:
-        y = metadata.label_indices(tracks, args.labels)
-    except KeyError as e:
-        ap.error(str(e))
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
+    trained_on = str(val["labels"]) if "labels" in val else "metadata"
+    if trained_on not in metadata.LABEL_SOURCES:
+        ap.error(
+            f"unknown training labels {trained_on!r} in the validation file"
+        )
+    labels = args.labels or trained_on
+    try:
+        y = metadata.label_indices(tracks, labels)
+        y_train = metadata.label_indices(tracks, trained_on)
+    except KeyError as e:
+        ap.error(e.args[0])
     pool = np.load(args.run / "tube_rows.npy")
     if "val_rows" not in val:
         ap.error("validation file predates val_rows; re-run train.py")
     val_rows = val["val_rows"]
-    trained_on = str(val["labels"]) if "labels" in val else "metadata"
-    y_train = metadata.label_indices(tracks, trained_on)
     train_rows = np.setdiff1d(pool, val_rows)
     train_rows = train_rows[y_train[train_rows] >= 0]
     val_keep = y[val["rows"]] >= 0
@@ -112,9 +118,19 @@ def main() -> None:
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
     if args.params_from:
-        params = fuse.FusionParams(
-            **json.loads(args.params_from.read_text())["params"]
+        donor = json.loads(args.params_from.read_text())
+        conv = donor.get("conventions", {})
+        theirs = (
+            conv.get("labels", "metadata"),
+            conv.get("trained_on", "metadata"),
         )
+        if theirs != (labels, trained_on):
+            ap.error(
+                f"{args.params_from} was tuned with labels {theirs[0]} on a "
+                f"model trained on {theirs[1]}; this run is {labels} / "
+                f"{trained_on}"
+            )
+        params = fuse.FusionParams(**donor["params"])
     elif not len(val["rows"]):
         ap.error(
             "no validation tracks (trained with --val none); pass "
@@ -192,7 +208,7 @@ def main() -> None:
                 scores=scores,
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
-                    labels=args.labels,
+                    labels=labels,
                     trained_on=trained_on,
                     no_physics=args.no_physics,
                     trust_gate_tuned=not (args.no_trust or args.params_from),

@@ -55,9 +55,11 @@ uv run python scripts/train.py --run runs/b --val frozen-b --phase ft1
 uv run python scripts/train.py --run runs/b --val frozen-b --phase ft2
 ```
 
-Each call prints `val_mean_recall`. kiwi-fix is B's recipe with `--labels hdf5`
-on every phase; pool tracks without an HDF5 label are then left out (kiwi-fix's
-own table kept their metadata labels instead). Run `ft3` and `ft4` only while it rises
+Each call prints `val_mean_recall`. kiwi-fix is B's recipe on the HDF5 tags,
+with `--labels hdf5` on every phase (`train.py --run runs/b --val frozen-b
+--labels hdf5 --phase lp1`, and so on); pool tracks without an HDF5 label are
+then left out (kiwi-fix's own table kept their metadata labels instead), and a
+phase refuses labels that differ from its predecessor's. Run `ft3` and `ft4` only while it rises
 by at least 0.005; the cosine schedule ends after `ft4`. Runs are seeded
 (`--seed`) but not bit-reproducible. `--val frozen-b` / `frozen-v2` reuse the published
 validation sets; `balanced` makes a new one. The V-JEPA 2.1 checkpoint
@@ -74,12 +76,15 @@ uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
 `evaluate.py` fits the physics LightGBM, tunes fusion, pooling, the prior
 knob and the confidence gate (`trust`) on validation only, and prints mean
 per-class recall on Cacophony's test split next to their published 71.1 (75.5
-best case). It scores the label column chosen with `--labels` (unlabelled
-tracks still take part in pooling), corrects the prior with the labels the
-model trained on (recorded by `train.py`), and on the
+best case). It tunes and scores on the label column chosen with `--labels`
+(default: the labels the model trained on, which `train.py` records; unlabelled
+validation tracks are left out of tuning, unlabelled test tracks take part in
+pooling but are not scored), corrects the prior with the training labels, and
+on the
 Cacophony split it counts an insect call as false-positive
 (`metrics.fold_insect`); `--no-trust` keeps the gate off. The numbers in
-[results.md](results.md) use Cacophony's HDF5 tags; its "as first published"
+[results.md](results.md) use Cacophony's HDF5 tags (`--labels hdf5` for v2 and
+B, which trained on the metadata labels); its "as first published"
 column used the metadata labels, no fold and no gate, and
 `tests/test_parity.py` reproduces both. Pass `--our-split` for a
 model trained on the `both-train` pool to also score unseen sites (it
