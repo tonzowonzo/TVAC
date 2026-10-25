@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from tvac.data import classes
+from tvac.data import metadata
 from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.features import physics
@@ -51,6 +52,14 @@ def main() -> None:
         "with --val none",
     )
     ap.add_argument(
+        "--labels",
+        choices=sorted(metadata.LABEL_SOURCES),
+        default="metadata",
+        help="label column to tune and score on: LILA's metadata labels or "
+        "Cacophony's HDF5 tags (the published tables); tracks without a "
+        "label take part in pooling but are not tuned or scored on",
+    )
+    ap.add_argument(
         "--min-val-tracks",
         type=int,
         default=20,
@@ -61,7 +70,10 @@ def main() -> None:
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
-    y = tracks["label"].map(classes.CLASSES.index).to_numpy()
+    try:
+        y = metadata.label_indices(tracks, args.labels)
+    except KeyError as e:
+        ap.error(str(e))
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
@@ -69,7 +81,11 @@ def main() -> None:
     if "val_rows" not in val:
         ap.error("validation file predates val_rows; re-run train.py")
     val_rows = val["val_rows"]
+    trained_on = str(val["labels"]) if "labels" in val else "metadata"
+    y_train = metadata.label_indices(tracks, trained_on)
     train_rows = np.setdiff1d(pool, val_rows)
+    train_rows = train_rows[y_train[train_rows] >= 0]
+    val_keep = y[val["rows"]] >= 0
     matched = np.load(args.run / "matched.npy")
     splits_to_score = ["official"] + (["ours"] if args.our_split else [])
     for name in splits_to_score:
@@ -89,12 +105,12 @@ def main() -> None:
     else:
         x = feats[list(physics.PHYSICS_COLUMNS)]
         model = physics_model.PhysicsModel().fit(
-            x.iloc[train_rows], y[train_rows]
+            x.iloc[train_rows], y_train[train_rows]
         )
         phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
-    prior = fuse.log_prior(y[train_rows], n_classes)
+    prior = fuse.log_prior(y_train[train_rows], n_classes)
     if args.params_from:
         params = fuse.FusionParams(
             **json.loads(args.params_from.read_text())["params"]
@@ -105,11 +121,12 @@ def main() -> None:
             "--params-from a validated run's scores.json"
         )
     else:
+        tune_rows = val["rows"][val_keep]
         params = fuse.tune(
-            y[val["rows"]],
-            val["P"],
-            phys_val,
-            meta.iloc[val["rows"]].reset_index(drop=True),
+            y[tune_rows],
+            val["P"][val_keep],
+            phys_val[val_keep],
+            meta.iloc[tune_rows].reset_index(drop=True),
             prior,
             fp,
             min_tracks=args.min_val_tracks,
@@ -139,6 +156,7 @@ def main() -> None:
         "cacophony" if name == "official" else name: np.isin(
             rows, splits.test_rows(tracks, name)
         )
+        & (y[rows] >= 0)
         for name in splits_to_score
     }
     for name, m in masks.items():
@@ -174,6 +192,8 @@ def main() -> None:
                 scores=scores,
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
+                    labels=args.labels,
+                    trained_on=trained_on,
                     no_physics=args.no_physics,
                     trust_gate_tuned=not (args.no_trust or args.params_from),
                     params_from=str(args.params_from)

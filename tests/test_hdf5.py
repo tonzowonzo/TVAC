@@ -127,3 +127,18 @@ def test_hdf5_labels_align_with_the_table_and_record_unreadable_clips(
     )
     assert labels.loc[[10, 20, 30]].tolist() == [None, "possum", None]
     assert list(errors) == [99]
+
+
+def test_label_indices_mark_missing_hdf5_labels():
+    t = pd.DataFrame(
+        {"label": ["bird", "bird", "cat"], "label_hdf5": ["kiwi", None, "cat"]}
+    )
+    assert metadata.label_indices(t).tolist() == [0, 0, 1]
+    assert metadata.label_indices(t, "hdf5").tolist() == [8, -1, 1]
+
+
+def test_label_indices_reject_unknown_classes_and_missing_columns():
+    with pytest.raises(ValueError, match="horse"):
+        metadata.label_indices(pd.DataFrame({"label": ["bird", "horse"]}))
+    with pytest.raises(KeyError, match="--hdf5-labels"):
+        metadata.label_indices(pd.DataFrame({"label": ["bird"]}), "hdf5")
