@@ -1,0 +1,166 @@
+"""End-to-end checks of scripts/evaluate.py on a tiny synthetic run."""
+
+import importlib.util
+import json
+import pathlib
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tvac.data import classes
+from tvac.features import physics
+
+C = classes.CLASSES
+SCRIPT = pathlib.Path(__file__).parent.parent / "scripts" / "evaluate.py"
+
+
+def _evaluate(run: pathlib.Path, *extra: str) -> dict:
+    spec = importlib.util.spec_from_file_location("evaluate_script", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    argv = sys.argv
+    sys.argv = [
+        "evaluate.py",
+        "--run",
+        str(run),
+        "--checkpoint",
+        "ft1",
+        "--min-val-tracks",
+        "1",
+        *extra,
+    ]
+    try:
+        module.main()
+    finally:
+        sys.argv = argv
+    return json.loads((run / "ft1_scores.json").read_text())
+
+
+def _peaked(classes_idx: list[int]) -> np.ndarray:
+    p = np.full((len(classes_idx), len(C)), 0.002)
+    p[np.arange(len(classes_idx)), classes_idx] = 1 - 0.002 * (len(C) - 1)
+    return p
+
+
+def _run(
+    tmp_path: pathlib.Path, val_labels_npz: str | None = None
+) -> pathlib.Path:
+    """Pool: 4 official-train tracks per class (half validation) and one
+    training track with no HDF5 label; test: 4 classes x 10.
+
+    Test predictions match the metadata labels, except that 5 bird tracks
+    whose HDF5 tag is kiwi are predicted kiwi, and 3 cat tracks with no HDF5
+    label are predicted possum.
+    """
+    rows = []
+    pool_classes = list(C) * 4
+    for c in pool_classes:
+        rows.append(dict(label=c, label_hdf5=c, official="train", pred=c))
+    rows.append(
+        dict(label="cat", label_hdf5=None, official="train", pred="cat")
+    )
+    for c in ["bird", "cat", "false-positive", "possum"]:
+        for j in range(10):
+            hdf5 = "kiwi" if c == "bird" and j < 5 else c
+            rows.append(
+                dict(label=c, label_hdf5=hdf5, official="test", pred=hdf5)
+            )
+    for _ in range(3):
+        rows.append(
+            dict(label="cat", label_hdf5=None, official="test", pred="possum")
+        )
+    t = pd.DataFrame(rows)
+    n = len(t)
+    t["clip"] = np.arange(n)
+    t["track"] = 0
+    t["site"] = 1000 + np.arange(n)
+    t["raw_label"] = t["label"]
+    t["n_tracks_clip"] = 1
+    t["test"] = t["official"] == "test"
+    t.drop(columns="pred").to_parquet(tmp_path / "tracks.parquet")
+    rng = np.random.default_rng(0)
+    feats = pd.DataFrame(
+        rng.normal(size=(n, len(physics.PHYSICS_COLUMNS))),
+        columns=list(physics.PHYSICS_COLUMNS),
+    )
+    feats["t"] = 1e6 * np.arange(n)
+    feats.to_parquet(tmp_path / "physics.parquet")
+    pool = np.arange(len(pool_classes) + 1)
+    val = pool[1 : len(pool_classes) : 2]
+    test = np.arange(len(pool), n)
+    np.save(tmp_path / "tube_rows.npy", pool)
+    np.save(tmp_path / "matched.npy", np.ones(n, bool))
+    pred = t["pred"].map(C.index).to_numpy()
+    extra = {} if val_labels_npz is None else {"labels": val_labels_npz}
+    np.savez(
+        tmp_path / "ft1_val_probs.npz",
+        P=_peaked(pred[val]),
+        rows=val,
+        val_rows=val,
+        **extra,
+    )
+    np.savez(tmp_path / "ft1_test_probs.npz", P=_peaked(pred[test]), rows=test)
+    return tmp_path
+
+
+def test_metadata_labels_score_every_track(tmp_path):
+    out = _evaluate(_run(tmp_path), "--no-physics")
+    expected = 100 * np.mean([5 / 10, 10 / 13, 1, 1])
+    assert out["scores"]["cacophony"] == pytest.approx(expected)
+    assert out["conventions"]["labels"] == "metadata"
+
+
+def test_hdf5_labels_are_scored_and_unlabelled_tracks_stay_in_the_output(
+    tmp_path,
+):
+    run = _run(tmp_path)
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    assert (preds["label"] == -1).sum() == 3
+    assert (preds.loc[preds["label"] == -1, "pred"] == C.index("possum")).all()
+
+
+def test_labels_default_to_the_ones_the_model_trained_on(tmp_path):
+    out = _evaluate(_run(tmp_path, "hdf5"), "--no-physics")
+    assert out["conventions"]["labels"] == "hdf5"
+    assert out["conventions"]["trained_on"] == "hdf5"
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_our_split_scores_only_labelled_tracks(tmp_path):
+    out = _evaluate(
+        _run(tmp_path), "--no-physics", "--labels", "hdf5", "--our-split"
+    )
+    assert out["scores"]["ours"] == pytest.approx(100.0)
+
+
+def test_physics_fusion_runs_on_the_training_labels(tmp_path):
+    out = _evaluate(_run(tmp_path, "hdf5"))
+    assert out["conventions"]["no_physics"] is False
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_params_from_a_run_with_other_labels_is_an_error(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    donor = _run(tmp_path / "a")
+    _evaluate(donor, "--no-physics")
+    run = _run(tmp_path / "b", "hdf5")
+    with pytest.raises(SystemExit) as e:
+        _evaluate(
+            run, "--no-physics", "--params-from", str(donor / "ft1_scores.json")
+        )
+    assert e.value.code == 2
+
+
+def test_missing_hdf5_column_is_an_error(tmp_path):
+    run = _run(tmp_path)
+    pd.read_parquet(run / "tracks.parquet").drop(
+        columns="label_hdf5"
+    ).to_parquet(run / "tracks.parquet")
+    with pytest.raises(SystemExit) as e:
+        _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert e.value.code == 2

@@ -13,6 +13,7 @@ from tvac.data import classes
 from tvac.data import hdf5
 
 MIN_POINTS = 9
+LABEL_SOURCES = {"metadata": "label", "hdf5": "label_hdf5"}
 
 
 def load_clip_metadata(
@@ -144,3 +145,34 @@ def hdf5_labels(
         if error:
             errors[clip_id] = error
     return pd.Series(labels, index=tracks.index, dtype=object), errors
+
+
+def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
+    """Each track's class index from one label column.
+
+    Args:
+        tracks: Track table.
+        source: "metadata" (LILA's labels, `label`) or "hdf5" (Cacophony's
+            own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels`).
+
+    Returns:
+        int array, -1 where the track has no label in that column.
+
+    Raises:
+        KeyError: If the table has no such column.
+        ValueError: If a label is not one of `classes.CLASSES`.
+    """
+    column = LABEL_SOURCES[source]
+    if column not in tracks:
+        hint = " --hdf5-labels" if source == "hdf5" else ""
+        raise KeyError(
+            f"no {column} column; build the table with build_tracks.py{hint}"
+        )
+    labels = tracks[column]
+    known = labels.notna().to_numpy()
+    unknown = set(labels[known]) - set(classes.CLASSES)
+    if unknown:
+        raise ValueError(f"labels outside the class list: {sorted(unknown)}")
+    out = np.full(len(tracks), -1)
+    out[known] = labels[known].map(classes.CLASSES.index).to_numpy()
+    return out

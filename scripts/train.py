@@ -28,6 +28,7 @@ import pandas as pd
 import torch
 
 from tvac.data import classes
+from tvac.data import metadata
 from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.models import augment
@@ -61,6 +62,15 @@ def main() -> None:
         help="validation set; 'none' trains on the whole pool and reports "
         "no score (settings must come from an earlier validated run)",
     )
+    ap.add_argument(
+        "--labels",
+        choices=sorted(metadata.LABEL_SOURCES),
+        default="metadata",
+        help="label column: LILA's metadata labels or Cacophony's HDF5 tags "
+        "(kiwi-fix); pool tracks without a label are not trained or "
+        "validated on. Every phase of a run must use the same labels; "
+        "--val balanced stratifies on the metadata labels either way",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
@@ -78,7 +88,10 @@ def main() -> None:
     rows = np.load(args.run / "tube_rows.npy")
     lengths = np.load(args.run / "tube_len.npy")
     tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
-    labels = tracks["label"].map(classes.CLASSES.index).to_numpy()[rows]
+    try:
+        labels = metadata.label_indices(tracks, args.labels)[rows]
+    except KeyError as e:
+        ap.error(e.args[0])
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
     previous = "lp1" if args.phase == "ft1" else f"ft{epoch - 1}"
@@ -91,8 +104,16 @@ def main() -> None:
                 ap.error(f"{previous_val} predates val_rows; re-run {previous}")
             if not np.array_equal(z["val_rows"], rows[is_val]):
                 ap.error(f"--val differs from the one {previous} used")
-    tr = np.where(~is_val & (lengths > 0))[0]
-    va = np.where(is_val & (lengths > 0))[0]
+            previous_labels = str(z["labels"]) if "labels" in z else "metadata"
+            if previous_labels != args.labels:
+                ap.error(f"--labels differs from the one {previous} used")
+    labelled = labels >= 0
+    if not labelled.all():
+        print(
+            f"{int((~labelled).sum())} pool tracks have no {args.labels} label"
+        )
+    tr = np.where(~is_val & (lengths > 0) & labelled)[0]
+    va = np.where(is_val & (lengths > 0) & labelled)[0]
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
     if args.size == "base":
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
@@ -173,11 +194,13 @@ def main() -> None:
             P=p,
             rows=rows[va],
             val_rows=rows[is_val],
+            labels=args.labels,
         )
         result = {
             "phase": args.phase,
             "steps": steps,
             "val": args.val,
+            "labels": args.labels,
             "val_mean_recall": score,
         }
         print(json.dumps(result), file=log, flush=True)
