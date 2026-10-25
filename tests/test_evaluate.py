@@ -169,7 +169,9 @@ def test_pooling_stays_within_the_split_being_scored(tmp_path):
         json.dumps(
             dict(
                 params=dict(w=1.0, clip_beta=0.0, visit_beta=1.0, tau=0.0),
-                conventions=dict(labels="hdf5", trained_on="metadata"),
+                conventions=dict(
+                    labels="hdf5", trained_on="metadata", no_physics=True
+                ),
             )
         )
     )
