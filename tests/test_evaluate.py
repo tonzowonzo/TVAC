@@ -48,6 +48,7 @@ def _run(
     tmp_path: pathlib.Path,
     val_labels_npz: str | None = None,
     neighbour: bool = False,
+    val_none: bool = False,
 ) -> pathlib.Path:
     """Pool: 4 official-train tracks per class (half validation) and one
     training track with no HDF5 label; test: 4 classes x 10.
@@ -106,7 +107,7 @@ def _run(
         feats.loc[n - 1, "t"] = feats.loc[cat, "t"] + 60
     feats.to_parquet(tmp_path / "physics.parquet")
     pool = np.arange(len(pool_classes) + 1)
-    val = pool[1 : len(pool_classes) : 2]
+    val = pool[:0] if val_none else pool[1 : len(pool_classes) : 2]
     test = np.arange(len(pool), n)
     np.save(tmp_path / "tube_rows.npy", pool)
     np.save(tmp_path / "matched.npy", np.ones(n, bool))
@@ -227,3 +228,75 @@ def test_missing_hdf5_column_is_an_error(tmp_path):
     with pytest.raises(SystemExit) as e:
         _evaluate(run, "--no-physics", "--labels", "hdf5")
     assert e.value.code == 2
+
+
+def _two_runs(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    return _run(tmp_path / "a", "hdf5"), _run(
+        tmp_path / "b", "hdf5", val_none=True
+    )
+
+
+def test_final_model_flow_scores_with_a_validated_runs_settings(tmp_path):
+    validated, final = _two_runs(tmp_path)
+    tuned = _evaluate(validated)
+    out = _evaluate(final, "--params-from", str(validated / "ft1_scores.json"))
+    assert out["params"] == tuned["params"]
+    assert out["conventions"]["params_from"] is not None
+    assert out["scores"]["cacophony"] == pytest.approx(100.0)
+
+
+def test_final_model_flow_without_params_from_is_an_error(tmp_path):
+    _, final = _two_runs(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        _evaluate(final)
+    assert e.value.code == 2
+
+
+def _refused(run, capsys, *args) -> str:
+    with pytest.raises(SystemExit) as e:
+        _evaluate(run, *args)
+    assert e.value.code == 2
+    return capsys.readouterr().err
+
+
+def test_params_from_refuses_another_physics_setting(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    donor = str(validated / "ft1_scores.json")
+    _evaluate(validated)
+    err = _refused(final, capsys, "--no-physics", "--params-from", donor)
+    assert "no_physics" in err
+
+
+def test_params_from_refuses_another_checkpoint(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    scores["conventions"]["checkpoint"] = "ft2"
+    (validated / "ft2_scores.json").write_text(json.dumps(scores))
+    err = _refused(
+        final, capsys, "--params-from", str(validated / "ft2_scores.json")
+    )
+    assert "checkpoint ft2" in err
+
+
+def test_no_trust_is_refused_only_when_the_donor_gate_is_on(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    donor = validated / "ft1_scores.json"
+    out = _evaluate(final, "--no-trust", "--params-from", str(donor))
+    assert out["params"]["trust"] == 2.0
+    scores = json.loads(donor.read_text())
+    scores["params"]["trust"] = 0.8
+    donor.write_text(json.dumps(scores))
+    err = _refused(final, capsys, "--no-trust", "--params-from", str(donor))
+    assert "gate on" in err
+
+
+def test_unreadable_params_from_is_an_error(tmp_path, capsys):
+    _, final = _two_runs(tmp_path)
+    err = _refused(
+        final, capsys, "--params-from", str(tmp_path / "missing.json")
+    )
+    assert "cannot read settings" in err

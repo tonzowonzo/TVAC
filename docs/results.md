@@ -7,7 +7,7 @@ Intervals are 95% site-bootstrap intervals: test sites are resampled with replac
 
 | split | definition | test tracks | why |
 |---|---|---|---|
-| **Cacophony** | LILA's official `new-zealand-wildlife-thermal-imaging-splits.json` | 30,110 at 62 sites | comparable with Cacophony's published numbers |
+| **Cacophony** | LILA's official `new-zealand-wildlife-thermal-imaging-splits.json` | 30,110 at 62 sites | the split Cacophony's published table reports on (their evaluator's track filters differ and are not all known) |
 | **ours** | site-disjoint: half the sites held out, seed 42 | 77,884 at 233 sites | measures generalisation to new camera sites |
 
 **Labels** are Cacophony's own human tags from the raw HDF5 files (`scripts/build_tracks.py --hdf5-labels`). LILA's
@@ -24,24 +24,32 @@ its training set, almost all of them "location 0", LILA's no-location bucket. Ba
 ([experiments.md](experiments.md), section 9) match only ~5% of those test clips to a training camera, so in practice
 the split is mostly unseen cameras. The site bootstrap treats location 0 as one site, which makes intervals on this
 split coarse; [Intervals on the Cacophony split](#intervals-on-the-cacophony-split) shows them with location 0 split
-into camera batches as well. Our split is harder and closer to how a new camera would be used. The 3 wallaby sites are
-excluded from our split's evaluation, because wallaby only occurs at those sites.
+into camera batches as well. Our split holds out whole sites, which is closer to how a new camera would be used. Three
+sites are excluded from our split's evaluation: 321, 654 and location 0. Wallaby occurs only there, and v2 trained or
+validated on the official-train wallaby tracks at all three, so their test tracks are not unseen. Because location 0 is
+LILA's no-location bucket (25,708 of the 112,163 tracks in our test half), our split contains no unlocated cameras,
+while 77% of the Cacophony split's test tracks are at location 0: the two splits differ in camera population, not only
+in site overlap, and in class set (insect in, wallaby out), so v2's lower score on ours (73.6 vs 76.2) is not by itself
+a measure of how much harder unseen sites are.
 
 Post-processing settings (fusion weight, pooling strengths, prior correction τ, and `trust`, the own confidence at or
-above which a track keeps its own call instead of the pooled one) are tuned on validation sites only, on 17-class recall
-against the HDF5 tags without the insect fold; the prior correction uses the labels each model was trained on. A
-split-half check (tune on one half of the validation sites, score the other) showed that 17 per-class offsets overfit,
-so a single prior-correction knob ("A1") is used. Clip pooling and visit smoothing use the other tracks in the same clip
-and clips within ±5 minutes at the same location id (at location 0 that is every unlocated camera), among the test
-tracks of the split being scored; tracks without an HDF5 label take part in pooling but are not scored. Cacophony's
-published numbers are per track, so this context is an advantage they did not use.
+above which a track keeps its own call instead of the pooled one) are tuned on validation tracks only, on 17-class
+recall against the HDF5 tags without the insect fold. Validation is not site-disjoint from training: rare classes are
+sampled by clip, so 45% of v2's validation tracks and 16% of B's sit at sites that also supply training tracks, and
+about half of what v2's settings for our split were tuned on comes from seen sites; the prior correction uses the labels
+each model was trained on. A split-half check (tune on one half of the validation sites, score the other) showed that 17
+per-class offsets overfit, so a single prior-correction knob ("A1") is used. Clip pooling and visit smoothing use the
+other tracks in the same clip and clips within ±5 minutes at the same location id (at location 0 that is every unlocated
+camera), among the test tracks of the split being scored; for v2 and B, tracks without an HDF5 label take part in
+pooling but are not scored (kiwi-fix's predictions cover labelled tracks only, which leaves 7 tracks out of its
+pooling). Cacophony's published numbers are per track, so this context is an advantage they did not use.
 
 ## Models
 
 | model | trained on | valid on |
 |---|---|---|
 | **v2** | tracks in the training part of *both* splits (both-train), plus official-train wallaby tracks; metadata labels | both splits |
-| **B** | all of Cacophony's training split (171,771 tracks); metadata labels | Cacophony split only, because its training data includes sites from our test half |
+| **B** | Cacophony's training split (171,771 tracks, 29,546 of them held out for validation); metadata labels | Cacophony split only, because its training data includes sites from our test half |
 | **kiwi-fix** | B's training split and recipe, on the HDF5 tags | Cacophony split only |
 
 All three are V-JEPA 2.1 ViT-B with the top 8 of 12 blocks fine-tuned, a full-token attentive head, 17 classes and
@@ -68,12 +76,14 @@ numbers only.
 | TVAC B | 81.6 |
 | **TVAC kiwi-fix** | **82.6** |
 
-B vs v2: +5.4 [+0.3, +8.2]; kiwi-fix vs B: +1.0 [−2.2, +1.7]. A fourth kiwi-fix epoch (flat on validation) scores
-82.9 (+0.3 [−1.8, +1.1] over ft3). "Best case" is Cacophony's recall over only the tracks it did not mark
-unidentified (each recall divided by its non-abstained fraction). The server-v1.2 rows are Cacophony's current model
-run through their own pipeline on these tracks; "argmax" ignores their per-class thresholds. They include the 42% of
-tracks from older Lepton 3 cameras, which that model was not built for; on the Lepton 3.5 tracks it scores 75.0 (83.8
-argmax) against kiwi-fix's 80.4 (see [Cacophony's current model on these tracks](#cacophonys-current-model-on-these-tracks)).
+B vs v2: +5.4 [+0.3, +8.2]; kiwi-fix vs B: +1.0 [−2.2, +1.7] (location 0 as one site; split into camera batches, +5.4
+[+2.6, +11.2] and +1.0 [−1.2, +3.8], see [Intervals](#intervals-on-the-cacophony-split)). A fourth kiwi-fix epoch (flat
+on validation) scores 82.9 (+0.3 [−1.8, +1.1] over ft3, location 0 as one site). "Best case" is Cacophony's recall over
+only the tracks it did not mark unidentified (each recall divided by its non-abstained fraction). The server-v1.2 rows
+are Cacophony's current model run through their own pipeline on these tracks; "argmax" ignores their per-class
+thresholds. They include the 42% of tracks from older Lepton 3 cameras, which that model was not built for; on the
+Lepton 3.5 tracks it scores 75.0 (83.8 argmax) against kiwi-fix's 80.4 (see [Cacophony's current model on these
+tracks](#cacophonys-current-model-on-these-tracks)).
 
 | class | n | Cacophony | Cacophony best | server-v1.2 here (thresholded) | v2 | B | kiwi-fix |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -164,14 +174,15 @@ precision. "Empty" units have only false-positive or insect tracks.
 
 These have no intervals yet; at track level kiwi-fix's gain over B is not established. Precision trails recall because
 of the rare classes: for kiwi-fix, clip-level precision is 12% for deer, 29% for sheep, 36% for penguin and 60% for
-kiwi, against 80–97% for the other classes. The prior correction, which raises rare-class calls to maximise mean recall,
-is the likely cause; a system that reports species to users would choose a different operating point.
+kiwi, against 71% for dog and 80–97% for the other classes. The prior correction, which raises rare-class calls to
+maximise mean recall, is the likely cause; a system that reports species to users would choose a different operating
+point.
 
 Cacophony's AI tags stored in the HDF5 files are not a usable reference here. The files do not record which model
 produced them, but they look like the models that processed each clip over 2017–2023: of the 30,118 official test
-tracks, 49.5% get a class, 38.6% are "unidentified" and 11.9% have no tag; they never name deer, dog or penguin; and
-their track-level mean recall is 22.9 (43.2 on the tracks they tag), against 71.1 in Cacophony's published table. The
-server-v1.2 rows are their current model, run on these clips (next section).
+tracks, 49.5% get a class, 38.6% are "unidentified" and 11.9% have no tag; they never name deer or dog and name penguin
+and sheep 3 times each; and their track-level mean recall is 22.9 (43.2 on the tracks they tag), against 71.1 in
+Cacophony's published table. The server-v1.2 rows are their current model, run on these clips (next section).
 
 ## Cacophony's current model on these tracks
 
@@ -181,15 +192,15 @@ crops, 18 labels, trained in August 2026). It was run with their own code (class
 small adapter serves each clip through their `RawDatabase` interface: frames and the background-subtracted channel
 computed as their loader computes them (their running background, started from the clip's stored background frame when
 the file has one, as the CPTV's first frame), and the HDF5 tracks and boxes. Segment selection, preprocessing, the
-model, threshold scaling and the track decision are their functions, called with the arguments `modelevaluate.evaluate_dir`
-uses. The adapter differs from their evaluator in three ways: it predicts track by track rather than in one batch per
-clip, which gives the same outputs; it does not apply their tag-based track filter, so every scored track gets a
-prediction; and it drops boxes that point past the last frame stored in the HDF5 file (582 tracks have one), which
-their frame loader cannot serve. As in their
-evaluator, a track whose confidence is below its label's threshold counts as no prediction ("unidentified"); "argmax"
-ignores the thresholds. Their chicken and weka are scored as bird; a parent tag ("mammal", "all") counts as wrong. One
-clip has no HDF5 file; none of its tracks is scored. Intervals resample the camera units above (300 resamples, as in
-the intervals table).
+model, threshold scaling and the track decision are their functions, called with the arguments
+`modelevaluate.evaluate_dir` uses. The adapter differs from their evaluator in four ways: it predicts track by track
+rather than in one batch per clip, which gives the same outputs; it does not apply their tag-based track filter, so
+every scored track gets a prediction; it does not apply their trap-clip filter (the HDF5 files carry no trap or event
+fields); and it drops boxes that point past the last frame stored in the HDF5 file (582 tracks have one; the CPTV files
+may hold those frames). As in their evaluator, a track whose confidence is below its label's threshold counts as no
+prediction ("unidentified"); "argmax" ignores the thresholds. Their chicken and weka are scored as bird; a parent tag
+("mammal", "all") counts as wrong. One clip has no HDF5 file; none of its tracks is scored. Intervals resample the
+camera units above (300 resamples, as in the intervals table).
 
 The test set mixes two sensors. 42% of the scored tracks come from Lepton 3 cameras: every test clip below id 600,000,
 about half of those between 600,000 and 900,000, and a few later. Their raw frames average about 3,000 counts, against
@@ -226,9 +237,10 @@ same footing.
   TVAC's predictions include clip pooling and visit smoothing, while server-v1.2 classifies each track on its own.
 - **On Lepton 3 its errors are confusions**: rodents left unidentified or called possum, and hedgehogs, mustelids,
   cats and wallabies called possum. TVAC's models score about the same on both sensors.
-- **The adapter is unlikely to explain the gap.** Starting the running background with or without the stored
-  background frame moves server-v1.2 by at most 0.5, and the Lepton 3 drop has the code-level cause above. No clip
-  below id 600,000 stored a background frame, so for those the adapter's input matches their loader's exactly.
+- **The adapter is unlikely to explain the gap.** Starting the running background with or without the stored background
+  frame moves server-v1.2 by at most 0.5 overall and 0.6 on Lepton 3.5 tracks, and the Lepton 3 drop has the code-level
+  cause above. No clip below id 600,000 stored a background frame, so for those the adapter's input matches their
+  loader's exactly.
 - **What 71.1 covers is unknown.** It comes from an earlier Cacophony model and its own evaluation. If that evaluation
   also left out Lepton 3 clips, the like-for-like TVAC figure is kiwi-fix's 80.4 on Lepton 3.5 tracks, not 82.6.
 - **server-v1.2 may have been trained on these test clips.** It was trained in 2026 on Cacophony's own recordings, and
@@ -238,9 +250,10 @@ same footing.
   clearer gap, but so might one that has not memorised its training clips, so the check is inconclusive. If they did
   train on the test clips, the Lepton 3.5 numbers flatter server-v1.2.
 
-The interval, clip-level and server-v1.2 numbers come from research scripts (`camera_ci.py`, `clip_metric.py`,
-`caco_eval.py`, `caco_score.py`, `caco_contam.py` in the thermalmap workspace) applied to the predictions of the
-current protocol; they are not yet reproducible from TVAC.
+The headline, interval, clip-level and server-v1.2 numbers come from research scripts (`refresh_tables.py`,
+`camera_ci.py`, `clip_metric.py`, `caco_eval.py`, `caco_score.py`, `caco_contam.py` in the thermalmap workspace) applied
+to the predictions of the current protocol; only v2's and B's mean recalls are reproducible from TVAC
+(`tests/test_parity.py`).
 
 ## How the headline numbers moved
 
@@ -254,8 +267,15 @@ current protocol; they are not yet reproducible from TVAC.
 "As first published" uses the metadata labels, counts insect calls as errors and has no confidence gate;
 `test_parity.py::test_v2_scores` and `test_b_scores` reproduce it, and `test_refreshed_scores` the current v2 and B
 numbers. On the Cacophony split the HDF5 tags add 308 test kiwi, and kiwi recall falls from 70 to 54 for v2 and from 91
-to 82 for B; the insect fold adds about 0.3. On our split the HDF5 tags raise v2's kiwi recall from 49 to 71. Tuned on
-validation, the gate is 0.7 for v2, 0.8 for kiwi-fix and stays off for B; it moves the mean by −0.2 to +0.5.
+to 82 for B; the insect fold adds about 0.3. On our split the HDF5 tags raise v2's kiwi recall from 49 to 68 (71 with
+the gate). Tuned on validation, the gate is 0.7 for v2, 0.8 for kiwi-fix and stays off for B; it moves the mean by −0.2
+to +0.5.
+
+Two of these conventions were adopted with their test effect already known: the insect fold (+0.3, a scoring
+convention that raises B and kiwi-fix alike) and the gate (kiwi-fix 82.1 → 82.6; its strength is tuned on
+validation). Per-site prior adaptation was likewise dropped after it lowered the Cacophony split (−3.0,
+[experiments.md](experiments.md)). The gate supplies about half of kiwi-fix's margin over B: without it the margin is
++0.5 [−2.0, +1.6] (location 0 as one site).
 
 ## Where the remaining errors are
 
