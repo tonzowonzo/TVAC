@@ -76,6 +76,22 @@ def test_match_track_prefers_a_track_starting_at_the_point(tmp_path):
     assert hdf5.match_track(tracks, (60.0, 60.0, 15)).id == 1
 
 
+def test_match_track_prefers_an_exact_start_over_one_a_frame_away(tmp_path):
+    path = tmp_path / "9.hdf5"
+    with h5py.File(path, "w") as f:
+        f.attrs.update(clip_id=9, start_time="2022-04-26T20:43:18+12:00")
+        f["frames/thermals"] = np.full((60, 120, 160), 3000, np.uint16)
+        for k, frames in {"1": range(8, 58), "2": range(9, 40)}.items():
+            g = f.create_group(f"tracks/{k}")
+            g["regions"] = np.array(
+                [_box(45, 68, i) for i in frames], np.uint16
+            )
+            g.attrs["id"] = int(k)
+    tracks = hdf5.read_clip(path, frames=False).tracks
+    assert hdf5.match_track(tracks, (45.0, 68.0, 9)).id == 2
+    assert hdf5.match_track(tracks, (45.0, 68.0, 8)).id == 1
+
+
 @pytest.mark.parametrize(
     "point", [(50.0, 40.0, 9), (52.0, 40.0, 2), (0.0, 0.0, 0)]
 )
