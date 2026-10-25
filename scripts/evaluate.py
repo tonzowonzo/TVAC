@@ -92,6 +92,45 @@ def main() -> None:
     train_rows = np.setdiff1d(pool, val_rows)
     train_rows = train_rows[y_train[train_rows] >= 0]
     val_keep = y[val["rows"]] >= 0
+    donor_params = donor_conv = None
+    if args.params_from:
+        try:
+            donor = json.loads(args.params_from.read_text())
+            donor_params = fuse.FusionParams(**donor["params"])
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            ap.error(f"cannot read settings from {args.params_from}: {e}")
+        donor_conv = donor.get("conventions", {})
+        theirs = (
+            donor_conv.get("labels", "metadata"),
+            donor_conv.get("trained_on", "metadata"),
+        )
+        if theirs != (labels, trained_on):
+            ap.error(
+                f"{args.params_from} was tuned with labels {theirs[0]} on a "
+                f"model trained on {theirs[1]}; this run is {labels} / "
+                f"{trained_on}"
+            )
+        if donor_conv.get("no_physics", False) != args.no_physics:
+            ap.error(
+                f"{args.params_from} was tuned with no_physics="
+                f"{donor_conv.get('no_physics', False)}; pass the same setting"
+            )
+        if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
+            ap.error(
+                f"{args.params_from} is for checkpoint "
+                f"{donor_conv['checkpoint']}; a final model runs the same "
+                "phases as its validated run"
+            )
+        if args.no_trust and donor_params.trust <= 1:
+            ap.error(
+                f"{args.params_from} has the confidence gate on "
+                f"(trust {donor_params.trust}); --no-trust cannot turn it off"
+            )
+    elif not len(val["rows"]):
+        ap.error(
+            "no validation tracks (trained with --val none); pass "
+            "--params-from a validated run's scores.json"
+        )
     matched = np.load(args.run / "matched.npy")
     splits_to_score = ["official"] + (["ours"] if args.our_split else [])
     for name in splits_to_score:
@@ -113,29 +152,16 @@ def main() -> None:
         model = physics_model.PhysicsModel().fit(
             x.iloc[train_rows], y_train[train_rows]
         )
-        phys_val = model.predict_proba(x.iloc[val["rows"]], n_classes)
+        phys_val = (
+            model.predict_proba(x.iloc[val["rows"]], n_classes)
+            if len(val["rows"])
+            else np.empty((0, n_classes))
+        )
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
-    if args.params_from:
-        donor = json.loads(args.params_from.read_text())
-        conv = donor.get("conventions", {})
-        theirs = (
-            conv.get("labels", "metadata"),
-            conv.get("trained_on", "metadata"),
-        )
-        if theirs != (labels, trained_on):
-            ap.error(
-                f"{args.params_from} was tuned with labels {theirs[0]} on a "
-                f"model trained on {theirs[1]}; this run is {labels} / "
-                f"{trained_on}"
-            )
-        params = fuse.FusionParams(**donor["params"])
-    elif not len(val["rows"]):
-        ap.error(
-            "no validation tracks (trained with --val none); pass "
-            "--params-from a validated run's scores.json"
-        )
+    if donor_params is not None:
+        params = donor_params
     else:
         tune_rows = val["rows"][val_keep]
         params = fuse.tune(
@@ -211,7 +237,10 @@ def main() -> None:
                     labels=labels,
                     trained_on=trained_on,
                     no_physics=args.no_physics,
-                    trust_gate_tuned=not (args.no_trust or args.params_from),
+                    checkpoint=args.checkpoint,
+                    trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
+                    if donor_conv is not None
+                    else not args.no_trust,
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,
