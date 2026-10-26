@@ -102,7 +102,8 @@ def main() -> None:
         "--planned-epochs",
         type=int,
         default=train.TrainConfig.planned_epochs,
-        help="fine-tuning epochs the cosine schedule spans",
+        help="fine-tuning epochs the cosine schedule spans (fixed from ft1 on; "
+        "lp1 has no schedule)",
     )
     ap.add_argument(
         "--train-stem",
@@ -200,6 +201,8 @@ def main() -> None:
                 ("physics_group_dropout", 0.0),
                 ("balance_era", False),
             ):
+                if key == "planned_epochs" and previous == "lp1":
+                    continue  # the linear probe has no schedule
                 used = z[key].item() if key in z else default
                 if str(used) != str(getattr(args, key)):
                     flag = "--" + key.replace("_", "-")
