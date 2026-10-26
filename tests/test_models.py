@@ -500,6 +500,52 @@ def test_no_features_and_training_dropout_give_the_missing_token():
     torch.testing.assert_close(h._physics_token(nan, 4), missing)
 
 
+def test_group_dropout_marks_whole_groups_missing_in_training_only():
+    torch.manual_seed(0)
+    groups = [0, 0, 1, 1, 1]
+    h = head_lib.TokenHead(
+        3,
+        N_TOKENS,
+        192,
+        n_physics=5,
+        physics_dropout=0.0,
+        physics_groups=groups,
+        physics_group_dropout=0.5,
+    )
+    x = torch.full((64, 5), 2.0)
+    h.train()
+    torch.manual_seed(1)
+    tok = h._physics_token(x, 64)
+    torch.manual_seed(1)
+    drop = torch.rand(64, 2) < 0.5
+    masked = x.clone()
+    masked[:, :2][drop[:, 0]] = float("nan")
+    masked[:, 2:][drop[:, 1]] = float("nan")
+    h.physics_group_dropout = 0.0
+    torch.testing.assert_close(tok, h._physics_token(masked, 64))
+    assert 0 < drop.float().mean() < 1
+    h.physics_group_dropout = 0.5
+    h.eval()
+    torch.testing.assert_close(h._physics_token(x, 64), h._physics_token(x, 64))
+    assert not torch.allclose(h._physics_token(x, 64), tok)
+
+
+def test_group_dropout_needs_one_group_per_feature():
+    with pytest.raises(ValueError, match="one group per feature"):
+        head_lib.TokenHead(
+            3, N_TOKENS, 192, n_physics=5, physics_group_dropout=0.1
+        )
+    with pytest.raises(ValueError, match="one group per feature"):
+        head_lib.TokenHead(
+            3,
+            N_TOKENS,
+            192,
+            n_physics=5,
+            physics_groups=[0, 1],
+            physics_group_dropout=0.1,
+        )
+
+
 def test_training_step_reaches_the_physics_layers(tiny):
     tubes, lengths, labels = _tubes(4)
     phys = np.random.default_rng(0).normal(size=(4, 5)).astype(np.float32)

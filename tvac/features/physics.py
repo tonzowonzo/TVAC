@@ -12,6 +12,7 @@ Known quirks, kept so the features match the published models:
 
 import os
 from collections.abc import Iterable
+from collections.abc import Sequence
 from typing import Any
 
 import av
@@ -77,6 +78,71 @@ HEAT_COLUMNS = (
     "hdf_ffc_frac",
 )
 PHYSICS_COLUMNS = MOTION_COLUMNS + BLOB_COLUMNS + HEAT_COLUMNS
+_QUANTILES = ("med", "p10", "p90", "cv")
+FEATURE_GROUPS = {
+    "motion": (
+        "n_points",
+        "duration",
+        "gap_frac",
+        "v_mean",
+        "v_med",
+        "v_p10",
+        "v_p90",
+        "v_max",
+        "v_std",
+        "acc_med",
+        "acc_p90",
+        "turn_mean",
+        "turn_med",
+        "straightness",
+        "path_len",
+        "still_frac",
+        "vert_ratio",
+        "gait_hz",
+        "gait_power",
+    ),
+    "position": (
+        "x_range",
+        "y_range",
+        "y_mean",
+        "x_mean",
+        "start_edge",
+        "end_edge",
+        "start_t",
+    ),
+    "shape": (
+        "blob_found_frac",
+        *(
+            f"{s}_{q}"
+            for s in ("area", "bw", "bh", "aspect", "fill")
+            for q in _QUANTILES
+        ),
+    ),
+    "heat": (
+        *(
+            f"{s}_{q}"
+            for s in ("fpeak", "fmean", "contrast", "rstd")
+            for q in _QUANTILES
+        ),
+        "hdf_dt_max_med",
+        "hdf_dt_max_p90",
+        "hdf_dt_mean_med",
+    ),
+    "time": ("hdf_hour_sin", "hdf_hour_cos", "hdf_month"),
+    "sensor": ("hdf_radiometric", "hdf_model_35", "hdf_ffc_frac"),
+    "tracker": (
+        "hdf_mass_med",
+        "hdf_mass_p90",
+        "hdf_mass_cv",
+        "hdf_box_w_med",
+        "hdf_box_h_med",
+        "hdf_box_aspect_med",
+    ),
+    "temperature": ("hdf_t_abs_max_c", "hdf_ambient_c"),
+    "labelling": ("n_tracks_clip",),
+}
+
+
 NOT_IN_SIDE = ("hdf_month", "n_tracks_clip")
 SIDE_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_SIDE)
 # Tracker-version artefacts (mass ~1 on old clips) and place/season proxies.
@@ -98,6 +164,14 @@ def recorded_token_columns(record: Any) -> tuple[str, ...]:
     if "physics_columns" not in record:
         return ()
     return tuple(str(c) for c in record["physics_columns"])
+
+
+def group_ids(columns: Sequence[str]) -> np.ndarray:
+    """Index into `FEATURE_GROUPS` of each column's group."""
+    group_of = {
+        c: i for i, cols in enumerate(FEATURE_GROUPS.values()) for c in cols
+    }
+    return np.array([group_of[c] for c in columns])
 
 
 def clip_physics(

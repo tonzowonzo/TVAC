@@ -115,11 +115,33 @@ def main() -> None:
         help="feed the track's physics features (physics.TOKEN_COLUMNS of "
         "physics.parquet) to the head as one more token",
     )
+    ap.add_argument(
+        "--physics-dropout",
+        type=float,
+        default=0.2,
+        help="training probability of hiding the whole physics token",
+    )
+    ap.add_argument(
+        "--physics-group-dropout",
+        type=float,
+        default=0.0,
+        help="training probability of marking each physics feature group "
+        "(physics.FEATURE_GROUPS) missing, per track",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
+    for p in (args.physics_dropout, args.physics_group_dropout):
+        if not 0 <= p < 1:
+            ap.error("dropout probabilities must be in [0, 1)")
+    if not args.physics_token and (
+        args.physics_dropout != 0.2 or args.physics_group_dropout
+    ):
+        ap.error(
+            "--physics-dropout/--physics-group-dropout need --physics-token"
+        )
 
     cfg = train.TrainConfig(
         loss=args.loss,
@@ -166,6 +188,8 @@ def main() -> None:
                 ("train_stem", False),
                 ("planned_epochs", train.TrainConfig.planned_epochs),
                 ("physics_token", False),
+                ("physics_dropout", 0.2),
+                ("physics_group_dropout", 0.0),
             ):
                 used = z[key].item() if key in z else default
                 if str(used) != str(getattr(args, key)):
@@ -201,6 +225,9 @@ def main() -> None:
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
+        physics_dropout=args.physics_dropout,
+        physics_groups=physics.group_ids(physics.TOKEN_COLUMNS),
+        physics_group_dropout=args.physics_group_dropout,
     )
     if phys is not None:
         head.set_physics_norm(torch.from_numpy(phys[tr]))
@@ -314,6 +341,8 @@ def main() -> None:
             physics_columns=np.array(
                 physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
             ),
+            physics_dropout=args.physics_dropout,
+            physics_group_dropout=args.physics_group_dropout,
         )
         result = {
             "phase": args.phase,
