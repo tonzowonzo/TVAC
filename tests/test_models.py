@@ -336,6 +336,115 @@ def test_phase_seeds_differ_between_phases_and_seeds():
     assert len(seeds) == 6
 
 
+def test_three_identical_channels_encode_like_grey(tiny):
+    x = torch.from_numpy(
+        np.random.default_rng(0).integers(
+            0, 256, (2, 32, 48, 48), dtype=np.uint8
+        )
+    )
+    grey = vjepa.pooled_tokens(tiny, x, RES)
+    three = vjepa.pooled_tokens(
+        tiny, x[:, :, None].expand(-1, -1, 3, -1, -1), RES
+    )
+    torch.testing.assert_close(grey, three)
+
+
+def test_v3_views_and_dataset_have_a_channel_axis():
+    rng = np.random.default_rng(0)
+    tubes = rng.integers(0, 256, (4, 48, 3, 56, 56), dtype=np.uint8)
+    lengths = np.array([48, 10, 1, 30])
+    ds = train.TubeDataset(
+        tubes, lengths, np.zeros(4, int), np.arange(4), True, augment.V3
+    )
+    assert ds[2][0].shape == (32, 3, 48, 48)
+    view = augment.eval_view(tubes[0], 48, augment.V3)
+    torch.testing.assert_close(
+        view,
+        torch.from_numpy(
+            tubes[0][np.linspace(0, 47, 32).round().astype(int), :, 4:52, 4:52]
+        ),
+    )
+
+
+def test_v3_gain_jitter_touches_only_the_fixed_scale_channel():
+    tube = np.zeros((48, 3, 56, 56), np.uint8)
+    tube[:, 0] = 100
+    tube[:, 1] = 50
+    tube[:, 2] = 200
+    view = augment.train_view(tube, 48, np.random.default_rng(0), augment.V3)
+    assert (view[:, 1] == 50).all() and (view[:, 2] == 200).all()
+    assert not (view[:, 0] == 100).all()
+
+
+def test_logit_adjusted_loss_is_minimised_by_balanced_logits():
+    prior = np.array([0.7, 0.2, 0.1])
+    loss = train.LogitAdjustedLoss(prior, label_smoothing=0.0)
+    target = torch.tensor([1])
+    z = torch.zeros(1, 3, requires_grad=True)
+    opt = torch.optim.SGD([z], lr=1.0)
+    for _ in range(300):
+        opt.zero_grad()
+        loss(z, target).backward()
+        opt.step()
+    adjusted = (
+        z + torch.log(torch.tensor(prior, dtype=torch.float32))
+    ).softmax(1)
+    assert adjusted[0, 1] > 0.99
+
+
+def test_logit_adjusted_loss_smooths_uniformly_and_shifts_by_the_prior():
+    prior = np.array([0.5, 0.25, 0.25])
+    loss = train.LogitAdjustedLoss(prior, label_smoothing=0.1)
+    z = torch.randn(4, 3)
+    y = torch.tensor([0, 1, 2, 0])
+    expected = nn.functional.cross_entropy(
+        z + torch.log(torch.tensor(prior, dtype=torch.float32)),
+        y,
+        label_smoothing=0.1,
+    )
+    torch.testing.assert_close(loss(z, y), expected)
+
+
+def test_make_loss_logit_adjusted_uses_the_sampled_prior():
+    cfg = train.TrainConfig(loss="logit-adjusted")
+    labels = np.array([0, 0, 0, 1])
+    weights = np.array([1.0, 1.0, 1.0, 3.0])
+    loss = train.make_loss(cfg, labels, 2, weights)
+    torch.testing.assert_close(
+        loss.log_prior, torch.log(torch.tensor([0.5, 0.5]))
+    )
+    with pytest.raises(ValueError, match="sampling weights"):
+        train.make_loss(cfg, labels, 2)
+
+
+def test_v3_geometry_matches_the_tube_builder():
+    from tvac.data import crops
+
+    assert augment.V3.tube_side == crops.V3_TUBE_SIDE
+    assert augment.CROP == crops.V3_VIEW
+    assert sum(augment.V3.crop_side) / 2 == augment.CROP
+
+
+def test_full_fine_tune_with_the_stem(tiny):
+    h = head_lib.TokenHead(3, N_TOKENS, 192)
+    depth = len(tiny.blocks)
+    cfg = train.TrainConfig(
+        trainable_blocks=depth, train_stem=True, layer_decay=0.85
+    )
+    groups = train.param_groups(tiny, h, cfg, fine_tune=True)
+    stem = {id(p) for p in tiny.patch_embed.parameters()}
+    stem_groups = [g for g in groups if {id(p) for p in g["params"]} == stem]
+    assert len(stem_groups) == 1
+    assert stem_groups[0]["lr"] == pytest.approx(cfg.encoder_lr * 0.85**depth)
+    assert all(p.requires_grad for p in tiny.parameters() if id(p) in stem)
+    assert all(p.requires_grad for b in tiny.blocks for p in b.parameters())
+    plain = train.param_groups(tiny, h, train.TrainConfig(), fine_tune=True)
+    assert not any(p.requires_grad for p in tiny.patch_embed.parameters())
+    assert len(plain) == len(groups) - 1 - (
+        depth - train.TrainConfig.trainable_blocks
+    )
+
+
 def _phys_head(n_physics=5, dropout=0.0):
     torch.manual_seed(0)
     return head_lib.TokenHead(

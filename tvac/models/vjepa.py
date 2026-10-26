@@ -101,11 +101,13 @@ def load_pretrained(encoder: nn.Module, path: str | pathlib.Path) -> None:
 def pooled_tokens(
     encoder: nn.Module, clips: torch.Tensor, res: int = INPUT_RES
 ) -> torch.Tensor:
-    """Encodes greyscale clips and average-pools the patch grid 2×2.
+    """Encodes clips and average-pools the patch grid 2×2.
 
     Args:
         encoder: V-JEPA encoder.
-        clips: uint8 (batch, frames, height, width) ΔT crops.
+        clips: uint8 (batch, frames, height, width) greyscale ΔT crops, fed
+            to all three colour channels, or (batch, frames, 3, height,
+            width) crops whose channels are fed as the colour channels.
         res: Square input resolution; crops are resized bicubically.
 
     Returns:
@@ -116,11 +118,18 @@ def pooled_tokens(
     b, n_frames = clips.shape[:2]
     grid = res // PATCH
     x = clips.to(device, non_blocking=True).float().div(255)
-    x = F.interpolate(x.flatten(0, 1)[:, None], size=(res, res), mode="bicubic")
-    x = x.clamp(0, 1).view(b, n_frames, res, res)
     mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1, 1)
     std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1, 1)
-    x = (x[:, None].expand(-1, 3, -1, -1, -1) - mean) / std
+    if clips.ndim == 4:
+        x = F.interpolate(
+            x.flatten(0, 1)[:, None], size=(res, res), mode="bicubic"
+        )
+        x = x.clamp(0, 1).view(b, n_frames, res, res)
+        x = (x[:, None].expand(-1, 3, -1, -1, -1) - mean) / std
+    else:
+        x = F.interpolate(x.flatten(0, 1), size=(res, res), mode="bicubic")
+        x = x.clamp(0, 1).view(b, n_frames, 3, res, res).transpose(1, 2)
+        x = (x - mean) / std
     t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
     t = F.avg_pool2d(t.permute(0, 1, 4, 2, 3).flatten(0, 1), POOL)
     t = t.view(b, n_frames // TUBELET, -1, grid // POOL, grid // POOL)

@@ -4,6 +4,8 @@ A tube is a track's uint8 ΔT crop sequence at `TUBE_SIDE` px and up to
 `TUBE_FRAMES` frames; the model sees `N_FRAMES` frames at `CROP` px.
 """
 
+import dataclasses
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -23,38 +25,70 @@ OFFSET_K = 0.3
 DT_RANGE_K = thermal.DT_HI_K - thermal.DT_LO_K
 
 
-def eval_view(tube: np.ndarray, n_valid: int) -> torch.Tensor:
+@dataclasses.dataclass(frozen=True)
+class Geometry:
+    """Tube layout and crop jitter for one input recipe.
+
+    Attributes:
+        tube_frames: Frames stored per tube.
+        tube_side: Tube side in pixels; the view is its centre `CROP` px.
+        crop_side: Range of training crop sides, resized to `CROP`.
+        shift_px: Maximum training crop shift.
+    """
+
+    tube_frames: int
+    tube_side: int
+    crop_side: tuple[int, int]
+    shift_px: int
+
+
+GREY = Geometry(TUBE_FRAMES, TUBE_SIDE, CROP_SIDE, SHIFT_PX)
+V3 = Geometry(48, 56, (42, 54), 2)
+GEOMETRIES = {"grey": GREY, "v3": V3}
+
+
+def eval_view(
+    tube: np.ndarray, n_valid: int, geometry: Geometry = GREY
+) -> torch.Tensor:
     """Evenly spaced frames, centre `CROP` px.
 
     Args:
-        tube: uint8 (TUBE_FRAMES, TUBE_SIDE, TUBE_SIDE).
+        tube: uint8 (tube_frames, tube_side, tube_side), or with a channel
+            axis after the frame axis.
         n_valid: Number of real frames at the start of `tube`.
+        geometry: The tube's layout.
 
     Returns:
-        uint8 (N_FRAMES, CROP, CROP).
+        uint8 (N_FRAMES, CROP, CROP), or (N_FRAMES, channels, CROP, CROP).
     """
     pos = np.linspace(0, n_valid - 1, N_FRAMES).round().astype(int)
-    lo = (TUBE_SIDE - CROP) // 2
+    lo = (geometry.tube_side - CROP) // 2
     return torch.from_numpy(
-        np.ascontiguousarray(tube[pos, lo : lo + CROP, lo : lo + CROP])
+        np.ascontiguousarray(tube[pos][..., lo : lo + CROP, lo : lo + CROP])
     )
 
 
 def train_view(
-    tube: np.ndarray, n_valid: int, rng: np.random.Generator
+    tube: np.ndarray,
+    n_valid: int,
+    rng: np.random.Generator,
+    geometry: Geometry = GREY,
 ) -> torch.Tensor:
     """A random training view of a tube.
 
     Applies temporal span and phase jitter, frame drops, crop size and shift
-    jitter, horizontal flip, and ΔT gain/offset.
+    jitter, horizontal flip, and ΔT gain/offset (on the fixed-scale ΔT
+    channel only when the tube has channels).
 
     Args:
-        tube: uint8 (TUBE_FRAMES, TUBE_SIDE, TUBE_SIDE).
+        tube: uint8 (tube_frames, tube_side, tube_side), or with a channel
+            axis after the frame axis (channel 0 is fixed-scale ΔT).
         n_valid: Number of real frames at the start of `tube`.
         rng: Random generator.
+        geometry: The tube's layout.
 
     Returns:
-        uint8 (N_FRAMES, CROP, CROP).
+        uint8 (N_FRAMES, CROP, CROP), or (N_FRAMES, channels, CROP, CROP).
     """
     span = min(n_valid, max(2, int(round(rng.uniform(*SPAN) * n_valid))))
     start = rng.integers(0, n_valid - span + 1)
@@ -65,20 +99,26 @@ def train_view(
     for j in range(1, N_FRAMES):
         if drop[j]:
             pos[j] = pos[j - 1]
-    side = int(rng.integers(CROP_SIDE[0], CROP_SIDE[1] + 1))
-    dx, dy = rng.integers(-SHIFT_PX, SHIFT_PX + 1, 2)
-    centre = TUBE_SIDE // 2
-    x0 = int(np.clip(centre + dx - side // 2, 0, TUBE_SIDE - side))
-    y0 = int(np.clip(centre + dy - side // 2, 0, TUBE_SIDE - side))
+    side = int(rng.integers(geometry.crop_side[0], geometry.crop_side[1] + 1))
+    dx, dy = rng.integers(-geometry.shift_px, geometry.shift_px + 1, 2)
+    centre = geometry.tube_side // 2
+    x0 = int(np.clip(centre + dx - side // 2, 0, geometry.tube_side - side))
+    y0 = int(np.clip(centre + dy - side // 2, 0, geometry.tube_side - side))
     x = torch.from_numpy(
-        tube[pos, y0 : y0 + side, x0 : x0 + side].astype(np.float32)
+        tube[pos][..., y0 : y0 + side, x0 : x0 + side].astype(np.float32)
     )
+    channels = x.ndim == 4
     x = F.interpolate(
-        x[:, None], size=(CROP, CROP), mode="bilinear", align_corners=False
-    )[:, 0]
+        x if channels else x[:, None],
+        size=(CROP, CROP),
+        mode="bilinear",
+        align_corners=False,
+    )
     if rng.random() < 0.5:
         x = x.flip(-1)
-    kelvin = x / 255 * DT_RANGE_K + thermal.DT_LO_K
-    kelvin = kelvin * rng.uniform(*GAIN) + rng.uniform(-OFFSET_K, OFFSET_K)
-    x = (kelvin - thermal.DT_LO_K) / DT_RANGE_K * 255
-    return x.clamp(0, 255).to(torch.uint8)
+    gain, offset = rng.uniform(*GAIN), rng.uniform(-OFFSET_K, OFFSET_K)
+    kelvin = x[:, 0] / 255 * DT_RANGE_K + thermal.DT_LO_K
+    x[:, 0] = ((kelvin * gain + offset) - thermal.DT_LO_K) / DT_RANGE_K * 255
+    if not channels:
+        return x[:, 0].clamp(0, 255).to(torch.uint8)
+    return x.clamp(0, 255).round().to(torch.uint8)

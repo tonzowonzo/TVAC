@@ -161,6 +161,13 @@ def main() -> None:
             "--params-from a validated run's scores.json"
         )
     matched = np.load(args.run / "matched.npy")
+    crop_info = args.run / "crop_rows.json"
+    if (
+        args.our_split
+        and crop_info.exists()
+        and json.loads(crop_info.read_text())["crop_rows"] != "all"
+    ):
+        ap.error("this run has inference crops for official-test tracks only")
     splits_to_score = ["official"] + (["ours"] if args.our_split else [])
     for name in splits_to_score:
         try:
@@ -271,6 +278,8 @@ def main() -> None:
                     cacophony_insect_as_false_positive=True,
                     labels=labels,
                     trained_on=trained_on,
+                    inputs=str(val["inputs"]) if "inputs" in val else "grey",
+                    loss=str(val["loss"]) if "loss" in val else "weighted",
                     no_physics=args.no_physics,
                     physics_model=None
                     if args.no_physics

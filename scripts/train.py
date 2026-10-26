@@ -73,6 +73,43 @@ def main() -> None:
         "--val balanced stratifies on the metadata labels either way",
     )
     ap.add_argument(
+        "--inputs",
+        choices=sorted(augment.GEOMETRIES),
+        default="grey",
+        help="grey: the published single-channel ΔT tubes; v3: three-channel "
+        "scale-adaptive tubes from prepare.py --inputs v3",
+    )
+    ap.add_argument(
+        "--loss",
+        choices=["weighted", "logit-adjusted"],
+        default="weighted",
+        help="weighted: the published class-weighted loss; logit-adjusted: "
+        "logit adjustment by the sampled class prior, uniform smoothing",
+    )
+    ap.add_argument(
+        "--trainable-blocks",
+        type=int,
+        default=train.TrainConfig.trainable_blocks,
+        help="encoder blocks fine-tuned, from the top (12 = all for ViT-B)",
+    )
+    ap.add_argument(
+        "--layer-decay",
+        type=float,
+        default=train.TrainConfig.layer_decay,
+        help="learning-rate factor per block going down the encoder",
+    )
+    ap.add_argument(
+        "--planned-epochs",
+        type=int,
+        default=train.TrainConfig.planned_epochs,
+        help="fine-tuning epochs the cosine schedule spans",
+    )
+    ap.add_argument(
+        "--train-stem",
+        action="store_true",
+        help="also fine-tune the patch embedding (for new input channels)",
+    )
+    ap.add_argument(
         "--physics-token",
         action="store_true",
         help="feed the track's physics features (physics.TOKEN_COLUMNS of "
@@ -84,7 +121,14 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
 
-    cfg = train.TrainConfig()
+    cfg = train.TrainConfig(
+        loss=args.loss,
+        trainable_blocks=args.trainable_blocks,
+        layer_decay=args.layer_decay,
+        train_stem=args.train_stem,
+        planned_epochs=args.planned_epochs,
+    )
+    geometry = augment.GEOMETRIES[args.inputs]
     try:
         fine_tune, epoch = train.parse_phase(args.phase, cfg)
     except ValueError as e:
@@ -95,6 +139,8 @@ def main() -> None:
     rows = np.load(args.run / "tube_rows.npy")
     lengths = np.load(args.run / "tube_len.npy")
     tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
+    if tubes.ndim != (5 if args.inputs == "v3" else 4):
+        ap.error(f"tubes.npy has shape {tubes.shape}, not {args.inputs} tubes")
     try:
         labels = metadata.label_indices(tracks, args.labels)[rows]
     except KeyError as e:
@@ -111,16 +157,20 @@ def main() -> None:
                 ap.error(f"{previous_val} predates val_rows; re-run {previous}")
             if not np.array_equal(z["val_rows"], rows[is_val]):
                 ap.error(f"--val differs from the one {previous} used")
-            previous_labels = str(z["labels"]) if "labels" in z else "metadata"
-            if previous_labels != args.labels:
-                ap.error(f"--labels differs from the one {previous} used")
-            previous_phys = (
-                bool(z["physics_token"]) if "physics_token" in z else False
-            )
-            if previous_phys != args.physics_token:
-                ap.error(
-                    f"--physics-token differs from the one {previous} used"
-                )
+            for key, default in (
+                ("labels", "metadata"),
+                ("inputs", "grey"),
+                ("loss", "weighted"),
+                ("trainable_blocks", train.TrainConfig.trainable_blocks),
+                ("layer_decay", train.TrainConfig.layer_decay),
+                ("train_stem", False),
+                ("planned_epochs", train.TrainConfig.planned_epochs),
+                ("physics_token", False),
+            ):
+                used = z[key].item() if key in z else default
+                if str(used) != str(getattr(args, key)):
+                    flag = "--" + key.replace("_", "-")
+                    ap.error(f"{flag} differs from the one {previous} used")
     labelled = labels >= 0
     if not labelled.all():
         print(
@@ -135,10 +185,10 @@ def main() -> None:
     phys = None
     if args.physics_token:
         feats = pd.read_parquet(args.run / "physics.parquet")
-        cols = list(physics.TOKEN_COLUMNS)
-        if any(c not in feats for c in cols) or feats[cols].isna().all().all():
+        missing = [c for c in physics.TOKEN_COLUMNS if c not in feats]
+        if missing or feats[list(physics.TOKEN_COLUMNS)].isna().all().all():
             ap.error("physics.parquet has no physics features")
-        phys = feats[cols].to_numpy(np.float32)[rows]
+        phys = feats[list(physics.TOKEN_COLUMNS)].to_numpy(np.float32)[rows]
     head = head_lib.TokenHead(
         len(classes.CLASSES),
         n_tokens,
@@ -154,9 +204,10 @@ def main() -> None:
     if fine_tune and epoch >= 2:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
 
-    ds = train.TubeDataset(tubes, lengths, labels, tr, True, phys)
+    ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
+    weights = train.sampling_weights(labels[tr], sites[tr])
     sampler = torch.utils.data.WeightedRandomSampler(
-        train.sampling_weights(labels[tr], sites[tr]),
+        weights,
         len(tr),
         replacement=True,
         generator=torch.Generator().manual_seed(
@@ -178,7 +229,9 @@ def main() -> None:
         else steps_epoch * cfg.planned_epochs
     )
     steps = min(steps_epoch, args.max_steps or steps_epoch)
-    loss_fn = train.make_loss(cfg, labels[tr], len(classes.CLASSES)).to(device)
+    loss_fn = train.make_loss(
+        cfg, labels[tr], len(classes.CLASSES), weights
+    ).to(device)
     with open(args.run / f"{args.phase}.log", "a") as log:
 
         def report(step: int, loss: float) -> None:
@@ -202,18 +255,33 @@ def main() -> None:
         )
         train.save(str(args.run / f"{args.phase}.pt"), encoder, head, state)
 
-        side = augment.CROP
-        val_crops = np.zeros((len(va), augment.N_FRAMES, side, side), np.uint8)
-        for j, i in enumerate(va):
-            val_crops[j] = augment.eval_view(tubes[i], int(lengths[i])).numpy()
+        parts = []
         with state.ema.swapped():
-            p = infer.predict_proba(
-                encoder,
-                head,
-                val_crops,
-                res=cfg.res,
-                physics=None if phys is None else phys[va],
-            )
+            for chunk in np.array_split(va, max(1, len(va) // 2048)):
+                if not len(chunk):
+                    continue
+                views = np.stack(
+                    [
+                        augment.eval_view(
+                            tubes[i], int(lengths[i]), geometry
+                        ).numpy()
+                        for i in chunk
+                    ]
+                )
+                parts.append(
+                    infer.predict_proba(
+                        encoder,
+                        head,
+                        views,
+                        res=cfg.res,
+                        physics=None if phys is None else phys[chunk],
+                    )
+                )
+        p = (
+            np.concatenate(parts)
+            if parts
+            else np.zeros((0, len(classes.CLASSES)), np.float32)
+        )
         y = labels[va]
         found, counts = np.unique(y, return_counts=True)
         score = (
@@ -229,6 +297,12 @@ def main() -> None:
             rows=rows[va],
             val_rows=rows[is_val],
             labels=args.labels,
+            inputs=args.inputs,
+            loss=args.loss,
+            trainable_blocks=args.trainable_blocks,
+            layer_decay=args.layer_decay,
+            train_stem=args.train_stem,
+            planned_epochs=args.planned_epochs,
             physics_token=args.physics_token,
         )
         result = {
@@ -236,6 +310,8 @@ def main() -> None:
             "steps": steps,
             "val": args.val,
             "labels": args.labels,
+            "inputs": args.inputs,
+            "loss": args.loss,
             "val_mean_recall": score,
         }
         print(json.dumps(result), file=log, flush=True)

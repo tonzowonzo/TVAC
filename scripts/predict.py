@@ -38,6 +38,15 @@ def main() -> None:
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     matched = np.load(args.run / "matched.npy")
     crops = np.load(args.run / "crops.npy", mmap_mode="r")
+    val_file = args.run / f"{args.checkpoint}_val_probs.npz"
+    if val_file.exists():
+        with np.load(val_file) as z:
+            inputs = str(z["inputs"]) if "inputs" in z else "grey"
+        if crops.ndim != (5 if inputs == "v3" else 4):
+            ap.error(
+                f"crops.npy has shape {crops.shape}; {args.checkpoint} "
+                f"was trained on {inputs} inputs"
+            )
     rows = splits.test_rows(tracks, args.split)
     rows = rows[matched[rows]]
     encoder = vjepa.build_encoder(args.size)
