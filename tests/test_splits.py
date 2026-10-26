@@ -183,10 +183,10 @@ def test_official_halves_split_the_official_test_by_clip():
     dev = sorted(splits.official_test_dev_clips())[:2]
     t = pd.DataFrame(
         {
-            "clip": [dev[0], dev[0], dev[1], -1, -2, dev[1]],
+            "clip": [dev[0], dev[0], dev[1], -1, -2, dev[1], -3],
             "site": 0,
             "test": False,
-            "official": ["test", "test", "test", "test", "test", "train"],
+            "official": ["test"] * 5 + ["train", "none"],
         }
     )
     assert splits.test_rows(t, "official-dev").tolist() == [0, 1, 2]
@@ -194,7 +194,7 @@ def test_official_halves_split_the_official_test_by_clip():
     assert splits.test_rows(t, "official").tolist() == [0, 1, 2, 3, 4]
 
 
-def test_official_halves_are_camera_disjoint_and_balanced(track_table):
+def test_official_halves_keep_named_sites_whole_and_are_balanced(track_table):
     t = track_table
     dev = splits.test_rows(t, "official-dev")
     held = splits.test_rows(t, "official-heldout")

@@ -10,14 +10,13 @@ Two test splits are used:
 The official test split is also cut into two camera-disjoint halves,
 **official-dev** (for choosing checkpoints, recipes and post-processing) and
 **official-heldout** (for reporting), frozen in
-`split_files/official_test_dev_clips.csv.gz`. Clips were linked when they
-share a named site or their background fingerprints (mean of the first and
-last frame, 32 × 24, standardised) correlate ≥ 0.93; whole linked groups
-were assigned by a seeded greedy that balances tracks per class, sensor and
-location-less clips. No dev clip has a held-out clip correlating ≥ 0.93
-(a random clip-level halving has 68%). Penguin (5 camera groups) and vehicle
-cannot be balanced: 123/7 and 385/68 tracks. Three location-less cameras
-whose bird errors were studied on the whole test set are forced into dev.
+`split_files/official_test_dev_clips.csv.gz` by `scripts/make_dev_split.py`
+(see `devsplit`): clips sharing a named site, a background fingerprint
+(correlation ≥ 0.93) or, when location-less, a 5-minute visit window are kept
+in one half. Penguin and vehicle sit mostly in held-out (7/123 and 62/391
+tracks). The three location-less cameras whose bird errors were studied on
+the whole test set are forced into dev
+(`split_files/official_test_dev_forced_clips.csv.gz`).
 
 The validation splits used by the published models are frozen in
 `split_files/val_<model>.csv.gz` because the code that made them iterated

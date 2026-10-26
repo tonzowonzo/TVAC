@@ -2,9 +2,10 @@
 
 Clip pooling and visit smoothing see only the test tracks of the split being
 scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
-track in both splits can get two different calls. The official test split is
-scored whole ("cacophony") and as its camera-disjoint halves
-("cacophony-dev" for choosing settings, "cacophony-heldout" for reporting).
+track in both splits can get two different calls. `--score-dev` and
+`--score-heldout` also score the official test split's camera-disjoint
+halves ("cacophony-dev" for choosing settings, "cacophony-heldout" for
+reporting once they are fixed).
 
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
@@ -52,6 +53,18 @@ def main() -> None:
         "published tables; tuned: smaller trees, more of them, on "
         "physics.SIDE_COLUMNS (without the recording month, which identifies "
         "cameras, and the clip's count of human-tagged tracks)",
+    )
+    ap.add_argument(
+        "--score-dev",
+        action="store_true",
+        help="also score the official test's dev half (for choosing "
+        "checkpoints, recipes and post-processing)",
+    )
+    ap.add_argument(
+        "--score-heldout",
+        action="store_true",
+        help="also score the official test's held-out half (for reporting "
+        "only, once the settings are fixed)",
     )
     ap.add_argument(
         "--no-trust",
@@ -176,7 +189,18 @@ def main() -> None:
         and json.loads(crop_info.read_text())["crop_rows"] != "all"
     ):
         ap.error("this run has inference crops for official-test tracks only")
-    splits_to_score = ["official", "official-dev", "official-heldout"] + (
+    halves = ["official-dev"] * args.score_dev + [
+        "official-heldout"
+    ] * args.score_heldout
+    if halves:
+        official = splits.test_rows(tracks, "official")
+        dev = splits.test_rows(tracks, "official-dev")
+        if not 0.4 <= len(dev) / max(len(official), 1) <= 0.6:
+            ap.error(
+                f"the dev clip list holds {len(dev)} of {len(official)} "
+                "official test tracks; it does not match this track table"
+            )
+    splits_to_score = ["official", *halves] + (
         ["ours"] if args.our_split else []
     )
     for name in splits_to_score:
@@ -239,8 +263,6 @@ def main() -> None:
         name = split.replace("official", "cacophony")
         in_split = np.isin(rows, splits.test_rows(tracks, split))
         r = rows[in_split]
-        if not len(r):
-            continue
         pred = fuse.predict(
             params,
             test["P"][in_split],

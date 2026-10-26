@@ -292,39 +292,67 @@ def test_params_from_refuses_another_physics_token(tmp_path, capsys):
     assert "physics token" in err
 
 
-def test_official_halves_are_pooled_and_scored_on_their_own_tracks(
-    tmp_path, monkeypatch
-):
+def test_official_halves_are_pooled_on_their_own_tracks(tmp_path, monkeypatch):
+    """A dev cat with a held-out possum next to it in place and time: the
+    whole split visit-smooths the cat to possum, the dev half leaves it."""
+    from tvac.data import splits
+
+    run = _run(tmp_path, neighbour=True)
+    t = pd.read_parquet(run / "tracks.parquet")
+    t.loc[len(t) - 1, "official"] = "test"
+    t.to_parquet(run / "tracks.parquet")
+    test = t[t["official"] == "test"]
+    cat = int(test.index[test["label"] == "cat"][0])
+    dev = set(test.loc[test["label"].isin(["bird", "false-positive"]), "clip"])
+    dev.add(int(t.loc[cat, "clip"]))
+    monkeypatch.setattr(splits, "official_test_dev_clips", lambda: dev)
+    donor = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    donor["params"] = dict(w=1.0, clip_beta=0.0, visit_beta=1.0, tau=0.0)
+    (run / "donor.json").write_text(json.dumps(donor))
+    out = _evaluate(
+        run,
+        "--no-physics",
+        "--labels",
+        "hdf5",
+        "--params-from",
+        str(run / "donor.json"),
+        "--score-dev",
+        "--score-heldout",
+    )
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    calls = preds[preds["row"] == cat].set_index("split")["pred"]
+    assert calls["cacophony"] == C.index("possum")
+    assert calls["cacophony-dev"] == C.index("cat")
+    assert "cacophony-heldout" not in calls
+    by_split = preds.groupby("split")["row"].agg(set)
+    in_dev = set(np.flatnonzero(t["clip"].isin(dev)))
+    assert by_split["cacophony-dev"] == in_dev
+    assert by_split["cacophony-heldout"] == set(test.index) - in_dev
+    assert out["scores"]["cacophony-dev"] == pytest.approx(100.0)
+    assert out["scores"]["cacophony"] < 100.0
+
+
+def test_halves_are_scored_only_on_request(tmp_path, monkeypatch):
     from tvac.data import splits
 
     run = _run(tmp_path, "hdf5")
     t = pd.read_parquet(run / "tracks.parquet")
     test = t[t["official"] == "test"]
-    dev = set(test.loc[test["label"] == "bird", "clip"])
+    dev = set(test.loc[test["label"].isin(["bird", "cat"]), "clip"])
     monkeypatch.setattr(splits, "official_test_dev_clips", lambda: dev)
-    out = _evaluate(run)
-    preds = pd.read_parquet(run / "ft1_preds.parquet")
-    by_split = preds.groupby("split")["row"].agg(set)
-
-    def rows_of(clips):
-        return set(np.flatnonzero(t["clip"].isin(clips)))
-
-    test_rows = set(test.index)
-    assert by_split["cacophony-dev"] == rows_of(dev)
-    assert by_split["cacophony-heldout"] == test_rows - rows_of(dev)
-    assert by_split["cacophony"] == test_rows
-    assert {"cacophony", "cacophony-dev", "cacophony-heldout"} <= set(
-        out["scores"]
-    )
+    assert set(_evaluate(run)["scores"]) == {"cacophony"}
+    out = _evaluate(run, "--score-dev")
+    assert set(out["scores"]) == {"cacophony", "cacophony-dev"}
 
 
-def test_an_empty_official_half_is_not_scored(tmp_path, monkeypatch):
+def test_a_dev_list_that_does_not_match_the_tracks_is_an_error(
+    tmp_path, monkeypatch, capsys
+):
     from tvac.data import splits
 
     monkeypatch.setattr(splits, "official_test_dev_clips", frozenset)
-    out = _evaluate(_run(tmp_path, "hdf5"))
-    assert "cacophony-dev" not in out["scores"]
-    assert "cacophony-heldout" in out["scores"]
+    err = _refused(_run(tmp_path, "hdf5"), capsys, "--score-heldout")
+    assert "does not match this track table" in err
 
 
 def test_no_trust_is_refused_only_when_the_donor_gate_is_on(tmp_path, capsys):

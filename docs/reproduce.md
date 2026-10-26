@@ -86,13 +86,14 @@ Cacophony split it counts an insect call as false-positive
 `--physics-model tuned` fits the physics LightGBM with smaller trees on
 `physics.SIDE_COLUMNS`, without the recording month (it identifies cameras)
 and the clip's count of human-tagged tracks; the published tables used
-`published`. Besides the whole Cacophony split (`cacophony`), `evaluate.py` scores its two
-camera-disjoint halves (`splits.official_test_dev_clips`): `cacophony-dev`, for choosing checkpoints, recipes and
-post-processing, and `cacophony-heldout`, for reporting. Differences under about 3 points on a half are within
-camera-bootstrap noise. Clip pooling and
+`published`. `--score-dev` and `--score-heldout` also score the Cacophony split's two camera-disjoint halves
+(`splits.official_test_dev_clips`, built by `scripts/make_dev_split.py`): `cacophony-dev`, for choosing
+checkpoints, recipes and post-processing, and `cacophony-heldout`, for reporting once those are fixed.
+Differences under about 3 points on a half are within camera-bootstrap noise. Clip pooling and
 visit smoothing see only the test tracks of the split being scored, so
-`<checkpoint>_preds.parquet` has a `split` column ("cacophony", "ours") and a
-track in both splits appears once per split. The numbers in
+`<checkpoint>_preds.parquet` has a `split` column ("cacophony", "ours",
+"cacophony-dev", "cacophony-heldout") and a track appears once per split
+scored; filter on `split` before counting. The numbers in
 [results.md](results.md) use Cacophony's HDF5 tags (`--labels hdf5` for v2 and
 B, which trained on the metadata labels); its "as first published"
 column used the metadata labels, no fold and no gate, and
