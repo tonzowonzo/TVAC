@@ -39,6 +39,8 @@ class TrainConfig:
     trainable_blocks: int = 8
     weight_decay: float = 0.05
     label_smoothing: float = 0.1
+    loss: str = "weighted"
+    train_stem: bool = False
     ema_decay: float = 0.999
     warmup_steps: int = 300
     planned_epochs: int = 4
@@ -88,6 +90,7 @@ class TubeDataset(torch.utils.data.Dataset):
         labels: np.ndarray,
         index: np.ndarray,
         train: bool,
+        geometry: augment.Geometry = augment.GREY,
         physics: np.ndarray | None = None,
     ) -> None:
         """Initialises the dataset.
@@ -99,6 +102,7 @@ class TubeDataset(torch.utils.data.Dataset):
             labels: Class index per tube.
             index: Rows of `tubes` in this dataset.
             train: Random training views if True, else evaluation views.
+            geometry: The tubes' layout.
             physics: float32 (n, n_physics) physics features aligned with
                 `tubes` (NaN = missing); items then carry them too.
 
@@ -108,7 +112,7 @@ class TubeDataset(torch.utils.data.Dataset):
         if (lengths[index] < 1).any():
             raise ValueError("empty tubes in index; filter lengths > 0")
         self.tubes, self.lengths, self.labels = tubes, lengths, labels
-        self.index, self.train = index, train
+        self.index, self.train, self.geometry = index, train, geometry
         self.physics = physics
 
     def __len__(self) -> int:
@@ -121,9 +125,11 @@ class TubeDataset(torch.utils.data.Dataset):
         n = int(self.lengths[i])
         tube = np.asarray(self.tubes[i, :n])
         if self.train:
-            view = augment.train_view(tube, n, np.random.default_rng())
+            view = augment.train_view(
+                tube, n, np.random.default_rng(), self.geometry
+            )
         else:
-            view = augment.eval_view(tube, n)
+            view = augment.eval_view(tube, n, self.geometry)
         if self.physics is not None:
             return view, torch.from_numpy(self.physics[i]), int(self.labels[i])
         return view, int(self.labels[i])
@@ -155,14 +161,79 @@ def class_loss_weights(labels: np.ndarray, n_classes: int) -> torch.Tensor:
     return w / w.mean()
 
 
+class LogitAdjustedLoss(nn.Module):
+    """Cross-entropy on logits + log π, with uniform label smoothing.
+
+    π is the class distribution the model sees in training (after the
+    sampler). The model's own logits then estimate class-balanced
+    posteriors, so their argmax targets mean recall without class weights
+    (Menon et al., 2021, "Long-tail learning via logit adjustment").
+    """
+
+    def __init__(self, sampled_prior: np.ndarray, label_smoothing: float):
+        """Initialises the loss.
+
+        Args:
+            sampled_prior: Class distribution of the training batches.
+            label_smoothing: Uniform label smoothing.
+        """
+        super().__init__()
+        prior = np.clip(np.asarray(sampled_prior, np.float64), 1e-12, None)
+        self.register_buffer(
+            "log_prior",
+            torch.tensor(np.log(prior / prior.sum()), dtype=torch.float32),
+        )
+        self.ce = nn.CrossEntropyLoss(label_smoothing=label_smoothing)
+
+    def forward(
+        self, logits: torch.Tensor, labels: torch.Tensor
+    ) -> torch.Tensor:
+        """Mean loss over the batch."""
+        return self.ce(logits + self.log_prior, labels)
+
+
+def sampled_prior(
+    labels: np.ndarray, weights: np.ndarray, n_classes: int
+) -> np.ndarray:
+    """Class distribution under a weighted sampler.
+
+    Raises:
+        ValueError: If a class has no training tracks.
+    """
+    mass = np.bincount(labels, weights=weights, minlength=n_classes)
+    if (mass == 0).any():
+        raise ValueError(f"classes without tracks: {np.where(mass == 0)[0]}")
+    return mass / mass.sum()
+
+
 def make_loss(
-    cfg: TrainConfig, train_labels: np.ndarray, n_classes: int
+    cfg: TrainConfig,
+    train_labels: np.ndarray,
+    n_classes: int,
+    sample_weights: np.ndarray | None = None,
 ) -> nn.Module:
-    """Class-weighted cross-entropy with the config's label smoothing."""
-    return nn.CrossEntropyLoss(
-        weight=class_loss_weights(train_labels, n_classes),
-        label_smoothing=cfg.label_smoothing,
-    )
+    """The config's loss.
+
+    "weighted" (the published recipe): cross-entropy weighted by
+    1/√(class count) with label smoothing, which PyTorch also weights by
+    class. "logit-adjusted": `LogitAdjustedLoss` with the prior the sampler
+    gives (`sample_weights`, one per training track), uniform smoothing and
+    no class weights.
+
+    Raises:
+        ValueError: On an unknown loss, or "logit-adjusted" without weights.
+    """
+    if cfg.loss == "weighted":
+        return nn.CrossEntropyLoss(
+            weight=class_loss_weights(train_labels, n_classes),
+            label_smoothing=cfg.label_smoothing,
+        )
+    if cfg.loss == "logit-adjusted":
+        if sample_weights is None:
+            raise ValueError("logit-adjusted loss needs the sampling weights")
+        prior = sampled_prior(train_labels, sample_weights, n_classes)
+        return LogitAdjustedLoss(prior, cfg.label_smoothing)
+    raise ValueError(f"unknown loss {cfg.loss!r}")
 
 
 def param_groups(
@@ -175,7 +246,9 @@ def param_groups(
         head: Classification head.
         cfg: Training config.
         fine_tune: Also train the top `cfg.trainable_blocks` blocks (with
-            layer-wise LR decay) and the final norms.
+            layer-wise LR decay) and the final norms, and with
+            `cfg.train_stem` the patch embedding (one decay step below the
+            lowest block).
 
     Returns:
         Groups with `params`, `lr` and `base_lr`.
@@ -189,6 +262,14 @@ def param_groups(
                 block.requires_grad_(True)
                 lr = cfg.encoder_lr * cfg.layer_decay ** (depth - 1 - i)
                 groups.append({"params": list(block.parameters()), "lr": lr})
+        if cfg.train_stem:
+            encoder.patch_embed.requires_grad_(True)
+            groups.append(
+                {
+                    "params": list(encoder.patch_embed.parameters()),
+                    "lr": cfg.encoder_lr * cfg.layer_decay**depth,
+                }
+            )
         encoder.norms_block.requires_grad_(True)
         groups.append(
             {
@@ -250,8 +331,7 @@ def train_steps(
     Args:
         encoder: V-JEPA encoder.
         head: Classification head.
-        loader: Yields (uint8 views, labels), or (views, physics, labels)
-            for a head with a physics token; must not run out early.
+        loader: Yields (uint8 views, labels); must not run out early.
         state: Optimiser, EMA, phase and global step; updated in place.
         cfg: Training config.
         loss_fn: Loss on (logits, labels), e.g. from `make_loss`.

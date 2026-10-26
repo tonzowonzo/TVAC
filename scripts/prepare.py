@@ -1,8 +1,12 @@
 """Cuts model inputs and computes physics features for every track.
 
 Writes, next to the track table:
-  crops.npy      uint8 (n, 32, 48, 48) inference crops, zeros if unmatched
-  matched.npy    bool (n,) whether the track was found in its HDF5 file
+  crops.npy      uint8 (n, 32, 48, 48) inference crops, zeros if unmatched;
+                 with --inputs v3, (n, 32, 3, 48, 48) and, with --crop-rows
+                 official-test, only official-test rows are written
+  matched.npy    bool (n,) whether the track has an inference crop (found in
+                 its HDF5 file, and in --crop-rows)
+  crop_rows.json which tracks got inference crops (--crop-rows)
   physics.parquet  `PHYSICS_COLUMNS` plus `t` (clip start, UTC seconds)
   tubes.npy, tube_len.npy, tube_rows.npy  training tubes for the pool rows
   prepare_errors.tsv  clips that failed, with the error
@@ -15,6 +19,7 @@ Usage:
 
 import argparse
 import dataclasses
+import json
 import multiprocessing
 import pathlib
 
@@ -40,6 +45,9 @@ class Job:
     clip_id: int
     rows: list[tuple[int, int]]
     pool_rows: frozenset[int]
+    crop_rows: frozenset[int] | None = None
+    inputs: str = "grey"
+    physics: bool = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -68,17 +76,18 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
         clip = None
         errors.append(f"hdf5: {type(e).__name__}: {e}")
     notes: list[str] = []
-    try:
-        feats = physics.track_physics(
-            md,
-            clip,
-            job.data / "full" / "videos",
-            [k for _, k in job.rows],
-            notes,
-        )
-    except Exception as e:  # noqa: BLE001 - keep crops when videos fail
-        feats = {}
-        errors.append(f"physics: {type(e).__name__}: {e}")
+    feats = {}
+    if job.physics:
+        try:
+            feats = physics.track_physics(
+                md,
+                clip,
+                job.data / "full" / "videos",
+                [k for _, k in job.rows],
+                notes,
+            )
+        except Exception as e:  # noqa: BLE001 - keep crops when videos fail
+            errors.append(f"physics: {type(e).__name__}: {e}")
     error = "; ".join(errors + notes)[:300] or None
     if clip is None:
         return [
@@ -86,6 +95,11 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
         ], error
     scale = thermal.kelvin_scale(clip.thermals[0])
     start = pd.Timestamp(clip.start_time).tz_convert("UTC").value / 1e9
+    background = (
+        crops.clip_background(clip.thermals, clip.ffc_frames)
+        if job.inputs == "v3"
+        else None
+    )
     out = []
     for i, k in job.rows:
         match = hdf5.match_track(clip.tracks, md["tracks"][k]["points"][0])
@@ -94,7 +108,18 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
             usable = crops.usable_regions(
                 match.regions, len(clip.thermals), clip.ffc_frames
             )
-            if len(usable):
+            want_crop = job.crop_rows is None or i in job.crop_rows
+            if len(usable) and job.inputs == "v3":
+                if want_crop or i in job.pool_rows:
+                    n = min(augment.V3.tube_frames, len(usable))
+                    full = crops.track_tube_v3(
+                        clip.thermals, usable, scale, background, n
+                    )
+                    if want_crop:
+                        crop = augment.eval_view(full, n, augment.V3).numpy()
+                    if i in job.pool_rows:
+                        tube = full
+            elif len(usable):
                 crop = crops.track_crops(
                     clip.thermals, usable, scale, N_CROP_FRAMES, CROP_SIDE
                 )
@@ -124,6 +149,26 @@ def main() -> None:
     )
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument(
+        "--inputs",
+        choices=sorted(augment.GEOMETRIES),
+        default="grey",
+        help="grey: the published single-channel ΔT crops and tubes; v3: "
+        "three-channel scale-adaptive ones (crops.track_tube_v3)",
+    )
+    ap.add_argument(
+        "--crop-rows",
+        choices=["all", "official-test"],
+        default="all",
+        help="tracks to write inference crops for; official-test keeps a v3 "
+        "crops.npy sparse on disk (other rows stay zero)",
+    )
+    ap.add_argument(
+        "--no-physics",
+        action="store_true",
+        help="skip the physics features (they read the MP4 videos); "
+        "physics.parquet then holds only `t`",
+    )
+    ap.add_argument(
         "--max-error-frac",
         type=float,
         default=0.01,
@@ -138,13 +183,26 @@ def main() -> None:
     pool = splits.training_pool(tracks, args.pool)
     tube_index = {int(r): j for j, r in enumerate(pool)}
     n = len(tracks)
+    v3 = args.inputs == "v3"
+    channels = (3,) if v3 else ()
     crop_mm = np.lib.format.open_memmap(
         args.run / "crops.npy",
         mode="w+",
         dtype=np.uint8,
-        shape=(n, N_CROP_FRAMES, CROP_SIDE, CROP_SIDE),
+        shape=(n, N_CROP_FRAMES, *channels, CROP_SIDE, CROP_SIDE),
     )
-    tube_shape = (augment.TUBE_FRAMES, augment.TUBE_SIDE, augment.TUBE_SIDE)
+    geometry = augment.GEOMETRIES[args.inputs]
+    tube_shape = (
+        geometry.tube_frames,
+        *channels,
+        geometry.tube_side,
+        geometry.tube_side,
+    )
+    crop_rows = (
+        None
+        if args.crop_rows == "all"
+        else frozenset(splits.test_rows(tracks, "official").tolist())
+    )
     tube_mm = np.lib.format.open_memmap(
         args.run / "tubes.npy",
         mode="w+",
@@ -161,6 +219,9 @@ def main() -> None:
             int(c),
             list(zip(g.index, g["track"].astype(int), strict=True)),
             frozenset(set(g.index) & tube_index.keys()),
+            None if crop_rows is None else frozenset(set(g.index) & crop_rows),
+            args.inputs,
+            not args.no_physics,
         )
         for c, g in tracks.groupby("clip")
     ]
@@ -183,6 +244,9 @@ def main() -> None:
     crop_mm.flush()
     tube_mm.flush()
     np.save(args.run / "matched.npy", matched)
+    (args.run / "crop_rows.json").write_text(
+        json.dumps({"crop_rows": args.crop_rows, "inputs": args.inputs})
+    )
     np.save(args.run / "tube_len.npy", tube_len)
     np.save(args.run / "tube_rows.npy", pool)
     table = pd.DataFrame(feats, columns=list(physics.PHYSICS_COLUMNS))

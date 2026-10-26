@@ -82,3 +82,126 @@ def box_pixels(
     xs = min(max(x1, 0), width)
     xe = min(max(x1 + 1, x2, 0), width)
     return frame[..., ys:ye, xs:xe]
+
+
+V3_VIEW = 48
+V3_TUBE_SIDE = 56
+V3_MIN_WINDOW = 48
+V3_BOX_SCALE = 1.4
+STRETCH_FLOOR_K = 0.5
+BACKGROUND_FRAMES = 100
+
+
+def clip_background(
+    thermals: np.ndarray, skip_frames: np.ndarray
+) -> np.ndarray:
+    """Per-pixel median of up to `BACKGROUND_FRAMES` evenly spaced frames.
+
+    Args:
+        thermals: Raw uint16 frames (n_frames, height, width).
+        skip_frames: Frames to leave out (flat-field corrections), unless no
+            other frames remain.
+
+    Returns:
+        float32 (height, width) background in raw units.
+    """
+    keep = np.setdiff1d(np.arange(len(thermals)), skip_frames)
+    if not len(keep):
+        keep = np.arange(len(thermals))
+    n = min(BACKGROUND_FRAMES, len(keep))
+    pick = keep[np.linspace(0, len(keep) - 1, n).round().astype(int)]
+    return np.median(thermals[pick].astype(np.float32), axis=0)
+
+
+def track_window(regions: np.ndarray) -> float:
+    """Side in frame pixels that the view covers for a track.
+
+    At least `V3_MIN_WINDOW` (small animals keep their native scale), else
+    `V3_BOX_SCALE` times the track's median box side, so large animals fit.
+    """
+    sides = np.maximum(
+        regions[:, 2] - regions[:, 0], regions[:, 3] - regions[:, 1]
+    )
+    return max(float(V3_MIN_WINDOW), V3_BOX_SCALE * float(np.median(sides)))
+
+
+def _cut(
+    image: np.ndarray, cx: float, cy: float, span: int, fill: float
+) -> np.ndarray:
+    """A span x span window centred on (cx, cy), filled with `fill` outside."""
+    height, width = image.shape
+    x0 = int(round(cx - span / 2))
+    y0 = int(round(cy - span / 2))
+    out = np.full((span, span), fill, np.float32)
+    xs, ys = max(x0, 0), max(y0, 0)
+    xe, ye = min(x0 + span, width), min(y0 + span, height)
+    if xe > xs and ye > ys:
+        out[ys - y0 : ye - y0, xs - x0 : xe - x0] = image[ys:ye, xs:xe]
+    return out
+
+
+def track_tube_v3(
+    thermals: np.ndarray,
+    regions: np.ndarray,
+    scale: float,
+    background: np.ndarray,
+    n_out: int,
+    side: int = V3_TUBE_SIDE,
+) -> np.ndarray:
+    """Three-channel tube around a track, for the v3 inputs.
+
+    The tube covers `track_window(regions)` x side / V3_VIEW frame pixels
+    around each box centre, padded (not shifted) past the frame edge, so its
+    centre `V3_VIEW` px is the view. Channels:
+
+    0. ΔT above the frame median on the fixed `thermal.delta_t` scale;
+    1. the same ΔT stretched per track: median to 99.5th percentile over the
+       tube maps to 0–255, with a range of at least `STRETCH_FLOOR_K`;
+    2. warmth above the clip background (`clip_background`), each taken
+       relative to its own median so whole-frame drift cancels, stretched
+       per track from 0 to its 99.5th percentile (at least
+       `STRETCH_FLOOR_K`).
+
+    Args:
+        thermals: Raw uint16 frames (n_frames, height, width).
+        regions: Usable track boxes, from `usable_regions`.
+        scale: Raw units per kelvin.
+        background: Output of `clip_background`.
+        n_out: Frames to sample along the track.
+        side: Tube side in pixels.
+
+    Returns:
+        uint8 (n_out, 3, side, side).
+
+    Raises:
+        ValueError: If `regions` is empty.
+    """
+    import cv2
+
+    if not len(regions):
+        raise ValueError("track has no usable boxes")
+    span = max(side, int(round(track_window(regions) * side / V3_VIEW)))
+    interp = cv2.INTER_AREA if span > side else cv2.INTER_LINEAR
+    background = background - np.median(background)
+    pick = np.linspace(0, len(regions) - 1, n_out).round().astype(int)
+    dt = np.empty((n_out, side, side), np.float32)
+    warm = np.empty((n_out, side, side), np.float32)
+    for i, (x1, y1, x2, y2, frame) in enumerate(regions[pick, :5]):
+        f = thermals[frame].astype(np.float32)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        d = (f - np.median(f)) / scale
+        m = (f - np.median(f) - background) / scale
+        dt[i] = cv2.resize(
+            _cut(d, cx, cy, span, 0.0), (side, side), interpolation=interp
+        )
+        warm[i] = cv2.resize(
+            _cut(m, cx, cy, span, 0.0), (side, side), interpolation=interp
+        )
+    fixed = (dt - thermal.DT_LO_K) / (thermal.DT_HI_K - thermal.DT_LO_K)
+    lo = float(np.median(dt))
+    stretched = (dt - lo) / max(
+        float(np.percentile(dt, 99.5)) - lo, STRETCH_FLOOR_K
+    )
+    motion = warm / max(float(np.percentile(warm, 99.5)), STRETCH_FLOOR_K)
+    out = np.stack([fixed, stretched, motion], axis=1)
+    return np.round(np.clip(out, 0.0, 1.0) * 255).astype(np.uint8)
