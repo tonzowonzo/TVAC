@@ -1,7 +1,11 @@
 """Full-token attentive classification head."""
 
+from collections.abc import Sequence
+
 import torch
 from torch import nn
+
+PHYSICS_DROPOUT = 0.2
 
 
 class TokenHead(nn.Module):
@@ -15,7 +19,9 @@ class TokenHead(nn.Module):
     (statistics set by `set_physics_norm` and saved with the weights),
     missing values zeroed with a mask, embedded by a small MLP. In training
     the token is replaced by a learned "no physics" token with probability
-    `physics_dropout`; a track with no features at all always gets it.
+    `physics_dropout`, and each feature group is marked missing with
+    probability `physics_group_dropout`; a track with no features at all
+    always gets the "no physics" token.
     """
 
     def __init__(
@@ -25,7 +31,9 @@ class TokenHead(nn.Module):
         d_in: int = 768,
         d: int = 256,
         n_physics: int = 0,
-        physics_dropout: float = 0.2,
+        physics_dropout: float = PHYSICS_DROPOUT,
+        physics_groups: Sequence[int] | None = None,
+        physics_group_dropout: float = 0.0,
     ) -> None:
         """Initialises the head.
 
@@ -36,6 +44,13 @@ class TokenHead(nn.Module):
             d: Head width.
             n_physics: Physics features per track (0: no physics token).
             physics_dropout: Training probability of hiding the token.
+            physics_groups: Group index of each physics feature.
+            physics_group_dropout: Training probability of marking a group's
+                features missing, per track and group.
+
+        Raises:
+            ValueError: If `physics_groups` does not give one group per
+                feature, or group dropout is on without it.
         """
         super().__init__()
         self.inp = nn.Sequential(
@@ -55,6 +70,16 @@ class TokenHead(nn.Module):
             nn.LayerNorm(d), nn.Dropout(0.2), nn.Linear(d, n_classes)
         )
         self.n_physics, self.physics_dropout = n_physics, physics_dropout
+        self.physics_group_dropout = physics_group_dropout
+        if physics_groups is not None and len(physics_groups) != n_physics:
+            raise ValueError("physics_groups needs one group per feature")
+        if physics_group_dropout > 0 and physics_groups is None:
+            raise ValueError("group dropout needs one group per feature")
+        groups = torch.as_tensor(
+            [] if physics_groups is None else physics_groups, dtype=torch.long
+        )
+        self.register_buffer("physics_groups", groups, persistent=False)
+        self.n_groups = int(groups.max()) + 1 if len(groups) else 0
         if n_physics:
             self.register_buffer("phys_center", torch.zeros(n_physics))
             self.register_buffer("phys_scale", torch.ones(n_physics))
@@ -93,6 +118,10 @@ class TokenHead(nn.Module):
         missing = self.phys_missing.expand(n, -1, -1)
         x = self._signed_log(physics.float().to(self.phys_center.device))
         known = torch.isfinite(x)
+        if self.training and self.physics_group_dropout > 0:
+            drop = torch.rand(n, self.n_groups, device=x.device)
+            keep = drop >= self.physics_group_dropout
+            known = known & keep[:, self.physics_groups]
         z = ((x - self.phys_center) / self.phys_scale).clamp(-5, 5)
         z = torch.where(known, z, torch.zeros_like(z))
         tok = (

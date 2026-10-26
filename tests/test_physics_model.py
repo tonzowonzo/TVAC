@@ -40,3 +40,22 @@ def test_recorded_token_columns_round_trip_through_npz(tmp_path):
         assert physics.recorded_token_columns(z) == physics.TOKEN_COLUMNS
     with np.load(tmp_path / "old.npz") as z:
         assert physics.recorded_token_columns(z) == ()
+
+
+def test_feature_groups_cover_every_physics_column_once():
+    from tvac.features import physics
+
+    grouped = [c for cols in physics.FEATURE_GROUPS.values() for c in cols]
+    assert sorted(grouped) == sorted(physics.PHYSICS_COLUMNS)
+    ids = physics.group_ids(physics.TOKEN_COLUMNS)
+    assert len(ids) == len(physics.TOKEN_COLUMNS)
+    names = list(physics.FEATURE_GROUPS)
+    assert names[ids[physics.TOKEN_COLUMNS.index("hdf_hour_sin")]] == "time"
+    assert names[ids[physics.TOKEN_COLUMNS.index("area_med")]] == "shape"
+
+
+def test_old_tracker_from_mass():
+    from tvac.features import physics
+
+    f = pd.DataFrame({"hdf_mass_med": [0.0, 1.0, 2.0, 28.0, np.nan]})
+    assert physics.old_tracker(f).tolist() == [True, False, False, False, False]
