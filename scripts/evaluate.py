@@ -48,7 +48,7 @@ def main() -> None:
         default="published",
         help="published: the LightGBM settings and 81 features of the "
         "published tables; tuned: smaller trees, more of them, on "
-        "physics.TOKEN_COLUMNS (without the recording month, which identifies "
+        "physics.SIDE_COLUMNS (without the recording month, which identifies "
         "cameras, and the clip's count of human-tagged tracks)",
     )
     ap.add_argument(
@@ -185,7 +185,7 @@ def main() -> None:
         w_grid = (1.0,)
     else:
         tuned = args.physics_model == "tuned"
-        cols = physics.TOKEN_COLUMNS if tuned else physics.PHYSICS_COLUMNS
+        cols = physics.SIDE_COLUMNS if tuned else physics.PHYSICS_COLUMNS
         x = feats[list(cols)]
         model = physics_model.PhysicsModel(
             params=physics_model.TUNED_PARAMS if tuned else physics_model.PARAMS

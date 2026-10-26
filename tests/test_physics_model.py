@@ -24,5 +24,6 @@ def test_tuned_settings_and_columns():
     assert m.models[0].get_params()["num_leaves"] == 31
     default = physics_model.PhysicsModel(n_seeds=1)
     assert default.models[0].get_params()["num_leaves"] == 63
-    assert set(physics.NOT_IN_TOKEN) <= set(physics.PHYSICS_COLUMNS)
-    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2
+    assert set(physics.CAMERA_SHORTCUTS) <= set(physics.PHYSICS_COLUMNS)
+    assert len(physics.SIDE_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2
+    assert "hdf_mass_med" in physics.SIDE_COLUMNS

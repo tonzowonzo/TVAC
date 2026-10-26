@@ -321,7 +321,7 @@ def test_physics_model_settings_reach_the_fit(tmp_path, monkeypatch):
     (tmp_path / "b").mkdir()
     out = _evaluate(_run(tmp_path / "a", "hdf5"), "--physics-model", "tuned")
     assert out["conventions"]["physics_model"] == "tuned"
-    assert seen["columns"] == list(physics.TOKEN_COLUMNS)
+    assert seen["columns"] == list(physics.SIDE_COLUMNS)
     assert seen["leaves"] == 31
     _evaluate(_run(tmp_path / "b", "hdf5"))
     assert seen["columns"] == list(physics.PHYSICS_COLUMNS)
