@@ -77,8 +77,27 @@ HEAT_COLUMNS = (
     "hdf_ffc_frac",
 )
 PHYSICS_COLUMNS = MOTION_COLUMNS + BLOB_COLUMNS + HEAT_COLUMNS
-NOT_IN_TOKEN = ("hdf_month", "n_tracks_clip")
+NOT_IN_SIDE = ("hdf_month", "n_tracks_clip")
+SIDE_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_SIDE)
+# Tracker-version artefacts (mass ~1 on old clips) and place/season proxies.
+NOT_IN_TOKEN = NOT_IN_SIDE + (
+    "hdf_mass_med",
+    "hdf_mass_p90",
+    "hdf_mass_cv",
+    "hdf_box_w_med",
+    "hdf_box_h_med",
+    "hdf_box_aspect_med",
+    "hdf_t_abs_max_c",
+    "hdf_ambient_c",
+)
 TOKEN_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_TOKEN)
+
+
+def recorded_token_columns(record: Any) -> tuple[str, ...]:
+    """The physics token columns a `*_val_probs.npz` records (() if none)."""
+    if "physics_columns" not in record:
+        return ()
+    return tuple(str(c) for c in record["physics_columns"])
 
 
 def clip_physics(

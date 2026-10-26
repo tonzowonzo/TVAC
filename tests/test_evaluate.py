@@ -279,6 +279,18 @@ def test_params_from_refuses_another_checkpoint(tmp_path, capsys):
     assert "checkpoint ft2" in err
 
 
+def test_params_from_refuses_another_physics_token(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    assert scores["conventions"]["physics_columns"] is None
+    scores["conventions"]["physics_columns"] = ["hdf_mass_med"]
+    donor = validated / "token_scores.json"
+    donor.write_text(json.dumps(scores))
+    err = _refused(final, capsys, "--params-from", str(donor))
+    assert "physics token" in err
+
+
 def test_no_trust_is_refused_only_when_the_donor_gate_is_on(tmp_path, capsys):
     validated, final = _two_runs(tmp_path)
     _evaluate(validated)
@@ -321,7 +333,7 @@ def test_physics_model_settings_reach_the_fit(tmp_path, monkeypatch):
     (tmp_path / "b").mkdir()
     out = _evaluate(_run(tmp_path / "a", "hdf5"), "--physics-model", "tuned")
     assert out["conventions"]["physics_model"] == "tuned"
-    assert seen["columns"] == list(physics.TOKEN_COLUMNS)
+    assert seen["columns"] == list(physics.SIDE_COLUMNS)
     assert seen["leaves"] == 31
     _evaluate(_run(tmp_path / "b", "hdf5"))
     assert seen["columns"] == list(physics.PHYSICS_COLUMNS)

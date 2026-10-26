@@ -24,5 +24,19 @@ def test_tuned_settings_and_columns():
     assert m.models[0].get_params()["num_leaves"] == 31
     default = physics_model.PhysicsModel(n_seeds=1)
     assert default.models[0].get_params()["num_leaves"] == 63
+    assert set(physics.NOT_IN_SIDE) <= set(physics.PHYSICS_COLUMNS)
     assert set(physics.NOT_IN_TOKEN) <= set(physics.PHYSICS_COLUMNS)
-    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2
+    assert len(physics.SIDE_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2
+    assert "hdf_mass_med" in physics.SIDE_COLUMNS
+
+
+def test_recorded_token_columns_round_trip_through_npz(tmp_path):
+    from tvac.features import physics
+
+    cols = np.array(physics.TOKEN_COLUMNS, dtype=str)
+    np.savez(tmp_path / "token.npz", physics_columns=cols)
+    np.savez(tmp_path / "old.npz", P=np.zeros(1))
+    with np.load(tmp_path / "token.npz") as z:
+        assert physics.recorded_token_columns(z) == physics.TOKEN_COLUMNS
+    with np.load(tmp_path / "old.npz") as z:
+        assert physics.recorded_token_columns(z) == ()

@@ -60,13 +60,19 @@ def main() -> None:
     if "phys_center" in ckpt_head:
         feats = pd.read_parquet(args.run / "physics.parquet")
         cols = list(physics.TOKEN_COLUMNS)
-        if len(feats) != len(tracks) or ckpt_head["phys_center"].shape[
-            0
-        ] != len(cols):
+        val_file = args.run / f"{args.checkpoint}_val_probs.npz"
+        recorded = ()
+        if val_file.exists():
+            with np.load(val_file) as z:
+                recorded = physics.recorded_token_columns(z)
+        if recorded != physics.TOKEN_COLUMNS:
             ap.error(
-                "physics.parquet does not match the track table or the "
-                "checkpoint"
+                f"{args.checkpoint} was trained on another physics token "
+                f"feature set ({ckpt_head['phys_center'].shape[0]} features, "
+                f"now {len(cols)}); retrain it"
             )
+        if len(feats) != len(tracks):
+            ap.error("physics.parquet does not match the track table")
         phys = feats[cols].to_numpy(np.float32)
     head = head_lib.TokenHead(
         len(classes.CLASSES),

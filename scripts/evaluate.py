@@ -48,7 +48,7 @@ def main() -> None:
         default="published",
         help="published: the LightGBM settings and 81 features of the "
         "published tables; tuned: smaller trees, more of them, on "
-        "physics.TOKEN_COLUMNS (without the recording month, which identifies "
+        "physics.SIDE_COLUMNS (without the recording month, which identifies "
         "cameras, and the clip's count of human-tagged tracks)",
     )
     ap.add_argument(
@@ -97,6 +97,7 @@ def main() -> None:
         ap.error(
             "the model already uses the physics features; pass --no-physics"
         )
+    token_columns = list(physics.recorded_token_columns(val)) or None
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
@@ -144,6 +145,11 @@ def main() -> None:
                 f"{args.params_from} was tuned with --physics-model "
                 f"{donor_model}; pass the same setting"
             )
+        if donor_conv.get("physics_columns") != token_columns:
+            ap.error(
+                f"{args.params_from} was tuned on a model with another "
+                "physics token feature set"
+            )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
                 f"{args.params_from} is for checkpoint "
@@ -185,7 +191,7 @@ def main() -> None:
         w_grid = (1.0,)
     else:
         tuned = args.physics_model == "tuned"
-        cols = physics.TOKEN_COLUMNS if tuned else physics.PHYSICS_COLUMNS
+        cols = physics.SIDE_COLUMNS if tuned else physics.PHYSICS_COLUMNS
         x = feats[list(cols)]
         model = physics_model.PhysicsModel(
             params=physics_model.TUNED_PARAMS if tuned else physics_model.PARAMS
@@ -285,6 +291,7 @@ def main() -> None:
                     if args.no_physics
                     else args.physics_model,
                     checkpoint=args.checkpoint,
+                    physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None
                     else not args.no_trust,

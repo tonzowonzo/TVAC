@@ -520,10 +520,28 @@ def test_training_step_reaches_the_physics_layers(tiny):
     assert p.shape == (4, 3) and np.allclose(p.sum(1), 1, atol=1e-4)
 
 
-def test_physics_token_leaves_out_month_and_tagged_track_count():
+def test_physics_token_leaves_out_camera_tracker_and_place_proxies():
     from tvac.features import physics
 
-    assert "hdf_month" not in physics.TOKEN_COLUMNS
-    assert "n_tracks_clip" not in physics.TOKEN_COLUMNS
-    assert "start_t" in physics.TOKEN_COLUMNS
-    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 2
+    for c in (
+        "hdf_month",
+        "n_tracks_clip",
+        "hdf_mass_med",
+        "hdf_mass_p90",
+        "hdf_mass_cv",
+        "hdf_box_w_med",
+        "hdf_box_h_med",
+        "hdf_box_aspect_med",
+        "hdf_t_abs_max_c",
+        "hdf_ambient_c",
+    ):
+        assert c not in physics.TOKEN_COLUMNS
+    for c in (
+        "start_t",
+        "hdf_hour_sin",
+        "hdf_dt_max_med",
+        "bw_med",
+        "area_med",
+    ):
+        assert c in physics.TOKEN_COLUMNS
+    assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 10
