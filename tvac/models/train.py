@@ -135,8 +135,29 @@ class TubeDataset(torch.utils.data.Dataset):
         return view, int(self.labels[i])
 
 
-def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:
-    """Per-track sampling weight 1/√(class count) · 1/√(site-class count)."""
+ERA_CAP = 4.0
+
+
+def sampling_weights(
+    labels: np.ndarray,
+    sites: np.ndarray,
+    old: np.ndarray | None = None,
+    era_cap: float = ERA_CAP,
+) -> np.ndarray:
+    """Per-track sampling weight 1/√(class count) · 1/√(site-class count).
+
+    Args:
+        labels: Class index per track.
+        sites: Site per track.
+        old: Old-tracker flag per track; if given, each class's weight is
+            split evenly between old- and new-tracker tracks, with the
+            per-track factor capped to [1/era_cap, era_cap] and each class's
+            total weight unchanged.
+        era_cap: Largest factor era balancing applies.
+
+    Returns:
+        Weight per track.
+    """
     class_n = np.bincount(labels)[labels]
     site_codes = pd.factorize(sites)[0]
     _, inverse, counts = np.unique(
@@ -145,7 +166,18 @@ def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:
         return_inverse=True,
         return_counts=True,
     )
-    return 1 / np.sqrt(class_n) / np.sqrt(counts[inverse.ravel()])
+    w = 1 / np.sqrt(class_n) / np.sqrt(counts[inverse.ravel()])
+    if old is None:
+        return w
+    out = w.copy()
+    for c in np.unique(labels):
+        m = labels == c
+        share = (w[m] * old[m]).sum() / w[m].sum()
+        if 0 < share < 1:
+            f = np.where(old[m], 0.5 / share, 0.5 / (1 - share))
+            v = w[m] * np.clip(f, 1 / era_cap, era_cap)
+            out[m] = v * w[m].sum() / v.sum()
+    return out
 
 
 def class_loss_weights(labels: np.ndarray, n_classes: int) -> torch.Tensor:

@@ -72,6 +72,26 @@ def test_sampling_weights():
     np.testing.assert_allclose(w, expected)
 
 
+def test_era_balancing_splits_each_class_evenly_within_the_cap():
+    labels = np.array([0] * 10 + [1] * 4)
+    sites = np.arange(14)
+    old = np.array([True] + [False] * 9 + [True, True, False, False])
+    w = train.sampling_weights(labels, sites, old, era_cap=100)
+    for c in (0, 1):
+        m = labels == c
+        assert w[m & old].sum() == pytest.approx(w[m & ~old].sum())
+    capped = train.sampling_weights(labels, sites, old, era_cap=2)
+    base = train.sampling_weights(labels, sites)
+    ratio = (capped / base)[labels == 0]
+    np.testing.assert_allclose(ratio / ratio[1], [2 / (5 / 9)] + [1] * 9)
+    for c in (0, 1):
+        m = labels == c
+        assert capped[m].sum() == pytest.approx(base[m].sum())
+    np.testing.assert_allclose(capped[labels == 1], base[labels == 1])
+    one_era = train.sampling_weights(labels, sites, np.zeros(14, bool))
+    np.testing.assert_allclose(one_era, base)
+
+
 def test_class_loss_weights_reject_empty_class():
     with pytest.raises(ValueError, match="without tracks"):
         train.class_loss_weights(np.array([0, 0, 2]), 3)

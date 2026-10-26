@@ -128,6 +128,13 @@ def main() -> None:
         help="training probability of marking each physics feature group "
         "(physics.FEATURE_GROUPS) missing, per track",
     )
+    ap.add_argument(
+        "--balance-era",
+        action="store_true",
+        help="sample old- and new-tracker tracks of each class equally "
+        "(physics.old_tracker; per-track factor capped at "
+        f"{train.ERA_CAP:g}x); needs physics.parquet",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
@@ -190,6 +197,7 @@ def main() -> None:
                 ("physics_token", False),
                 ("physics_dropout", 0.2),
                 ("physics_group_dropout", 0.0),
+                ("balance_era", False),
             ):
                 used = z[key].item() if key in z else default
                 if str(used) != str(getattr(args, key)):
@@ -239,7 +247,13 @@ def main() -> None:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
 
     ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
-    weights = train.sampling_weights(labels[tr], sites[tr])
+    old = None
+    if args.balance_era:
+        mass = pd.read_parquet(
+            args.run / "physics.parquet", columns=["hdf_mass_med"]
+        )
+        old = physics.old_tracker(mass)[rows][tr]
+    weights = train.sampling_weights(labels[tr], sites[tr], old)
     sampler = torch.utils.data.WeightedRandomSampler(
         weights,
         len(tr),
@@ -343,6 +357,7 @@ def main() -> None:
             ),
             physics_dropout=args.physics_dropout,
             physics_group_dropout=args.physics_group_dropout,
+            balance_era=args.balance_era,
         )
         result = {
             "phase": args.phase,

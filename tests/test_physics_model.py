@@ -52,3 +52,10 @@ def test_feature_groups_cover_every_physics_column_once():
     names = list(physics.FEATURE_GROUPS)
     assert names[ids[physics.TOKEN_COLUMNS.index("hdf_hour_sin")]] == "time"
     assert names[ids[physics.TOKEN_COLUMNS.index("area_med")]] == "shape"
+
+
+def test_old_tracker_from_mass():
+    from tvac.features import physics
+
+    f = pd.DataFrame({"hdf_mass_med": [1.0, 2.0, 2.5, 28.0, np.nan]})
+    assert physics.old_tracker(f).tolist() == [True, True, False, False, False]
