@@ -2,7 +2,9 @@
 
 Clip pooling and visit smoothing see only the test tracks of the split being
 scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
-track in both splits can get two different calls.
+track in both splits can get two different calls. The official test split is
+scored whole ("cacophony") and as its camera-disjoint halves
+("cacophony-dev" for choosing settings, "cacophony-heldout" for reporting).
 
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
@@ -174,7 +176,9 @@ def main() -> None:
         and json.loads(crop_info.read_text())["crop_rows"] != "all"
     ):
         ap.error("this run has inference crops for official-test tracks only")
-    splits_to_score = ["official"] + (["ours"] if args.our_split else [])
+    splits_to_score = ["official", "official-dev", "official-heldout"] + (
+        ["ours"] if args.our_split else []
+    )
     for name in splits_to_score:
         try:
             splits.check_scorable(tracks, pool, matched, test["rows"], name)
@@ -232,9 +236,11 @@ def main() -> None:
     insect = classes.CLASSES.index("insect")
     out = []
     for split in splits_to_score:
-        name = "cacophony" if split == "official" else split
+        name = split.replace("official", "cacophony")
         in_split = np.isin(rows, splits.test_rows(tracks, split))
         r = rows[in_split]
+        if not len(r):
+            continue
         pred = fuse.predict(
             params,
             test["P"][in_split],
@@ -256,9 +262,10 @@ def main() -> None:
         )
         m = y[r] >= 0
         yt, pt = y[r][m], pred[m]
-        if name == "cacophony":
+        on_caco = name.startswith("cacophony")
+        if on_caco:
             pt = metrics.fold_insect(pt, insect, fp)
-        cls = caco if name == "cacophony" else np.unique(yt)
+        cls = caco if on_caco else np.unique(yt)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
         per_class = {
             classes.CLASSES[c]: round(100 * float((pt[yt == c] == c).mean()), 1)

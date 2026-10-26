@@ -179,6 +179,36 @@ def test_test_rows_drop_the_wallaby_sites_from_ours():
     assert splits.test_rows(t, "both").tolist() == [1, 3, 4]
 
 
+def test_official_halves_split_the_official_test_by_clip():
+    dev = sorted(splits.official_test_dev_clips())[:2]
+    t = pd.DataFrame(
+        {
+            "clip": [dev[0], dev[0], dev[1], -1, -2, dev[1]],
+            "site": 0,
+            "test": False,
+            "official": ["test", "test", "test", "test", "test", "train"],
+        }
+    )
+    assert splits.test_rows(t, "official-dev").tolist() == [0, 1, 2]
+    assert splits.test_rows(t, "official-heldout").tolist() == [3, 4]
+    assert splits.test_rows(t, "official").tolist() == [0, 1, 2, 3, 4]
+
+
+def test_official_halves_are_camera_disjoint_and_balanced(track_table):
+    t = track_table
+    dev = splits.test_rows(t, "official-dev")
+    held = splits.test_rows(t, "official-heldout")
+    assert not np.intersect1d(dev, held).size
+    assert (
+        np.union1d(dev, held).tolist()
+        == splits.test_rows(t, "official").tolist()
+    )
+    named_dev = set(t["site"].iloc[dev]) - {0}
+    named_held = set(t["site"].iloc[held]) - {0}
+    assert not named_dev & named_held
+    assert 0.45 < len(dev) / (len(dev) + len(held)) < 0.55
+
+
 def test_published_pools_and_validation_sets(track_table):
     expected = {
         "both-train": (88439, "frozen-v2", 13279),

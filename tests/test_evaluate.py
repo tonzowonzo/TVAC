@@ -143,6 +143,7 @@ def test_hdf5_labels_are_scored_and_unlabelled_tracks_stay_in_the_output(
     out = _evaluate(run, "--no-physics", "--labels", "hdf5")
     assert out["scores"]["cacophony"] == pytest.approx(100.0)
     preds = pd.read_parquet(run / "ft1_preds.parquet")
+    preds = preds[preds["split"] == "cacophony"]
     assert (preds["label"] == -1).sum() == 3
     assert (preds.loc[preds["label"] == -1, "pred"] == C.index("possum")).all()
 
@@ -289,6 +290,41 @@ def test_params_from_refuses_another_physics_token(tmp_path, capsys):
     donor.write_text(json.dumps(scores))
     err = _refused(final, capsys, "--params-from", str(donor))
     assert "physics token" in err
+
+
+def test_official_halves_are_pooled_and_scored_on_their_own_tracks(
+    tmp_path, monkeypatch
+):
+    from tvac.data import splits
+
+    run = _run(tmp_path, "hdf5")
+    t = pd.read_parquet(run / "tracks.parquet")
+    test = t[t["official"] == "test"]
+    dev = set(test.loc[test["label"] == "bird", "clip"])
+    monkeypatch.setattr(splits, "official_test_dev_clips", lambda: dev)
+    out = _evaluate(run)
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    by_split = preds.groupby("split")["row"].agg(set)
+
+    def rows_of(clips):
+        return set(np.flatnonzero(t["clip"].isin(clips)))
+
+    test_rows = set(test.index)
+    assert by_split["cacophony-dev"] == rows_of(dev)
+    assert by_split["cacophony-heldout"] == test_rows - rows_of(dev)
+    assert by_split["cacophony"] == test_rows
+    assert {"cacophony", "cacophony-dev", "cacophony-heldout"} <= set(
+        out["scores"]
+    )
+
+
+def test_an_empty_official_half_is_not_scored(tmp_path, monkeypatch):
+    from tvac.data import splits
+
+    monkeypatch.setattr(splits, "official_test_dev_clips", frozenset)
+    out = _evaluate(_run(tmp_path, "hdf5"))
+    assert "cacophony-dev" not in out["scores"]
+    assert "cacophony-heldout" in out["scores"]
 
 
 def test_no_trust_is_refused_only_when_the_donor_gate_is_on(tmp_path, capsys):

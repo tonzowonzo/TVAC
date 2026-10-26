@@ -7,6 +7,18 @@ Two test splits are used:
 * **official**: LILA's `new-zealand-wildlife-thermal-imaging-splits.json`,
   assigned by clip. It is not site-disjoint.
 
+The official test split is also cut into two camera-disjoint halves,
+**official-dev** (for choosing checkpoints, recipes and post-processing) and
+**official-heldout** (for reporting), frozen in
+`split_files/official_test_dev_clips.csv.gz`. Clips were linked when they
+share a named site or their background fingerprints (mean of the first and
+last frame, 32 × 24, standardised) correlate ≥ 0.93; whole linked groups
+were assigned by a seeded greedy that balances tracks per class, sensor and
+location-less clips. No dev clip has a held-out clip correlating ≥ 0.93
+(a random clip-level halving has 68%). Penguin (5 camera groups) and vehicle
+cannot be balanced: 123/7 and 385/68 tracks. Three location-less cameras
+whose bird errors were studied on the whole test set are forced into dev.
+
 The validation splits used by the published models are frozen in
 `split_files/val_<model>.csv.gz` because the code that made them iterated
 over a Python set and so depended on the process's hash seed.
@@ -220,16 +232,36 @@ def training_pool(tracks: pd.DataFrame, pool: Pool) -> np.ndarray:
     return np.where(keep.to_numpy())[0]
 
 
-TestSplit = Literal["official", "ours", "both"]
+TestSplit = Literal[
+    "official", "official-dev", "official-heldout", "ours", "both"
+]
+
+
+@functools.cache
+def official_test_dev_clips() -> frozenset[int]:
+    """Clips of the official test split's dev half."""
+    with _split_file("official_test_dev_clips.csv.gz").open("rb") as f:
+        df = pd.read_csv(f, compression="gzip")
+    return frozenset(df["clip"].tolist())
 
 
 def test_rows(tracks: pd.DataFrame, split: TestSplit) -> np.ndarray:
-    """Test rows of the official split, ours (minus excluded sites), or both."""
+    """Test rows of the official split or a half of it, ours, or both.
+
+    Ours leaves out the excluded wallaby sites.
+    """
     official = (tracks["official"] == "test").to_numpy()
+    dev = tracks["clip"].isin(official_test_dev_clips()).to_numpy()
     ours = (
         tracks["test"] & ~tracks["site"].isin(evaluation_excluded_sites())
     ).to_numpy()
-    mask = {"official": official, "ours": ours, "both": official | ours}[split]
+    mask = {
+        "official": official,
+        "official-dev": official & dev,
+        "official-heldout": official & ~dev,
+        "ours": ours,
+        "both": official | ours,
+    }[split]
     return np.where(mask)[0]
 
 
@@ -301,7 +333,7 @@ def check_scorable(
         pool: Rows the model trained or validated on.
         matched: Bool per row: the track has an input crop.
         predicted: Rows with test predictions.
-        split: "official" or "ours".
+        split: A test split.
 
     Raises:
         ValueError: If the model trained on tracks of that split (only
