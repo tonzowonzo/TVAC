@@ -11,6 +11,7 @@ import pytest
 
 from tvac.data import classes
 from tvac.data import metadata
+from tvac.evaluation import metrics
 from tvac.features import physics
 
 C = classes.CLASSES
@@ -398,9 +399,16 @@ def _capture_tune(monkeypatch):
     seen = {}
     tune = fuse.tune
 
-    def spy(labels, p_vjepa, *args, **kwargs):
-        seen["labels"], seen["p"] = labels.copy(), p_vjepa.copy()
-        return tune(labels, p_vjepa, *args, **kwargs)
+    def spy(labels, p_vjepa, p_physics, tracks, *args, **kwargs):
+        seen.update(
+            labels=labels.copy(),
+            p=p_vjepa.copy(),
+            physics=p_physics.copy(),
+            clips=tracks["clip"].to_numpy().copy(),
+            classes=kwargs.get("classes"),
+            insect=kwargs.get("insect_class"),
+        )
+        return tune(labels, p_vjepa, p_physics, tracks, *args, **kwargs)
 
     monkeypatch.setattr(fuse, "tune", spy)
     return seen
@@ -425,13 +433,20 @@ def test_tune_on_dev_tunes_on_the_labelled_dev_tracks(tmp_path, monkeypatch):
     keep = rows[y[rows] >= 0]
     np.testing.assert_array_equal(seen["labels"], y[keep])
     probs = np.load(run / "ft1_test_probs.npz")
-    np.testing.assert_array_equal(
-        seen["p"], probs["P"][np.isin(probs["rows"], keep)]
-    )
+    order = np.argsort(probs["rows"])
+    picked = order[np.searchsorted(probs["rows"][order], keep)]
+    np.testing.assert_array_equal(seen["p"], probs["P"][picked])
+    t = pd.read_parquet(run / "tracks.parquet")
+    np.testing.assert_array_equal(seen["clips"], t["clip"].to_numpy()[keep])
+    assert seen["physics"].shape == seen["p"].shape
+    assert seen["classes"] == [C.index(c) for c in metrics.CACOPHONY_RECALL]
+    assert seen["insect"] == C.index("insect")
     assert out["conventions"]["tuned_on"] == "dev"
+    assert "cacophony-heldout" in out["scores"]
     _evaluate(run)
     val = np.load(run / "ft1_val_probs.npz")
     np.testing.assert_array_equal(seen["labels"], y[val["rows"]])
+    assert seen["classes"] is None and seen["insect"] is None
 
 
 def test_tune_on_dev_needs_no_validation_and_no_donor(tmp_path, monkeypatch):
@@ -440,6 +455,32 @@ def test_tune_on_dev_needs_no_validation_and_no_donor(tmp_path, monkeypatch):
     out = _evaluate(final, "--tune-on", "dev")
     assert out["conventions"]["tuned_on"] == "dev"
     assert out["conventions"]["params_from"] is None
+
+
+def test_a_dev_tuned_donor_is_recorded_and_flagged(
+    tmp_path, monkeypatch, capsys
+):
+    validated, final = _two_runs(tmp_path)
+    _with_dev(validated, monkeypatch)
+    _evaluate(validated, "--tune-on", "dev")
+    capsys.readouterr()
+    donor = str(validated / "ft1_scores.json")
+    out = _evaluate(final, "--params-from", donor)
+    assert out["conventions"]["tuned_on"] == "dev"
+    assert "include the tuning tracks" in capsys.readouterr().out
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    del scores["conventions"]["tuned_on"]
+    (validated / "old_scores.json").write_text(json.dumps(scores))
+    old = _evaluate(final, "--params-from", str(validated / "old_scores.json"))
+    assert old["conventions"]["tuned_on"] == "validation"
+
+
+def test_tune_on_dev_checks_the_dev_list(tmp_path, monkeypatch, capsys):
+    from tvac.data import splits
+
+    monkeypatch.setattr(splits, "official_test_dev_clips", frozenset)
+    err = _refused(_run(tmp_path, "hdf5"), capsys, "--tune-on", "dev")
+    assert "does not match this track table" in err
 
 
 def test_tune_on_dev_with_params_from_is_an_error(tmp_path, capsys):

@@ -103,9 +103,14 @@ def main() -> None:
         type=int,
         default=20,
         help="classes with fewer validation tracks are not scored when "
-        "tuning fusion (20 in the published runs)",
+        "tuning fusion on validation (20 in the published runs); tuning on "
+        "dev scores the reported Cacophony classes",
     )
     args = ap.parse_args()
+    if args.params_from and args.tune_on == "dev":
+        ap.error("--params-from and --tune-on dev both set the settings")
+    if args.tune_on == "dev":
+        args.score_heldout = True
     if args.no_physics and args.physics_model != "published":
         ap.error("--physics-model has no effect with --no-physics")
 
@@ -186,8 +191,6 @@ def main() -> None:
                 f"{args.params_from} has the confidence gate on "
                 f"(trust {donor_params.trust}); --no-trust cannot turn it off"
             )
-    if args.params_from and args.tune_on == "dev":
-        ap.error("--params-from and --tune-on dev both set the settings")
     if (
         not args.params_from
         and args.tune_on == "validation"
@@ -219,8 +222,7 @@ def main() -> None:
     splits_to_score = ["official", *halves] + (
         ["ours"] if args.our_split else []
     )
-    checked = splits_to_score + ["official-dev"] * (args.tune_on == "dev")
-    for name in checked:
+    for name in splits_to_score:
         try:
             splits.check_scorable(tracks, pool, matched, test["rows"], name)
         except ValueError as e:
@@ -249,6 +251,8 @@ def main() -> None:
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
+    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
+    insect = classes.CLASSES.index("insect")
     if donor_params is not None:
         params = donor_params
     else:
@@ -273,8 +277,17 @@ def main() -> None:
             min_tracks=args.min_val_tracks,
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
+            **(
+                dict(classes=caco, insect_class=insect)
+                if args.tune_on == "dev"
+                else {}
+            ),
         )
-    tuned_on = None if args.params_from else args.tune_on
+    tuned_on = (
+        donor_conv.get("tuned_on", "validation")
+        if donor_conv is not None
+        else args.tune_on
+    )
     source = (
         f"from {args.params_from}"
         if args.params_from
@@ -282,14 +295,18 @@ def main() -> None:
     )
     print(f"{source}: {params}")
     if tuned_on == "dev":
+        inside = [
+            s.replace("official", "cacophony")
+            for s in splits_to_score
+            if s != "official-heldout"
+        ]
         print(
-            "the cacophony and cacophony-dev scores include the tuning tracks"
+            f"tuned on the dev half: {', '.join(inside)} include the tuning "
+            "tracks; report cacophony-heldout"
         )
 
     rows = test["rows"]
     scores = {}
-    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
-    insect = classes.CLASSES.index("insect")
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -359,9 +376,7 @@ def main() -> None:
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,
-                    tuned_on=tuned_on
-                    if donor_conv is None
-                    else donor_conv.get("tuned_on", "validation"),
+                    tuned_on=tuned_on,
                 ),
             ),
             indent=1,

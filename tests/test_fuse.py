@@ -105,3 +105,24 @@ def test_tune_needs_a_class_with_enough_tracks():
     tracks = pd.DataFrame({"clip": np.arange(10), "site": 0, "t": np.nan})
     with pytest.raises(ValueError, match="at least 20"):
         fuse.tune(np.arange(10) % 3, p, p, tracks, np.zeros(3), FP)
+
+
+def test_tune_scores_the_given_classes_regardless_of_min_tracks():
+    labels = np.array([0, 0, 1, 1])
+    p = np.full((4, 3), 0.1)
+    p[np.arange(4), [0, 0, 1, 1]] = 0.8
+    tracks = pd.DataFrame({"clip": np.arange(4), "site": 1, "t": np.nan})
+    prior = np.zeros(3)
+    with pytest.raises(ValueError, match="tuning class"):
+        fuse.tune(labels, p, p, tracks, prior, 2, min_tracks=5, w_grid=(1.0,))
+    fuse.tune(
+        labels,
+        p,
+        p,
+        tracks,
+        prior,
+        2,
+        min_tracks=5,
+        w_grid=(1.0,),
+        classes=[0, 1],
+    )
