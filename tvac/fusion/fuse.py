@@ -16,6 +16,7 @@ the validation set and are not used.
 
 import dataclasses
 import itertools
+from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -120,20 +121,25 @@ def tune(
     min_tracks: int = 20,
     w_grid: tuple[float, ...] = W_GRID,
     trust_grid: tuple[float, ...] = TRUST_GRID,
+    classes: Sequence[int] | None = None,
+    insect_class: int | None = None,
 ) -> FusionParams:
     """Grid-searches w, b1, b2 (gate allowed), then τ × `trust`, for recall.
 
     Args:
-        labels: Validation class indices.
-        p_vjepa: Validation V-JEPA probabilities.
-        p_physics: Validation physics-model probabilities.
-        tracks: Validation tracks with `clip`, `site` and `t`.
+        labels: Class indices of the tuning tracks (validation or dev).
+        p_vjepa: Their V-JEPA probabilities.
+        p_physics: Their physics-model probabilities.
+        tracks: The tuning tracks with `clip`, `site` and `t`.
         prior: Output of `log_prior`.
         fp_class: Index of false-positive.
-        min_tracks: Classes with fewer validation tracks are not scored.
+        min_tracks: Classes with fewer tuning tracks are not scored (when
+            `classes` is None).
         w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
         trust_grid: Confidence gates to try; (2.0,) keeps the gate off, as in
             the first published models.
+        classes: Classes to average recall over, as the reported score does.
+        insect_class: If given, insect calls are scored as false-positive.
 
     Returns:
         The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
@@ -142,11 +148,15 @@ def tune(
         (the gate off, by default) and the smallest τ.
 
     Raises:
-        ValueError: If no validation class has at least `min_tracks` tracks.
+        ValueError: If no tuning class can be scored.
     """
 
     def score(pred: np.ndarray) -> float:
-        return metrics.mean_recall(labels, pred, min_n=min_tracks)
+        if insect_class is not None:
+            pred = metrics.fold_insect(pred, insect_class, fp_class)
+        return metrics.mean_recall(
+            labels, pred, classes=classes, min_n=min_tracks
+        )
 
     best: FusionParams | None = None
     best_score = -1.0
@@ -161,9 +171,7 @@ def tune(
             if s >= 0 and s >= best_score:
                 best, best_score, best_logp, best_own = p, s, logp, own
     if best is None:
-        raise ValueError(
-            f"no validation class has at least {min_tracks} tracks"
-        )
+        raise ValueError(f"no tuning class has at least {min_tracks} tracks")
     tau, trust, joint = TAU_GRID[0], trust_grid[0], -1.0
     for t in trust_grid:
         for tau_k in TAU_GRID:

@@ -1,4 +1,4 @@
-"""Fuses V-JEPA and physics, tunes post-processing on validation, scores test.
+"""Fuses V-JEPA and physics, tunes post-processing, scores test.
 
 Clip pooling and visit smoothing see only the test tracks of the split being
 scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
@@ -55,6 +55,16 @@ def main() -> None:
         "cameras, and the clip's count of human-tagged tracks)",
     )
     ap.add_argument(
+        "--tune-on",
+        choices=["validation", "dev"],
+        default="validation",
+        help="tune fusion and post-processing on the validation tracks or on "
+        "the official test's dev half (whose location-less, old-tracker "
+        "clips validation barely contains); with dev, the whole Cacophony "
+        "and dev scores include the tuning tracks and the held-out half is "
+        "the one to report",
+    )
+    ap.add_argument(
         "--score-dev",
         action="store_true",
         help="also score the official test's dev half (for choosing "
@@ -93,9 +103,14 @@ def main() -> None:
         type=int,
         default=20,
         help="classes with fewer validation tracks are not scored when "
-        "tuning fusion (20 in the published runs)",
+        "tuning fusion on validation (20 in the published runs); tuning on "
+        "dev scores the reported Cacophony classes",
     )
     args = ap.parse_args()
+    if args.params_from and args.tune_on == "dev":
+        ap.error("--params-from and --tune-on dev both set the settings")
+    if args.tune_on == "dev":
+        args.score_heldout = True
     if args.no_physics and args.physics_model != "published":
         ap.error("--physics-model has no effect with --no-physics")
 
@@ -176,10 +191,14 @@ def main() -> None:
                 f"{args.params_from} has the confidence gate on "
                 f"(trust {donor_params.trust}); --no-trust cannot turn it off"
             )
-    elif not len(val["rows"]):
+    if (
+        not args.params_from
+        and args.tune_on == "validation"
+        and not len(val["rows"])
+    ):
         ap.error(
             "no validation tracks (trained with --val none); pass "
-            "--params-from a validated run's scores.json"
+            "--params-from a validated run's scores.json or --tune-on dev"
         )
     matched = np.load(args.run / "matched.npy")
     crop_info = args.run / "crop_rows.json"
@@ -192,7 +211,7 @@ def main() -> None:
     halves = ["official-dev"] * args.score_dev + [
         "official-heldout"
     ] * args.score_heldout
-    if halves:
+    if halves or args.tune_on == "dev":
         official = splits.test_rows(tracks, "official")
         dev = splits.test_rows(tracks, "official-dev")
         if not 0.4 <= len(dev) / max(len(official), 1) <= 0.6:
@@ -232,32 +251,62 @@ def main() -> None:
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
+    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
+    insect = classes.CLASSES.index("insect")
     if donor_params is not None:
         params = donor_params
     else:
-        tune_rows = val["rows"][val_keep]
+        if args.tune_on == "dev":
+            dev_rows = splits.test_rows(tracks, "official-dev")
+            keep = np.isin(test["rows"], dev_rows) & (y[test["rows"]] >= 0)
+            tune_rows, p_tune, h_tune = (
+                test["rows"][keep],
+                test["P"][keep],
+                phys_test[keep],
+            )
+        else:
+            tune_rows = val["rows"][val_keep]
+            p_tune, h_tune = val["P"][val_keep], phys_val[val_keep]
         params = fuse.tune(
             y[tune_rows],
-            val["P"][val_keep],
-            phys_val[val_keep],
+            p_tune,
+            h_tune,
             meta.iloc[tune_rows].reset_index(drop=True),
             prior,
             fp,
             min_tracks=args.min_val_tracks,
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
+            **(
+                dict(classes=caco, insect_class=insect)
+                if args.tune_on == "dev"
+                else {}
+            ),
         )
+    tuned_on = (
+        donor_conv.get("tuned_on", "validation")
+        if donor_conv is not None
+        else args.tune_on
+    )
     source = (
         f"from {args.params_from}"
         if args.params_from
-        else "tuned on validation"
+        else f"tuned on {'the dev half' if tuned_on == 'dev' else 'validation'}"
     )
     print(f"{source}: {params}")
+    if tuned_on == "dev":
+        inside = [
+            s.replace("official", "cacophony")
+            for s in splits_to_score
+            if s != "official-heldout"
+        ]
+        print(
+            f"tuned on the dev half: {', '.join(inside)} include the tuning "
+            "tracks; report cacophony-heldout"
+        )
 
     rows = test["rows"]
     scores = {}
-    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
-    insect = classes.CLASSES.index("insect")
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -327,6 +376,7 @@ def main() -> None:
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,
+                    tuned_on=tuned_on,
                 ),
             ),
             indent=1,
