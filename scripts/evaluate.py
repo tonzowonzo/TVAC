@@ -1,4 +1,4 @@
-"""Fuses V-JEPA and physics, tunes post-processing on validation, scores test.
+"""Fuses V-JEPA and physics, tunes post-processing, scores test.
 
 Clip pooling and visit smoothing see only the test tracks of the split being
 scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
@@ -53,6 +53,16 @@ def main() -> None:
         "published tables; tuned: smaller trees, more of them, on "
         "physics.SIDE_COLUMNS (without the recording month, which identifies "
         "cameras, and the clip's count of human-tagged tracks)",
+    )
+    ap.add_argument(
+        "--tune-on",
+        choices=["validation", "dev"],
+        default="validation",
+        help="tune fusion and post-processing on the validation tracks or on "
+        "the official test's dev half (whose location-less, old-tracker "
+        "clips validation barely contains); with dev, the whole Cacophony "
+        "and dev scores include the tuning tracks and the held-out half is "
+        "the one to report",
     )
     ap.add_argument(
         "--score-dev",
@@ -176,10 +186,16 @@ def main() -> None:
                 f"{args.params_from} has the confidence gate on "
                 f"(trust {donor_params.trust}); --no-trust cannot turn it off"
             )
-    elif not len(val["rows"]):
+    if args.params_from and args.tune_on == "dev":
+        ap.error("--params-from and --tune-on dev both set the settings")
+    if (
+        not args.params_from
+        and args.tune_on == "validation"
+        and not len(val["rows"])
+    ):
         ap.error(
             "no validation tracks (trained with --val none); pass "
-            "--params-from a validated run's scores.json"
+            "--params-from a validated run's scores.json or --tune-on dev"
         )
     matched = np.load(args.run / "matched.npy")
     crop_info = args.run / "crop_rows.json"
@@ -192,7 +208,7 @@ def main() -> None:
     halves = ["official-dev"] * args.score_dev + [
         "official-heldout"
     ] * args.score_heldout
-    if halves:
+    if halves or args.tune_on == "dev":
         official = splits.test_rows(tracks, "official")
         dev = splits.test_rows(tracks, "official-dev")
         if not 0.4 <= len(dev) / max(len(official), 1) <= 0.6:
@@ -203,7 +219,8 @@ def main() -> None:
     splits_to_score = ["official", *halves] + (
         ["ours"] if args.our_split else []
     )
-    for name in splits_to_score:
+    checked = splits_to_score + ["official-dev"] * (args.tune_on == "dev")
+    for name in checked:
         try:
             splits.check_scorable(tracks, pool, matched, test["rows"], name)
         except ValueError as e:
@@ -235,11 +252,21 @@ def main() -> None:
     if donor_params is not None:
         params = donor_params
     else:
-        tune_rows = val["rows"][val_keep]
+        if args.tune_on == "dev":
+            dev_rows = splits.test_rows(tracks, "official-dev")
+            keep = np.isin(test["rows"], dev_rows) & (y[test["rows"]] >= 0)
+            tune_rows, p_tune, h_tune = (
+                test["rows"][keep],
+                test["P"][keep],
+                phys_test[keep],
+            )
+        else:
+            tune_rows = val["rows"][val_keep]
+            p_tune, h_tune = val["P"][val_keep], phys_val[val_keep]
         params = fuse.tune(
             y[tune_rows],
-            val["P"][val_keep],
-            phys_val[val_keep],
+            p_tune,
+            h_tune,
             meta.iloc[tune_rows].reset_index(drop=True),
             prior,
             fp,
@@ -247,12 +274,17 @@ def main() -> None:
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
         )
+    tuned_on = None if args.params_from else args.tune_on
     source = (
         f"from {args.params_from}"
         if args.params_from
-        else "tuned on validation"
+        else f"tuned on {'the dev half' if tuned_on == 'dev' else 'validation'}"
     )
     print(f"{source}: {params}")
+    if tuned_on == "dev":
+        print(
+            "the cacophony and cacophony-dev scores include the tuning tracks"
+        )
 
     rows = test["rows"]
     scores = {}
@@ -327,6 +359,9 @@ def main() -> None:
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,
+                    tuned_on=tuned_on
+                    if donor_conv is None
+                    else donor_conv.get("tuned_on", "validation"),
                 ),
             ),
             indent=1,

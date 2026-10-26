@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from tvac.data import classes
+from tvac.data import metadata
 from tvac.features import physics
 
 C = classes.CLASSES
@@ -389,6 +390,64 @@ def _capture_physics_fit(monkeypatch):
 
     monkeypatch.setattr(physics_model.PhysicsModel, "fit", spy)
     return seen
+
+
+def _capture_tune(monkeypatch):
+    from tvac.fusion import fuse
+
+    seen = {}
+    tune = fuse.tune
+
+    def spy(labels, p_vjepa, *args, **kwargs):
+        seen["labels"], seen["p"] = labels.copy(), p_vjepa.copy()
+        return tune(labels, p_vjepa, *args, **kwargs)
+
+    monkeypatch.setattr(fuse, "tune", spy)
+    return seen
+
+
+def _with_dev(run, monkeypatch):
+    from tvac.data import splits
+
+    t = pd.read_parquet(run / "tracks.parquet")
+    test = t[t["official"] == "test"]
+    dev = set(test.loc[test["label"].isin(["bird", "cat"]), "clip"])
+    monkeypatch.setattr(splits, "official_test_dev_clips", lambda: dev)
+    rows = np.flatnonzero(t["clip"].isin(dev) & (t["official"] == "test"))
+    return rows, metadata.label_indices(t, "hdf5")
+
+
+def test_tune_on_dev_tunes_on_the_labelled_dev_tracks(tmp_path, monkeypatch):
+    run = _run(tmp_path, "hdf5")
+    rows, y = _with_dev(run, monkeypatch)
+    seen = _capture_tune(monkeypatch)
+    out = _evaluate(run, "--tune-on", "dev")
+    keep = rows[y[rows] >= 0]
+    np.testing.assert_array_equal(seen["labels"], y[keep])
+    probs = np.load(run / "ft1_test_probs.npz")
+    np.testing.assert_array_equal(
+        seen["p"], probs["P"][np.isin(probs["rows"], keep)]
+    )
+    assert out["conventions"]["tuned_on"] == "dev"
+    _evaluate(run)
+    val = np.load(run / "ft1_val_probs.npz")
+    np.testing.assert_array_equal(seen["labels"], y[val["rows"]])
+
+
+def test_tune_on_dev_needs_no_validation_and_no_donor(tmp_path, monkeypatch):
+    _, final = _two_runs(tmp_path)
+    _with_dev(final, monkeypatch)
+    out = _evaluate(final, "--tune-on", "dev")
+    assert out["conventions"]["tuned_on"] == "dev"
+    assert out["conventions"]["params_from"] is None
+
+
+def test_tune_on_dev_with_params_from_is_an_error(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    donor = str(validated / "ft1_scores.json")
+    err = _refused(final, capsys, "--tune-on", "dev", "--params-from", donor)
+    assert "--tune-on dev" in err
 
 
 def test_physics_model_settings_reach_the_fit(tmp_path, monkeypatch):

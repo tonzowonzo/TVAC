@@ -89,7 +89,8 @@ and the clip's count of human-tagged tracks; the published tables used
 `published`. `--score-dev` and `--score-heldout` also score the Cacophony split's two camera-disjoint halves
 (`splits.official_test_dev_clips`, built by `scripts/make_dev_split.py`): `cacophony-dev`, for choosing
 checkpoints, recipes and post-processing, and `cacophony-heldout`, for reporting once those are fixed.
-Differences under about 3 points on a half are within camera-bootstrap noise. Clip pooling and
+Differences under about 3 points on a half are within camera-bootstrap noise. `--tune-on dev` tunes fusion and post-processing on the dev half instead of
+validation (then the whole and dev scores include the tuning tracks; report held-out). Clip pooling and
 visit smoothing see only the test tracks of the split being scored, so
 `<checkpoint>_preds.parquet` has a `split` column ("cacophony", "ours",
 "cacophony-dev", "cacophony-heldout") and a track appears once per split
