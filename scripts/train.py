@@ -171,6 +171,13 @@ def main() -> None:
                 if str(used) != str(getattr(args, key)):
                     flag = "--" + key.replace("_", "-")
                     ap.error(f"{flag} differs from the one {previous} used")
+            if args.physics_token and (
+                physics.recorded_token_columns(z) != physics.TOKEN_COLUMNS
+            ):
+                ap.error(
+                    f"{previous} used another physics token feature set; "
+                    "re-run from lp1"
+                )
     labelled = labels >= 0
     if not labelled.all():
         print(
@@ -304,6 +311,9 @@ def main() -> None:
             train_stem=args.train_stem,
             planned_epochs=args.planned_epochs,
             physics_token=args.physics_token,
+            physics_columns=np.array(
+                physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
+            ),
         )
         result = {
             "phase": args.phase,

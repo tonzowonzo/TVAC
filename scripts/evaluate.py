@@ -97,6 +97,7 @@ def main() -> None:
         ap.error(
             "the model already uses the physics features; pass --no-physics"
         )
+    token_columns = list(physics.recorded_token_columns(val)) or None
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
@@ -143,6 +144,11 @@ def main() -> None:
             ap.error(
                 f"{args.params_from} was tuned with --physics-model "
                 f"{donor_model}; pass the same setting"
+            )
+        if donor_conv.get("physics_columns") != token_columns:
+            ap.error(
+                f"{args.params_from} was tuned on a model with another "
+                "physics token feature set"
             )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
@@ -285,6 +291,7 @@ def main() -> None:
                     if args.no_physics
                     else args.physics_model,
                     checkpoint=args.checkpoint,
+                    physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None
                     else not args.no_trust,
