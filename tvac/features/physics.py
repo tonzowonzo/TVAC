@@ -141,11 +141,9 @@ FEATURE_GROUPS = {
     "temperature": ("hdf_t_abs_max_c", "hdf_ambient_c"),
     "labelling": ("n_tracks_clip",),
 }
-# Old-tracker clips record a blob mass of about 1 (about 28 on newer clips).
-OLD_TRACKER_MAX_MASS = 2.0
 NOT_IN_SIDE = ("hdf_month", "n_tracks_clip")
 SIDE_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_SIDE)
-# Tracker-version artefacts (mass ~1 on old clips) and place/season proxies.
+# Tracker-version artefacts (mass is 0 on old clips) and place/season proxies.
 NOT_IN_TOKEN = NOT_IN_SIDE + (
     "hdf_mass_med",
     "hdf_mass_p90",
@@ -175,9 +173,8 @@ def group_ids(columns: Sequence[str]) -> np.ndarray:
 
 
 def old_tracker(features: Any) -> np.ndarray:
-    """Tracks from the old tracker, from `hdf_mass_med` (NaN: not old)."""
-    mass = np.asarray(features["hdf_mass_med"], dtype=float)
-    return np.nan_to_num(mass, nan=np.inf) <= OLD_TRACKER_MAX_MASS
+    """Tracks from the old tracker, which records no blob mass (0; NaN: no)."""
+    return np.asarray(features["hdf_mass_med"], dtype=float) == 0
 
 
 def clip_physics(

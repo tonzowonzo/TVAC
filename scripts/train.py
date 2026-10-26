@@ -118,7 +118,7 @@ def main() -> None:
     ap.add_argument(
         "--physics-dropout",
         type=float,
-        default=0.2,
+        default=head_lib.PHYSICS_DROPOUT,
         help="training probability of hiding the whole physics token",
     )
     ap.add_argument(
@@ -132,7 +132,7 @@ def main() -> None:
         "--balance-era",
         action="store_true",
         help="sample old- and new-tracker tracks of each class equally "
-        "(physics.old_tracker; per-track factor capped at "
+        "(physics.old_tracker; per-track factor at most "
         f"{train.ERA_CAP:g}x); needs physics.parquet",
     )
     ap.add_argument("--seed", type=int, default=0)
@@ -144,7 +144,8 @@ def main() -> None:
         if not 0 <= p < 1:
             ap.error("dropout probabilities must be in [0, 1)")
     if not args.physics_token and (
-        args.physics_dropout != 0.2 or args.physics_group_dropout
+        args.physics_dropout != head_lib.PHYSICS_DROPOUT
+        or args.physics_group_dropout
     ):
         ap.error(
             "--physics-dropout/--physics-group-dropout need --physics-token"
@@ -195,7 +196,7 @@ def main() -> None:
                 ("train_stem", False),
                 ("planned_epochs", train.TrainConfig.planned_epochs),
                 ("physics_token", False),
-                ("physics_dropout", 0.2),
+                ("physics_dropout", head_lib.PHYSICS_DROPOUT),
                 ("physics_group_dropout", 0.0),
                 ("balance_era", False),
             ):
@@ -208,6 +209,14 @@ def main() -> None:
             ):
                 ap.error(
                     f"{previous} used another physics token feature set; "
+                    "re-run from lp1"
+                )
+            groups = z.get("physics_groups")
+            if args.physics_group_dropout and not np.array_equal(
+                groups, physics.group_ids(physics.TOKEN_COLUMNS)
+            ):
+                ap.error(
+                    f"{previous} used other physics feature groups; "
                     "re-run from lp1"
                 )
     labelled = labels >= 0
@@ -234,7 +243,9 @@ def main() -> None:
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
         physics_dropout=args.physics_dropout,
-        physics_groups=physics.group_ids(physics.TOKEN_COLUMNS),
+        physics_groups=None
+        if phys is None
+        else physics.group_ids(physics.TOKEN_COLUMNS),
         physics_group_dropout=args.physics_group_dropout,
     )
     if phys is not None:
@@ -249,10 +260,10 @@ def main() -> None:
     ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
     old = None
     if args.balance_era:
-        mass = pd.read_parquet(
-            args.run / "physics.parquet", columns=["hdf_mass_med"]
-        )
-        old = physics.old_tracker(mass)[rows][tr]
+        feats = pd.read_parquet(args.run / "physics.parquet")
+        if "hdf_mass_med" not in feats or len(feats) != len(tracks):
+            ap.error("physics.parquet has no hdf_mass_med for every track")
+        old = physics.old_tracker(feats)[rows][tr]
     weights = train.sampling_weights(labels[tr], sites[tr], old)
     sampler = torch.utils.data.WeightedRandomSampler(
         weights,
@@ -357,6 +368,7 @@ def main() -> None:
             ),
             physics_dropout=args.physics_dropout,
             physics_group_dropout=args.physics_group_dropout,
+            physics_groups=physics.group_ids(physics.TOKEN_COLUMNS),
             balance_era=args.balance_era,
         )
         result = {

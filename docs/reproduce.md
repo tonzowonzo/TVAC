@@ -55,7 +55,7 @@ uv run python scripts/train.py --run runs/b --val frozen-b --phase ft1
 uv run python scripts/train.py --run runs/b --val frozen-b --phase ft2
 ```
 
-Each call prints `val_mean_recall`. `--physics-token` (on every phase) gives the head the track's physics features as one more token, so the physics model needs no separate fusion; it needs `physics.parquet` with the features, leaves out the recording month (it identifies cameras and seasons), the clip's count of human-tagged tracks (a labelling artefact), the tracker's mass and box sizes (they change with the tracker version: mass is about 1 on old clips) and the absolute and ambient temperatures (they stand in for place and season), and the model is evaluated with `evaluate.py --no-physics`. kiwi-fix is B's recipe on the HDF5 tags,
+Each call prints `val_mean_recall`. `--physics-token` (on every phase) gives the head the track's physics features as one more token, so the physics model needs no separate fusion; it needs `physics.parquet` with the features, leaves out the recording month (it identifies cameras and seasons), the clip's count of human-tagged tracks (a labelling artefact), the tracker's mass and box sizes (they change with the tracker version: the old tracker records no mass) and the absolute and ambient temperatures (they stand in for place and season), and the model is evaluated with `evaluate.py --no-physics`. kiwi-fix is B's recipe on the HDF5 tags,
 with `--labels hdf5` on every phase (`train.py --run runs/b --val frozen-b
 --labels hdf5 --phase lp1`, and so on); pool tracks without an HDF5 label are
 then left out (kiwi-fix's own table kept their metadata labels instead), and a

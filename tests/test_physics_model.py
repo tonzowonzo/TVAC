@@ -57,5 +57,5 @@ def test_feature_groups_cover_every_physics_column_once():
 def test_old_tracker_from_mass():
     from tvac.features import physics
 
-    f = pd.DataFrame({"hdf_mass_med": [1.0, 2.0, 2.5, 28.0, np.nan]})
-    assert physics.old_tracker(f).tolist() == [True, True, False, False, False]
+    f = pd.DataFrame({"hdf_mass_med": [0.0, 1.0, 2.0, 28.0, np.nan]})
+    assert physics.old_tracker(f).tolist() == [True, False, False, False, False]

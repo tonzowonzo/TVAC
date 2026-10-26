@@ -5,6 +5,8 @@ from collections.abc import Sequence
 import torch
 from torch import nn
 
+PHYSICS_DROPOUT = 0.2
+
 
 class TokenHead(nn.Module):
     """Classifies a track from all of its pooled patch tokens.
@@ -29,7 +31,7 @@ class TokenHead(nn.Module):
         d_in: int = 768,
         d: int = 256,
         n_physics: int = 0,
-        physics_dropout: float = 0.2,
+        physics_dropout: float = PHYSICS_DROPOUT,
         physics_groups: Sequence[int] | None = None,
         physics_group_dropout: float = 0.0,
     ) -> None:
@@ -47,7 +49,8 @@ class TokenHead(nn.Module):
                 features missing, per track and group.
 
         Raises:
-            ValueError: If group dropout is on without one group per feature.
+            ValueError: If `physics_groups` does not give one group per
+                feature, or group dropout is on without it.
         """
         super().__init__()
         self.inp = nn.Sequential(
@@ -68,15 +71,15 @@ class TokenHead(nn.Module):
         )
         self.n_physics, self.physics_dropout = n_physics, physics_dropout
         self.physics_group_dropout = physics_group_dropout
-        self.physics_groups = (
-            None
-            if physics_groups is None
-            else torch.as_tensor(physics_groups, dtype=torch.long)
-        )
-        if physics_group_dropout > 0 and (
-            self.physics_groups is None or len(self.physics_groups) != n_physics
-        ):
+        if physics_groups is not None and len(physics_groups) != n_physics:
+            raise ValueError("physics_groups needs one group per feature")
+        if physics_group_dropout > 0 and physics_groups is None:
             raise ValueError("group dropout needs one group per feature")
+        groups = torch.as_tensor(
+            [] if physics_groups is None else physics_groups, dtype=torch.long
+        )
+        self.register_buffer("physics_groups", groups, persistent=False)
+        self.n_groups = int(groups.max()) + 1 if len(groups) else 0
         if n_physics:
             self.register_buffer("phys_center", torch.zeros(n_physics))
             self.register_buffer("phys_scale", torch.ones(n_physics))
@@ -116,9 +119,9 @@ class TokenHead(nn.Module):
         x = self._signed_log(physics.float().to(self.phys_center.device))
         known = torch.isfinite(x)
         if self.training and self.physics_group_dropout > 0:
-            groups = self.physics_groups.to(x.device)
-            drop = torch.rand(n, int(groups.max()) + 1, device=x.device)
-            known = known & (drop >= self.physics_group_dropout)[:, groups]
+            drop = torch.rand(n, self.n_groups, device=x.device)
+            keep = drop >= self.physics_group_dropout
+            known = known & keep[:, self.physics_groups]
         z = ((x - self.phys_center) / self.phys_scale).clamp(-5, 5)
         z = torch.where(known, z, torch.zeros_like(z))
         tok = (

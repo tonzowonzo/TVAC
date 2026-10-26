@@ -82,8 +82,9 @@ def test_era_balancing_splits_each_class_evenly_within_the_cap():
         assert w[m & old].sum() == pytest.approx(w[m & ~old].sum())
     capped = train.sampling_weights(labels, sites, old, era_cap=2)
     base = train.sampling_weights(labels, sites)
-    ratio = (capped / base)[labels == 0]
-    np.testing.assert_allclose(ratio / ratio[1], [2 / (5 / 9)] + [1] * 9)
+    factor = (capped / base)[labels == 0]
+    np.testing.assert_allclose(factor, [2] + [0.8 / 0.9] * 9)
+    assert factor.max() <= 2
     for c in (0, 1):
         m = labels == c
         assert capped[m].sum() == pytest.approx(base[m].sum())
@@ -556,14 +557,7 @@ def test_group_dropout_needs_one_group_per_feature():
             3, N_TOKENS, 192, n_physics=5, physics_group_dropout=0.1
         )
     with pytest.raises(ValueError, match="one group per feature"):
-        head_lib.TokenHead(
-            3,
-            N_TOKENS,
-            192,
-            n_physics=5,
-            physics_groups=[0, 1],
-            physics_group_dropout=0.1,
-        )
+        head_lib.TokenHead(3, N_TOKENS, 192, n_physics=5, physics_groups=[0, 1])
 
 
 def test_training_step_reaches_the_physics_layers(tiny):

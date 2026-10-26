@@ -150,10 +150,10 @@ def sampling_weights(
         labels: Class index per track.
         sites: Site per track.
         old: Old-tracker flag per track; if given, each class's weight is
-            split evenly between old- and new-tracker tracks, with the
-            per-track factor capped to [1/era_cap, era_cap] and each class's
+            split evenly between old- and new-tracker tracks, as far as a
+            per-track factor of at most `era_cap` allows, with each class's
             total weight unchanged.
-        era_cap: Largest factor era balancing applies.
+        era_cap: Largest factor era balancing applies to a track (≥ 2).
 
     Returns:
         Weight per track.
@@ -174,9 +174,10 @@ def sampling_weights(
         m = labels == c
         share = (w[m] * old[m]).sum() / w[m].sum()
         if 0 < share < 1:
-            f = np.where(old[m], 0.5 / share, 0.5 / (1 - share))
-            v = w[m] * np.clip(f, 1 / era_cap, era_cap)
-            out[m] = v * w[m].sum() / v.sum()
+            target = min(max(0.5, 1 - era_cap * (1 - share)), era_cap * share)
+            out[m] *= np.where(
+                old[m], target / share, (1 - target) / (1 - share)
+            )
     return out
 
 
