@@ -135,9 +135,10 @@ def tune(
 
     Returns:
         The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
-        for each, ties to the largest; then τ and `trust` are chosen
-        together, ties to the first `trust_grid` entry (the gate off, by
-        default) and the smallest τ.
+        for each, ties to the largest, except that b2 stays 0 when no track
+        has a time `t`; then τ and `trust` are chosen together, ties to the
+        first `trust_grid` entry (the gate off, by default) and the smallest
+        τ.
 
     Raises:
         ValueError: If no tuning class can be scored.
@@ -150,12 +151,14 @@ def tune(
             labels, pred, classes=classes, min_n=min_tracks
         )
 
+    timed = np.isfinite(tracks["t"].to_numpy(dtype=float)).any()
+    visit_grid = VISIT_GRID if timed else (0.0,)
     best: FusionParams | None = None
     best_score = -1.0
     best_logp = best_own = np.empty(0)
     for w in w_grid:
         own = np.exp(fuse(float(w), p_vjepa, p_physics))
-        for b1, b2 in itertools.product(CLIP_GRID, VISIT_GRID):
+        for b1, b2 in itertools.product(CLIP_GRID, visit_grid):
             p = FusionParams(float(w), b1, b2)
             logp = pooled_logp(p, p_vjepa, p_physics, tracks, fp_class)
             pooled = logp.argmax(1)

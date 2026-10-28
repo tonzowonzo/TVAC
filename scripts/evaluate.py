@@ -127,6 +127,11 @@ def main() -> None:
     token_columns = list(physics.recorded_token_columns(val)) or None
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     size = str(val["size"]) if "size" in val else "base"
+    crop_info = args.run / "crop_rows.json"
+    crop_meta = json.loads(crop_info.read_text()) if crop_info.exists() else {}
+    input_source = crop_meta.get("source", "hdf5")
+    if "source" in val:
+        input_source = str(val["source"])
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
             f"unknown training labels {trained_on!r} in the validation file"
@@ -183,6 +188,12 @@ def main() -> None:
                 f"{args.params_from} was tuned on encoder size "
                 f"{donor_conv.get('size', 'base')}; this run is {size}"
             )
+        if donor_conv.get("input_source", "hdf5") != input_source:
+            ap.error(
+                f"{args.params_from} was tuned on inputs from "
+                f"{donor_conv.get('input_source', 'hdf5')}; this run's are "
+                f"from {input_source}"
+            )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
                 f"{args.params_from} is for checkpoint "
@@ -204,12 +215,7 @@ def main() -> None:
             "--params-from a validated run's scores.json or --tune-on dev"
         )
     matched = np.load(args.run / "matched.npy")
-    crop_info = args.run / "crop_rows.json"
-    if (
-        args.our_split
-        and crop_info.exists()
-        and json.loads(crop_info.read_text())["crop_rows"] != "all"
-    ):
+    if args.our_split and crop_meta.get("crop_rows", "all") != "all":
         ap.error("this run has inference crops for official-test tracks only")
     halves = ["official-dev"] * args.score_dev + [
         "official-heldout"
@@ -395,6 +401,7 @@ def main() -> None:
                     else args.physics_model,
                     checkpoint=args.checkpoint,
                     size=size,
+                    input_source=input_source,
                     physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None

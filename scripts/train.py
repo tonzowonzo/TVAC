@@ -60,6 +60,7 @@ RECORDED_SETTINGS = (
     ("planned_epochs", train.TrainConfig.planned_epochs),
     ("physics_token", False),
     ("size", "base"),
+    ("source", "hdf5"),
 )
 
 
@@ -73,7 +74,11 @@ def changed_flags(
             continue  # the linear probe has no schedule
         used = record[key].item() if key in record else default
         if str(used) != str(getattr(args, key)):
-            flags.append("--" + key.replace("_", "-"))
+            flags.append(
+                "prepare.py --source"
+                if key == "source"
+                else "--" + key.replace("_", "-")
+            )
     return flags
 
 
@@ -169,6 +174,12 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
+    crop_info = args.run / "crop_rows.json"
+    args.source = (
+        json.loads(crop_info.read_text()).get("source", "hdf5")
+        if crop_info.exists()
+        else "hdf5"
+    )
 
     cfg = train.TrainConfig(
         loss=args.loss,
@@ -359,6 +370,7 @@ def main() -> None:
             ),
             physics_dropout=head.physics_dropout,
             size=args.size,
+            source=args.source,
         )
         result = {
             "phase": args.phase,

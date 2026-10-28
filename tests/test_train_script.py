@@ -43,6 +43,18 @@ def test_records_from_another_token_recipe_are_refused(tmp_path):
         )
 
 
+def test_a_phase_refuses_inputs_prepared_from_another_source(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "mp4.npz", source="mp4")
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    mp4, old = np.load(tmp_path / "mp4.npz"), np.load(tmp_path / "old.npz")
+    assert script.changed_flags(mp4, args, "ft1") == ["prepare.py --source"]
+    assert script.changed_flags(old, args, "ft1") == []
+    args.source = "mp4"
+    assert script.changed_flags(mp4, args, "ft1") == []
+
+
 def test_a_phase_refuses_another_encoder_size(tmp_path):
     script = _script()
     args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
