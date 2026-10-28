@@ -1,5 +1,6 @@
 """LILA per-clip metadata and the table of labelled tracks."""
 
+import gzip
 import json
 import multiprocessing
 import os
@@ -92,9 +93,9 @@ def track_table(metadata_dir: str | os.PathLike) -> pd.DataFrame:
     )
 
 
-def _clip_tag_labels(
+def _clip_tags(
     job: tuple[str, str, int, list[int]],
-) -> tuple[int, list[str | None], str | None]:
+) -> tuple[int, list[tuple[str, ...] | None], str | None]:
     metadata_dir, hdf_dir, clip_id, track_ids = job
     try:
         meta = load_clip_metadata(metadata_dir, clip_id)
@@ -102,10 +103,56 @@ def _clip_tag_labels(
         clip = hdf5.read_clip(
             os.path.join(hdf_dir, f"{clip_id}.hdf5"), frames=False
         )
-        return clip_id, hdf5.tag_labels(clip, points), None
+        return clip_id, hdf5.track_tags(clip, points), None
     except Exception as e:  # noqa: BLE001 - recorded, the run continues
         error = f"{type(e).__name__}: {e}"[:200]
         return clip_id, [None] * len(track_ids), error
+
+
+def hdf5_tags(
+    tracks: pd.DataFrame,
+    metadata_dir: str | os.PathLike,
+    hdf_dir: str | os.PathLike,
+    workers: int = 1,
+) -> tuple[pd.Series, dict[int, str]]:
+    """The raw HDF5 human tags of every track.
+
+    Args:
+        tracks: Track table with `clip` and `track` (index in the metadata).
+        metadata_dir: The LILA `individual-metadata` directory.
+        hdf_dir: Directory of `<clip_id>.hdf5` files.
+        workers: Processes to read clips with.
+
+    Returns:
+        A Series aligned with `tracks` (tuple of tags, or None where no HDF5
+        track matches, see `hdf5.track_tags`), and clip id → error for clips
+        that could not be read; their tracks are None.
+    """
+    positions = tracks.groupby("clip").indices
+    clip_tracks = tracks["track"].to_numpy()
+    jobs = [
+        (str(metadata_dir), str(hdf_dir), int(c), clip_tracks[i].tolist())
+        for c, i in positions.items()
+    ]
+    tags = np.full(len(tracks), None, dtype=object)
+    errors = {}
+    if workers > 1:
+        with multiprocessing.Pool(workers) as p:
+            results = list(p.imap_unordered(_clip_tags, jobs, 32))
+    else:
+        results = [_clip_tags(job) for job in jobs]
+    for clip_id, clip_tags, error in results:
+        for i, t in zip(positions[clip_id], clip_tags, strict=True):
+            tags[i] = t
+        if error:
+            errors[clip_id] = error
+    return pd.Series(tags, index=tracks.index, dtype=object), errors
+
+
+def labels_from_tags(tags: pd.Series) -> pd.Series:
+    """Each track's class (`classes.track_class`) from its raw tags."""
+    labels = [None if t is None else classes.track_class(t) for t in tags]
+    return pd.Series(labels, index=tags.index, dtype=object)
 
 
 def hdf5_labels(
@@ -127,24 +174,89 @@ def hdf5_labels(
         `hdf5.tag_labels`), and clip id → error for clips that could not be
         read; their tracks are None.
     """
-    positions = tracks.groupby("clip").indices
-    clip_tracks = tracks["track"].to_numpy()
-    jobs = [
-        (str(metadata_dir), str(hdf_dir), int(c), clip_tracks[i].tolist())
-        for c, i in positions.items()
+    tags, errors = hdf5_tags(tracks, metadata_dir, hdf_dir, workers)
+    return labels_from_tags(tags), errors
+
+
+TAG_SEPARATOR = "|"
+TAG_FILE_NOTICE = (
+    "# Cacophony's own human tags for each LILA track, read from the raw "
+    "HDF5 files and changed: matched to the metadata's tracks and joined "
+    "with '|'.\n"
+    "# Source: The Cacophony Project, New Zealand Wildlife Thermal Imaging "
+    "(LILA BC). Published under the Community Data License Agreement - "
+    "Permissive 1.0, https://cdla.dev/permissive-1-0/\n"
+)
+
+
+def write_tag_file(tracks: pd.DataFrame, path: str | os.PathLike) -> None:
+    """Writes `clip`, `track` and the raw tags as a gzipped CSV.
+
+    The file starts with `TAG_FILE_NOTICE`, the licence's notice of change
+    and attribution. Tracks without a matching HDF5 track and tracks without
+    tags are both written with empty tags. The bytes depend only on the
+    rows.
+
+    Args:
+        tracks: Table with `clip`, `track` and `hdf5_tags` (tuples or None,
+            from `hdf5_tags`).
+        path: Output file, gzipped whatever its name.
+
+    Raises:
+        ValueError: If a track is listed twice or a tag contains `#` or
+            `TAG_SEPARATOR`.
+    """
+    if tracks.duplicated(["clip", "track"]).any():
+        raise ValueError("a track is listed more than once")
+    joined = []
+    for tags in tracks["hdf5_tags"]:
+        tags = () if tags is None else tuple(tags)
+        if any(TAG_SEPARATOR in t or "#" in t for t in tags):
+            raise ValueError(f"cannot write tags {tags}")
+        joined.append(TAG_SEPARATOR.join(tags))
+    body = pd.DataFrame(
+        {"clip": tracks["clip"], "track": tracks["track"], "human_tags": joined}
+    ).to_csv(index=False)
+    with (
+        open(path, "wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as f,
+    ):
+        f.write((TAG_FILE_NOTICE + body).encode("utf-8"))
+
+
+def read_tag_file(path: str | os.PathLike, tracks: pd.DataFrame) -> pd.Series:
+    """`label_hdf5` for each track from a file written by `write_tag_file`.
+
+    Args:
+        path: The tag file.
+        tracks: Track table with `clip` and `track`.
+
+    Returns:
+        A Series aligned with `tracks`: each track's tags mapped by
+        `classes.track_class`, None where they do not give a single class.
+
+    Raises:
+        ValueError: If the file lists a track twice or misses one of
+            `tracks`.
+    """
+    rows = pd.read_csv(
+        path,
+        comment="#",
+        compression="gzip",
+        dtype={"human_tags": str},
+        keep_default_na=False,
+    )
+    if rows.duplicated(["clip", "track"]).any():
+        raise ValueError(f"{path} lists a track more than once")
+    lookup = rows.set_index(["clip", "track"])["human_tags"]
+    keys = pd.MultiIndex.from_frame(tracks[["clip", "track"]])
+    missing = ~keys.isin(lookup.index)
+    if missing.any():
+        raise ValueError(f"{int(missing.sum())} tracks are not in {path}")
+    tags = [
+        tuple(s.split(TAG_SEPARATOR)) if s else () for s in lookup.reindex(keys)
     ]
-    labels = np.full(len(tracks), None, dtype=object)
-    errors = {}
-    if workers > 1:
-        with multiprocessing.Pool(workers) as p:
-            results = list(p.imap_unordered(_clip_tag_labels, jobs, 32))
-    else:
-        results = [_clip_tag_labels(job) for job in jobs]
-    for clip_id, clip_labels, error in results:
-        labels[positions[clip_id]] = clip_labels
-        if error:
-            errors[clip_id] = error
-    return pd.Series(labels, index=tracks.index, dtype=object), errors
+    return labels_from_tags(pd.Series(tags, index=tracks.index, dtype=object))
 
 
 def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
@@ -153,7 +265,8 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
     Args:
         tracks: Track table.
         source: "metadata" (LILA's labels, `label`) or "hdf5" (Cacophony's
-            own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels`).
+            own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels` or
+            `--tag-file`).
 
     Returns:
         int array, -1 where the track has no label in that column.
@@ -164,7 +277,7 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
     """
     column = LABEL_SOURCES[source]
     if column not in tracks:
-        hint = " --hdf5-labels" if source == "hdf5" else ""
+        hint = " --hdf5-labels or --tag-file" if source == "hdf5" else ""
         raise KeyError(
             f"no {column} column; build the table with build_tracks.py{hint}"
         )

@@ -151,4 +151,5 @@ dataset is distributed under its own licence; see the LILA page.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+Code: MIT, see [LICENSE](LICENSE). The tag file in `labels/` is data from the LILA dataset, published under the
+Community Data License Agreement – Permissive 1.0; see [labels/README.md](labels/README.md).

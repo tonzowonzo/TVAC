@@ -34,7 +34,9 @@ uv run python scripts/prepare.py --data data --run runs/b --pool official-train
 `--hdf5-labels` adds `label_hdf5`, Cacophony's own tags from the HDF5 files
 (LILA's metadata collapses "bird/kiwi" to "bird"); `train.py` and
 `evaluate.py` use it with `--labels hdf5`. The default, `--labels metadata`,
-is what v2 and B trained on.
+is what v2 and B trained on. `--tag-file labels/hdf5_tags.csv.gz` adds the
+same column from the shipped tag file, without reading the HDF5 files
+([labels/README.md](../labels/README.md)).
 
 `--pool` picks the training pool: `official-train` for model B (Cacophony's
 whole training split) or `both-train` for v2 (training part of both splits).
