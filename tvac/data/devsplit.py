@@ -1,11 +1,11 @@
-"""Camera-disjoint halves of the official test split.
+"""Halves of the official test split, assigned by camera group.
 
 Clips are linked when their background fingerprints correlate at least
 `LINK_CORR`, when they share a named site, or when they are location-less
-(site 0) and start within `LINK_WINDOW_S` of each other (the visit window, so
-re-triggers and visits stay together); connected components are camera
-groups, and whole groups are assigned to one half. `scripts/make_dev_split.py`
-writes the result to `split_files/official_test_dev_clips.csv.gz`.
+(site 0) and start within `LINK_WINDOW_S` of each other; connected components
+are camera groups, and whole groups are assigned to one half.
+`scripts/make_dev_split.py` writes the result to
+`split_files/official_test_dev_clips.csv.gz`.
 """
 
 from collections.abc import Collection

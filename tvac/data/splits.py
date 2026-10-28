@@ -7,20 +7,14 @@ Two test splits are used:
 * **official**: LILA's `new-zealand-wildlife-thermal-imaging-splits.json`,
   assigned by clip. It is not site-disjoint.
 
-The official test split is also cut into two camera-disjoint halves,
-**official-dev** (for choosing checkpoints, recipes and post-processing) and
-**official-heldout** (for reporting), frozen in
-`split_files/official_test_dev_clips.csv.gz` by `scripts/make_dev_split.py`
-(see `devsplit`): clips sharing a named site, a background fingerprint
-(correlation ≥ 0.93) or, when location-less, a 5-minute visit window are kept
-in one half. Penguin and vehicle sit mostly in held-out (7/123 and 62/391
-tracks). The three location-less cameras whose bird errors were studied on
-the whole test set are forced into dev
-(`split_files/official_test_dev_forced_clips.csv.gz`).
+The official test split is also cut into two halves by camera group (see
+`devsplit`), **official-dev** (for choosing checkpoints, recipes and
+post-processing) and **official-heldout** (for reporting), frozen in
+`split_files/official_test_dev_clips.csv.gz`. Clips in
+`split_files/official_test_dev_forced_clips.csv.gz` are forced into dev.
 
-The validation splits used by the published models are frozen in
-`split_files/val_<model>.csv.gz` because the code that made them iterated
-over a Python set and so depended on the process's hash seed.
+The published models' validation splits are frozen in
+`split_files/val_<model>.csv.gz` so they are reproducible.
 """
 
 import functools
@@ -103,14 +97,10 @@ def assign_splits(
 def frozen_val_tracks(model: ModelName) -> set[tuple[int, int]]:
     """Returns the (clip, track) pairs in a published model's validation set.
 
-    Both sets were made by the old, hash-seed-dependent version of
-    `balanced_val_split`, so some clips have tracks on both sides.
+    The sets are not clip-disjoint: some clips have tracks on both sides.
 
     Args:
-        model: "v2" or "b". v2 trained on tracks in the train part of both
-            splits plus the official-train wallaby tracks, which all sit at
-            the 3 wallaby sites excluded from our split's evaluation. b
-            trained on the whole official train split.
+        model: "v2" or "b".
 
     Returns:
         The validation tracks.
@@ -130,10 +120,9 @@ def balanced_val_split(
 ) -> np.ndarray:
     """Splits training tracks into train and validation by whole clips.
 
-    Classes seen at fewer than `rare_sites` sites would vanish from training
-    if whole sites went to validation. Sites holding a rare class are
-    therefore never sent to validation whole; instead a random `rare_frac`
-    of each rare class's clips is. The remaining sites are added in random
+    Sites holding a class seen at fewer than `rare_sites` sites are never
+    sent to validation whole; instead a random `rare_frac` of each such
+    class's clips is. The remaining sites are added in random
     order while no class exceeds `cap` of its tracks in validation, until
     every class has at least `stop`. Every track of a validation clip goes to
     validation.
@@ -193,9 +182,8 @@ def balanced_val_split(
 def evaluation_excluded_sites() -> frozenset[int]:
     """Sites left out of our split's evaluation.
 
-    These are the 3 sites where wallaby occurs, all in our test half. v2
-    trains on their official-train wallaby tracks, so every track at these
-    sites (34,265, all classes) is excluded from our split's evaluation.
+    The sites where wallaby occurs, all in our test half; v2 trains on their
+    official-train wallaby tracks.
     """
     sites = json.loads(_split_file("our_split_excluded_sites.json").read_text())
     return frozenset(sites["wallaby_sites"])
@@ -289,16 +277,14 @@ def val_mask(
         rows: Pool rows, from `training_pool`.
         val: A published frozen set of tracks, the clips holding one
             ("-clips", for tables of repaired pieces rather than tracks), a
-            new `balanced_val_split`, or "none" to train on the whole pool
-            with settings frozen from an earlier validated run.
+            new `balanced_val_split`, or "none" to train on the whole pool.
 
     Returns:
         Bool array aligned with `rows`.
 
     Raises:
         ValueError: If a piece table (one with a `rule` column) is given a
-            track-keyed frozen set, whose keys would match an arbitrary
-            subset of each validation clip's pieces.
+            track-keyed frozen set.
     """
     if val == "none":
         return np.zeros(len(rows), bool)
@@ -335,8 +321,7 @@ def check_scorable(
         split: A test split.
 
     Raises:
-        ValueError: If the model trained on tracks of that split (only
-            possible for ours: model B trains on our test sites), or if a
+        ValueError: If the model trained on tracks of that split, or if a
             matched test track has no prediction.
     """
     wanted = test_rows(tracks, split)

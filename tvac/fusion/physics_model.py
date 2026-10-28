@@ -44,11 +44,7 @@ class PhysicsModel:
         n_jobs: int = 8,
         params: Mapping[str, Any] = PARAMS,
     ) -> None:
-        """Initialises unfitted models with seeds 0 … n_seeds − 1.
-
-        `params` defaults to the published settings; `TUNED_PARAMS` are
-        smaller trees, more of them, at a lower learning rate.
-        """
+        """Initialises unfitted models with seeds 0 … n_seeds − 1."""
         self.models = [
             lgb.LGBMClassifier(random_state=s, n_jobs=n_jobs, **params)
             for s in range(n_seeds)

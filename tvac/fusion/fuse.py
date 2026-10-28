@@ -5,13 +5,9 @@ The final prediction for each track is
     argmax( pool(w · log P_vjepa + (1 − w) · log P_physics) − τ · log prior )
 
 where `pool` is clip pooling (strength b1) then visit smoothing (b2), and
-the prior is the training class frequency. Both models are already trained
-class-balanced, so −τ · log prior is a tuned boost for rare classes rather
-than a removal of the training prior. A track whose own fused probability
-reaches `trust` keeps its own call instead: pooling assumes one species per
-scene, which fails for a person with their dog or a cat at a possum site.
-w, b1, b2, τ and `trust` are the only tuned values; per-class offsets overfit
-the validation set and are not used.
+the prior is the training class frequency. A track whose own fused
+probability reaches `trust` keeps its own call instead. w, b1, b2, τ and
+`trust` are the only tuned values.
 """
 
 import dataclasses
@@ -42,9 +38,7 @@ class FusionParams:
         visit_beta: Visit smoothing strength (0 disables).
         tau: Prior-correction strength.
         trust: Own fused probability at or above which a track keeps its own
-            call, skipping pooling and the prior; above 1 never. With w < 1
-            the fused probability is a renormalised mixture whose maximum
-            runs lower, so the same threshold gates less often.
+            call, skipping pooling and the prior; above 1 never.
     """
 
     w: float
@@ -58,8 +52,7 @@ def log_prior(train_labels: np.ndarray, n_classes: int) -> np.ndarray:
     """Log training-class frequencies.
 
     Raises:
-        ValueError: If a class has no training tracks (its boost would
-            dominate every prediction).
+        ValueError: If a class has no training tracks.
     """
     counts = np.bincount(train_labels, minlength=n_classes)
     if (counts == 0).any():
@@ -136,16 +129,15 @@ def tune(
         min_tracks: Classes with fewer tuning tracks are not scored (when
             `classes` is None).
         w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
-        trust_grid: Confidence gates to try; (2.0,) keeps the gate off, as in
-            the first published models.
-        classes: Classes to average recall over, as the reported score does.
+        trust_grid: Confidence gates to try; (2.0,) keeps the gate off.
+        classes: Classes to average recall over.
         insect_class: If given, insect calls are scored as false-positive.
 
     Returns:
         The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
-        for each, ties to the largest, as in the published models; then τ and
-        `trust` are chosen together, ties to the first `trust_grid` entry
-        (the gate off, by default) and the smallest τ.
+        for each, ties to the largest; then τ and `trust` are chosen
+        together, ties to the first `trust_grid` entry (the gate off, by
+        default) and the smallest τ.
 
     Raises:
         ValueError: If no tuning class can be scored.

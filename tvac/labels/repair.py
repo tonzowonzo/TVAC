@@ -3,7 +3,6 @@
 Each track is split where its heat drops at a change-point (the tracker
 stayed on after the animal left), fragments of one animal are merged, and
 pieces are flagged as cold, a warm footprint, or a duplicate of a hot piece.
-No labels are used.
 """
 
 import dataclasses
@@ -24,7 +23,7 @@ DUPLICATE_COVER = 0.5
 
 @dataclasses.dataclass(frozen=True)
 class RepairParams:
-    """Repair thresholds; the defaults are the published "r1" setting.
+    """Repair thresholds; the defaults are the "r1" setting.
 
     Attributes:
         split_drop_k: Minimum heat difference (K) between the two sides.

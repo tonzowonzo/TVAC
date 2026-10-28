@@ -10,8 +10,7 @@ import torch
 class Ema:
     """Keeps an EMA shadow copy of a list of parameters.
 
-    The decay warms up as (1 + step) / (10 + step), capped at `decay`, so
-    early steps are not dominated by the initial weights.
+    The decay warms up as (1 + step) / (10 + step), capped at `decay`.
     """
 
     def __init__(

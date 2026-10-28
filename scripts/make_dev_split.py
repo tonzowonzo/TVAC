@@ -1,10 +1,9 @@
-"""Builds the camera-disjoint dev / held-out halves of the official test split.
+"""Builds the dev / held-out halves of the official test split.
 
 Fingerprints every official-test clip from its raw HDF5 file, links clips into
 camera groups (`devsplit.camera_groups`) and assigns whole groups to a half,
 balancing labelled tracks per class, Lepton 3.5 and location-less tracks.
-Clips listed in `--force-dev-clips` (cameras already studied on the whole test
-set) go to dev, so the held-out half stays the cleaner one.
+Groups holding a clip listed in `--force-dev-clips` go to dev.
 
 Usage (the frozen split was built with):
   python scripts/make_dev_split.py --run runs/v3 --hdf-dir data/hdf \

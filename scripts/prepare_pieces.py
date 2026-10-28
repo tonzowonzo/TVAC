@@ -5,10 +5,8 @@ labels its `new_label` (excluded pieces are dropped). Pieces are rebuilt
 with the same repair code and checked against the ledger's frame range and
 box count. Only official train and test clips are kept and pieces under
 `--min-frames` are dropped, so scores on this table are not comparable
-with a track run's. Scores against the original labels were produced by
-loading the piece-trained checkpoint and predicting the track run's crops
-with the research comparison script; `predict.py` and `evaluate.py` do not
-cross run directories.
+with a track run's; `predict.py` and `evaluate.py` do not cross run
+directories.
 
 Writes into the run directory:
   tracks.parquet   one row per piece: clip, track (= piece index), label,

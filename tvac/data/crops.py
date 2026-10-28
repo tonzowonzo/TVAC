@@ -116,8 +116,8 @@ def clip_background(
 def track_window(regions: np.ndarray) -> float:
     """Side in frame pixels that the view covers for a track.
 
-    At least `V3_MIN_WINDOW` (small animals keep their native scale), else
-    `V3_BOX_SCALE` times the track's median box side, so large animals fit.
+    `V3_BOX_SCALE` times the track's median box side, at least
+    `V3_MIN_WINDOW`.
     """
     sides = np.maximum(
         regions[:, 2] - regions[:, 0], regions[:, 3] - regions[:, 1]
@@ -158,9 +158,8 @@ def track_tube_v3(
     1. the same ΔT stretched per track: median to 99.5th percentile over the
        tube maps to 0–255, with a range of at least `STRETCH_FLOOR_K`;
     2. warmth above the clip background (`clip_background`), each taken
-       relative to its own median so whole-frame drift cancels, stretched
-       per track from 0 to its 99.5th percentile (at least
-       `STRETCH_FLOOR_K`).
+       relative to its own median, stretched per track from 0 to its 99.5th
+       percentile (at least `STRETCH_FLOOR_K`).
 
     Args:
         thermals: Raw uint16 frames (n_frames, height, width).

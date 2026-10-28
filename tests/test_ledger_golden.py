@@ -1,9 +1,8 @@
 """Rebuilds ledger rows and compares them with the published ledger.
 
 Runs when both `TVAC_DATA` and `TVAC_RUNS` (with labels/ledger.parquet) are
-set. Clips are sampled per rule. The published `fp-but-hot` reason said
-"several or no species"; that rule only fires for several, so the port says
-"several species" and the comparison normalises the old wording.
+set. Clips are sampled per rule. The published `fp-but-hot` reason wording
+"several or no species" is normalised to the port's "several species".
 """
 
 import os

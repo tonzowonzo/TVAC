@@ -3,7 +3,7 @@
 Clip pooling and visit smoothing see only the test tracks of the split being
 scored, so `<checkpoint>_preds.parquet` has one row per (split, track); a
 track in both splits can get two different calls. `--score-dev` and
-`--score-heldout` also score the official test split's camera-disjoint
+`--score-heldout` also score the official test split's two
 halves ("cacophony-dev" for choosing settings, "cacophony-heldout" for
 reporting once they are fixed).
 
@@ -51,18 +51,16 @@ def main() -> None:
         default="published",
         help="published: the LightGBM settings and 81 features of the "
         "published tables; tuned: smaller trees, more of them, on "
-        "physics.SIDE_COLUMNS (without the recording month, which identifies "
-        "cameras, and the clip's count of human-tagged tracks)",
+        "physics.SIDE_COLUMNS",
     )
     ap.add_argument(
         "--tune-on",
         choices=["validation", "dev"],
         default="validation",
         help="tune fusion and post-processing on the validation tracks or on "
-        "the official test's dev half (whose location-less, old-tracker "
-        "clips validation barely contains); with dev, the whole Cacophony "
-        "and dev scores include the tuning tracks and the held-out half is "
-        "the one to report",
+        "the official test's dev half; with dev, the whole Cacophony and dev "
+        "scores include the tuning tracks and the held-out half is the one "
+        "to report",
     )
     ap.add_argument(
         "--score-dev",
@@ -79,8 +77,7 @@ def main() -> None:
     ap.add_argument(
         "--no-trust",
         action="store_true",
-        help="do not tune the confidence gate (off in the first published "
-        "tables)",
+        help="do not tune the confidence gate",
     )
     ap.add_argument(
         "--params-from",
@@ -103,8 +100,8 @@ def main() -> None:
         type=int,
         default=20,
         help="classes with fewer validation tracks are not scored when "
-        "tuning fusion on validation (20 in the published runs); tuning on "
-        "dev scores the reported Cacophony classes",
+        "tuning fusion on validation; tuning on dev scores the reported "
+        "Cacophony classes",
     )
     args = ap.parse_args()
     if args.params_from and args.tune_on == "dev":
