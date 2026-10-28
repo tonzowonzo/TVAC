@@ -43,6 +43,21 @@ from tvac.models import vjepa
 # tracks than this, as in the published runs; fusion tuning uses its own
 # (smaller) minimum, see `evaluate.py`.
 MIN_VAL_TRACKS = 30
+# Settings earlier code could change, with the only value this code trains with.
+FIXED_SETTINGS = (
+    ("physics_dropout", head_lib.PHYSICS_DROPOUT),
+    ("physics_group_dropout", 0.0),
+    ("balance_era", False),
+)
+
+
+def changed_fixed_settings(record: np.lib.npyio.NpzFile) -> list[str]:
+    """The `FIXED_SETTINGS` a `*_val_probs.npz` records with another value."""
+    return [
+        f"{key}={record[key].item()}"
+        for key, value in FIXED_SETTINGS
+        if key in record and str(record[key].item()) != str(value)
+    ]
 
 
 def main() -> None:
@@ -118,41 +133,11 @@ def main() -> None:
         help="feed the track's physics features (physics.TOKEN_COLUMNS of "
         "physics.parquet) to the head as one more token",
     )
-    ap.add_argument(
-        "--physics-dropout",
-        type=float,
-        default=head_lib.PHYSICS_DROPOUT,
-        help="training probability of hiding the whole physics token",
-    )
-    ap.add_argument(
-        "--physics-group-dropout",
-        type=float,
-        default=0.0,
-        help="training probability of marking each physics feature group "
-        "(physics.FEATURE_GROUPS) missing, per track",
-    )
-    ap.add_argument(
-        "--balance-era",
-        action="store_true",
-        help="sample old- and new-tracker tracks of each class equally "
-        "(physics.old_tracker; per-track factor at most "
-        f"{train.ERA_CAP:g}x); needs physics.parquet",
-    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", default="base")
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
-    for p in (args.physics_dropout, args.physics_group_dropout):
-        if not 0 <= p < 1:
-            ap.error("dropout probabilities must be in [0, 1)")
-    if not args.physics_token and (
-        args.physics_dropout != head_lib.PHYSICS_DROPOUT
-        or args.physics_group_dropout
-    ):
-        ap.error(
-            "--physics-dropout/--physics-group-dropout need --physics-token"
-        )
 
     cfg = train.TrainConfig(
         loss=args.loss,
@@ -199,9 +184,6 @@ def main() -> None:
                 ("train_stem", False),
                 ("planned_epochs", train.TrainConfig.planned_epochs),
                 ("physics_token", False),
-                ("physics_dropout", head_lib.PHYSICS_DROPOUT),
-                ("physics_group_dropout", 0.0),
-                ("balance_era", False),
             ):
                 if key == "planned_epochs" and previous == "lp1":
                     continue  # the linear probe has no schedule
@@ -216,13 +198,11 @@ def main() -> None:
                     f"{previous} used another physics token feature set; "
                     "re-run from lp1"
                 )
-            groups = z.get("physics_groups")
-            if args.physics_group_dropout and not np.array_equal(
-                groups, physics.group_ids(physics.TOKEN_COLUMNS)
-            ):
+            changed = changed_fixed_settings(z)
+            if changed:
                 ap.error(
-                    f"{previous} used other physics feature groups; "
-                    "re-run from lp1"
+                    f"{previous} used {', '.join(changed)}, which this code "
+                    "no longer trains with; re-run from lp1"
                 )
     labelled = labels >= 0
     if not labelled.all():
@@ -247,11 +227,6 @@ def main() -> None:
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
-        physics_dropout=args.physics_dropout,
-        physics_groups=None
-        if phys is None
-        else physics.group_ids(physics.TOKEN_COLUMNS),
-        physics_group_dropout=args.physics_group_dropout,
     )
     if phys is not None:
         head.set_physics_norm(torch.from_numpy(phys[tr]))
@@ -263,13 +238,7 @@ def main() -> None:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
 
     ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
-    old = None
-    if args.balance_era:
-        feats = pd.read_parquet(args.run / "physics.parquet")
-        if "hdf_mass_med" not in feats or len(feats) != len(tracks):
-            ap.error("physics.parquet has no hdf_mass_med for every track")
-        old = physics.old_tracker(feats)[rows][tr]
-    weights = train.sampling_weights(labels[tr], sites[tr], old)
+    weights = train.sampling_weights(labels[tr], sites[tr])
     sampler = torch.utils.data.WeightedRandomSampler(
         weights,
         len(tr),
@@ -371,10 +340,7 @@ def main() -> None:
             physics_columns=np.array(
                 physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
             ),
-            physics_dropout=args.physics_dropout,
-            physics_group_dropout=args.physics_group_dropout,
-            physics_groups=physics.group_ids(physics.TOKEN_COLUMNS),
-            balance_era=args.balance_era,
+            physics_dropout=head.physics_dropout,
         )
         result = {
             "phase": args.phase,
