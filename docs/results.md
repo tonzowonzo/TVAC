@@ -175,24 +175,29 @@ that have held-out tracks), 300 times.
 - **Deer and sheep remain weak:** v6 has 37 on both (38 and 54 held-out tracks).
 
 **Precision and F1.** Mean recall does not count false calls: a model that calls many birds penguin loses bird
-recall, but the false penguins cost nothing. Macro precision and F1 on the same tracks, classes and camera resamples
-(a class never called has precision 0):
+recall, but the false penguins cost nothing. Macro precision and F1 on the same classes and camera resamples, without
+the insect tracks (left out of the 16-class table, so 14,739 tracks); a class never called has precision 0:
 
 | precision / recall / F1 | all | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
-| kiwi-fix | 74.0 / 81.3 / 76.6 | 77.3 / 82.6 / 79.3 | 76.6 / 83.6 / 78.6 |
-| **v6** (ft2) | 77.8 / 83.8 / **79.7** | 81.3 / 84.1 / 80.3 | 83.7 / 85.5 / **83.3** |
-| server-v1.2 | 84.4 / 63.1 / 68.8 | 93.1 / 79.9 / 85.6 | 69.1 / 49.9 / 52.3 |
-| server-v1.2, argmax | 77.4 / 71.6 / 71.2 | 87.5 / 86.9 / **87.1** | 65.6 / 58.5 / 55.5 |
+| kiwi-fix | 74.5 / 81.3 / 76.8 | 77.5 / 82.6 / 79.4 | 77.6 / 83.6 / 79.1 |
+| **v6** (ft2) | 78.3 / 83.8 / **80.0** | 81.5 / 84.1 / 80.5 | 84.6 / 85.5 / **83.8** |
+| server-v1.2 | 84.9 / 63.1 / 69.0 | 93.4 / 79.9 / 85.7 | 69.9 / 49.9 / 52.7 |
+| server-v1.2, argmax | 77.9 / 71.6 / 71.5 | 87.8 / 86.9 / **87.2** | 66.5 / 58.5 / 56.0 |
 
-v6 − server-v1.2's argmax in F1: +8.5 [+2.1, +23.1] on all tracks, −6.7 [−8.9, +3.2] on Lepton 3.5 and +27.8
-[+21.9, +31.0] on Lepton 3; v6 − kiwi-fix: +3.1 [−0.1, +4.8], +1.0 [−1.8, +4.3] and +4.6 [+0.7, +5.9]. On Lepton 3.5
-the F1 gap to server-v1.2 is larger than the recall gap, though not established. v6 over-calls rare classes: its
-lowest precision is sheep (37), deer (42), wallaby (53: 477 calls for 257 tracks), penguin (57: 212 for 123) and kiwi
+From unrounded scores, v6 − server-v1.2's argmax in F1 is +8.5 [+2.1, +23.1] on all tracks, −6.7 [−8.9, +3.1] on
+Lepton 3.5 and +27.8 [+22.0, +31.1] on Lepton 3; v6 − kiwi-fix is +3.1 [−0.1, +4.8], +1.0 [−1.8, +4.3] and +4.7
+[+0.7, +5.9]. On Lepton 3.5 the F1 gap to server-v1.2 is larger than the recall gap, though not established. A false
+call into a class the column does not average goes uncharged: on Lepton 3.5 (sheep, vehicle) v6 makes 54 such calls
+and server-v1.2's argmax 70; on Lepton 3 (deer, penguin), 24 and 1.
+
+v6 over-calls three rare classes: wallaby (precision 53: 477 calls for 257 tracks), penguin (57: 212 for 123) and kiwi
 (68: 236 for 165). Its logit-adjusted loss and the prior correction aim at mean recall, which rewards calling rare
-classes; server-v1.2's thresholds go the other way, trading recall for precision. Tuning the post-processing for F1
-instead moves precision and recall but not F1 ([experiments.md](experiments.md), section 8). `evaluate.py` prints
-macro precision and F1 next to mean recall.
+classes; server-v1.2's thresholds go the other way, trading recall for precision. Deer (42) and sheep (37) have the
+lowest precision but are not over-called (33 calls for 38 deer, 54 for 54 sheep): they are confused with each other.
+Tuning the post-processing for F1 instead moves precision and recall but not F1 ([experiments.md](experiments.md),
+section 8). These numbers come from `precision_f1.py` in the thermalmap workspace (`runs/v6`); `evaluate.py` prints
+the same macro precision and F1 for its splits (78.3 and 80.0 for v6 on the held-out half).
 
 **Named sites.** This table gives F1 as well, since a species reporter needs precision as well as recall, on the
 held-out tracks at the 44 named sites (2,592 Lepton 3.5, 491 Lepton 3). Their class mix differs from location 0's

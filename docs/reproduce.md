@@ -78,9 +78,11 @@ uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
 `evaluate.py` fits the physics LightGBM, tunes fusion, pooling, the prior
 knob and the confidence gate (`trust`) on validation only, and prints mean
 per-class recall on Cacophony's test split next to their published 71.1 (75.5
-best case), with macro precision and F1 (a class never called has precision 0)
+best case), with macro precision and F1 (a class never called has precision 0;
+on the Cacophony split insect tracks are left out, as in the 16-class mean)
 and each class's recall and precision; `<checkpoint>_scores.json` keeps them as
-`scores`, `macro_precision` and `macro_f1`. It tunes and scores on the label column chosen with `--labels`
+`scores`, `macro_precision` and `macro_f1`. It tunes and scores on the label
+column chosen with `--labels`
 (default: the labels the model trained on, which `train.py` records; unlabelled
 validation tracks are left out of tuning, unlabelled test tracks take part in
 pooling but are not scored), corrects the prior with the training labels, and

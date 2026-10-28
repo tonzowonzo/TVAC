@@ -43,8 +43,8 @@ other:
 The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. On Lepton 3.5, the sensor
 server-v1.2 is built for, its argmax leads v6 by 2.8 points (not established), mostly on deer, hedgehog and dog at
 location-less cameras; on the classes both Lepton 3.5 subsets share it ties v6 at location 0 and trails at named
-sites. On macro-F1, which also counts false calls, v6 leads server-v1.2's argmax overall (79.7 against 71.2) and on
-Lepton 3 (83.3 against 55.5) but trails it on Lepton 3.5 (80.3 against 87.1, not established): aiming at mean recall, v6
+sites. On macro-F1, which also counts false calls, v6 leads server-v1.2's argmax overall (80.0 against 71.5) and on
+Lepton 3 (83.8 against 56.0) but trails it on Lepton 3.5 (80.5 against 87.2, not established): aiming at mean recall, v6
 over-calls rare classes such as wallaby, penguin and kiwi. The details, precision and intervals are in
 [docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split).
 

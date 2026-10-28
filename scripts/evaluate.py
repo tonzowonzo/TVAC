@@ -335,13 +335,15 @@ def main() -> None:
             pt = metrics.fold_insect(pt, insect, fp)
         cls = caco if on_caco else np.unique(yt)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
-        p_macro, _, f1_macro = metrics.macro_scores(yt, pt, classes=cls)
+        # Insect tracks are left out of Cacophony's 16-class table.
+        ys, ps = (yt[yt != insect], pt[yt != insect]) if on_caco else (yt, pt)
+        p_macro, _, f1_macro = metrics.macro_scores(ys, ps, classes=cls)
         precision[name], f1[name] = 100 * p_macro, 100 * f1_macro
         per_class = {
             classes.CLASSES[c]: (
                 100 * float((pt[yt == c] == c).mean()),
-                100 * float((yt[pt == c] == c).mean())
-                if (pt == c).any()
+                100 * float((ys[ps == c] == c).mean())
+                if (ps == c).any()
                 else 0,
             )
             for c in cls

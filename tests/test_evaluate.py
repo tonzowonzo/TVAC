@@ -51,6 +51,7 @@ def _run(
     val_labels_npz: str | None = None,
     neighbour: bool = False,
     val_none: bool = False,
+    insects: int = 0,
 ) -> pathlib.Path:
     """Pool: 4 official-train tracks per class (half validation) and one
     training track with no HDF5 label; test: 4 classes x 10.
@@ -75,6 +76,15 @@ def _run(
     for _ in range(3):
         rows.append(
             dict(label="cat", label_hdf5=None, official="test", pred="possum")
+        )
+    for _ in range(insects):
+        rows.append(
+            dict(
+                label="insect",
+                label_hdf5="insect",
+                official="test",
+                pred="insect",
+            )
         )
     if neighbour:
         rows.append(
@@ -142,6 +152,16 @@ def test_metadata_labels_score_every_track(tmp_path):
         100 * np.mean([2 / 3, 20 / 23, 1, 20 / 23])
     )
     assert out["conventions"]["labels"] == "metadata"
+
+
+def test_insect_tracks_are_left_out_of_cacophony_precision(tmp_path):
+    out = _evaluate(_run(tmp_path, insects=4), "--no-physics")
+    assert out["scores"]["cacophony"] == pytest.approx(
+        100 * np.mean([5 / 10, 10 / 13, 1, 1])
+    )
+    assert out["macro_precision"]["cacophony"] == pytest.approx(
+        100 * np.mean([1, 1, 1, 10 / 13])
+    )
 
 
 def test_hdf5_labels_are_scored_and_unlabelled_tracks_stay_in_the_output(
