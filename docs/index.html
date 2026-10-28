@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVAC</title>
+<meta name="description" content="Species classification of New Zealand thermal wildlife video with a fine-tuned V-JEPA 2.1 video encoder.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fcfcfb; --surface: #ffffff; --paper: #fcfcfb; --ink: #1d1c1a; --ink-2: #4a4945; --muted: #64625d;
+  --rule: #e4e3dc; --accent: #1d63b8; --ok: #22683c; --bad: #a83119; --tile: #0d0d0c; --chip: #f1f0ea;
+  --fig-filter: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #151514; --surface: #1d1d1b; --paper: #fcfcfb; --ink: #ecebe6; --ink-2: #c4c2bb; --muted: #9c9a93;
+    --rule: #33322f; --accent: #7cb1f0; --ok: #6ccb97; --bad: #f2866f; --tile: #000000; --chip: #2a2a27;
+    --fig-filter: brightness(0.88);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151514; --surface: #1d1d1b; --paper: #fcfcfb; --ink: #ecebe6; --ink-2: #c4c2bb; --muted: #9c9a93;
+  --rule: #33322f; --accent: #7cb1f0; --ok: #6ccb97; --bad: #f2866f; --tile: #000000; --chip: #2a2a27;
+  --fig-filter: brightness(0.88);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1080px; margin: 0 auto; padding: 48px 16px 64px; }
+a { color: var(--accent); }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.01em; }
+h2 { font-size: 24px; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+h3 { font-size: 17px; margin: 0 0 4px; }
+p, li { color: var(--ink-2); max-width: 760px; }
+.lede { font-size: 19px; color: var(--ink-2); max-width: 780px; margin: 0 0 20px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 15px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 32px 0 8px; }
+.tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; }
+.tile .big { font-size: 40px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .what { font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+.tile .vs { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.note { font-size: 14px; color: var(--muted); max-width: 820px; }
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 20px 0; }
+.step { flex: 1 1 150px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; }
+.step b { display: block; font-size: 14px; color: var(--ink); }
+.step span { font-size: 13px; color: var(--muted); line-height: 1.45; display: block; margin-top: 2px; }
+.arrow { align-self: center; color: var(--muted); font-size: 18px; }
+.table-wrap { overflow-x: auto; margin: 16px 0; }
+table { border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; min-width: 560px; }
+th, td { padding: 7px 14px 7px 0; text-align: left; border-bottom: 1px solid var(--rule); }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
+td.num, th.num { text-align: right; }
+tr.ours td { font-weight: 600; color: var(--ink); }
+td .ci { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+figure { margin: 20px 0; }
+figure img { width: 100%; height: auto; display: block; background: var(--paper); border-radius: 8px; border: 1px solid var(--rule); filter: var(--fig-filter); }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; max-width: 820px; }
+.cards { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 20px; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; }
+@media (min-width: 860px) {
+  .card { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .card .media { margin-bottom: 0; }
+}
+.media { display: grid; grid-template-columns: 4fr 3fr 3fr 3fr; gap: 6px; margin-bottom: 12px; }
+.media > div { min-width: 0; }
+.media img { width: 100%; display: block; background: var(--tile); border-radius: 4px; }
+.media img.px { image-rendering: pixelated; }
+.media .clip img { aspect-ratio: 4 / 3; }
+.media .sq img { aspect-ratio: 1; }
+.media small { display: block; font-size: 11px; color: var(--muted); line-height: 1.3; margin-top: 3px; }
+.calls { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.chip { font-size: 13px; padding: 2px 9px; border-radius: 999px; background: var(--chip); color: var(--ink-2); white-space: nowrap; }
+.chip.ok { color: var(--ok); } .chip.bad { color: var(--bad); }
+.card p { font-size: 14px; margin: 0; }
+.card .meta { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 18px; font-size: 14px; color: var(--ink-2); margin: 12px 0; max-width: 900px; }
+.legend b { color: var(--ink); }
+footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--muted); }
+footer p { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>TVAC</h1>
+<p class="lede"><b>Thermal Video Animal Classifier.</b> Species classification of New Zealand thermal wildlife video
+with a fine-tuned <a href="https://github.com/facebookresearch/vjepa2">V-JEPA 2.1</a> video encoder, trained and scored
+on the <a href="https://cacophony.org.nz">Cacophony Project</a>'s thermal camera clips published on LILA
+(121k clips, 160×120 px, 9 fps, about 470 sites).</p>
+<div class="links">
+  <a href="https://github.com/tonzowonzo/TVAC">Code</a>
+  <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">Full results</a>
+  <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/reproduce.md">Reproduce</a>
+  <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/experiments.md">Experiment log</a>
+  <a href="https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/">Dataset</a>
+</div>
+
+<div class="tiles">
+  <div class="tile"><div class="big">83.8</div><div class="what">mean per-class recall, held-out half of Cacophony's test split</div>
+    <div class="vs">Cacophony server-v1.2: 71.6 (top class), 63.1 (as deployed)</div></div>
+  <div class="tile"><div class="big">80.0</div><div class="what">macro F1, which also counts false calls</div>
+    <div class="vs">Cacophony server-v1.2: 71.5 (top class), 69.0 (as deployed)</div></div>
+  <div class="tile"><div class="big">+26.9</div><div class="what">recall points over server-v1.2's top class on Lepton 3 cameras, which it is not built for</div>
+    <div class="vs">95% interval +21.1 to +31.4</div></div>
+  <div class="tile"><div class="big">−2.8</div><div class="what">recall points against server-v1.2's top class on Lepton 3.5, the sensor it is built for</div>
+    <div class="vs">not established: −4.4 to +3.2</div></div>
+</div>
+<p class="note">One model (v6), no ensemble. All numbers are on the 15,034 labelled held-out tracks, which were not used
+to select checkpoints or tune post-processing. Intervals resample camera units: named sites, and clip-ID batches
+standing in for location-less cameras. server-v1.2 is built for Lepton 3.5; on Lepton 3 its absolute-temperature
+channel is a constant, so the Lepton 3 lead says as much about that as about v6. TVAC also pools over each clip and
+visit, while server-v1.2 classifies each track on its own. More caveats under <a href="#protocol">How it is
+scored</a>.</p>
+
+<h2>How it works</h2>
+<p>Each tracked animal becomes a short three-channel thermal video, which a self-supervised video encoder, fine-tuned
+end to end, reads together with the track's physics.</p>
+<div class="flow">
+  <div class="step"><b>Raw HDF5 clip</b><span>radiometric frames and Cacophony's track boxes, not the MP4s</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Track tube</b><span>48 px, 32 frames; R fixed-scale ΔT, G ΔT stretched per track, B warmth above the background</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>V-JEPA 2.1 ViT-B</b><span>all 12 blocks and the patch embedding fine-tuned, layer-wise LR decay 0.85</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Attentive head</b><span>784 video tokens plus one token of 71 physics features (speed, size, heat, gait)</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Context</b><span>clip pooling, visit smoothing (±5 min) and a prior knob, tuned on the dev half</span></div>
+</div>
+<p>Training uses Cacophony's whole training split with their own human tags, read from the raw HDF5 files (LILA's
+metadata collapses <i>bird/kiwi</i> to <i>bird</i>), a logit-adjusted loss for the rare classes, and a linear probe
+followed by two fine-tuning epochs. The 17 classes are Cacophony's 16 plus insect.</p>
+
+<h2>Results</h2>
+<p>Held-out half, 16 classes. The sensor columns average the 14 classes with at least 10 tracks on that sensor.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>mean recall</th><th class="num">all</th><th class="num">Lepton 3.5</th><th class="num">Lepton 3</th></tr></thead>
+  <tbody>
+    <tr class="ours"><td>TVAC v6</td><td class="num">83.8 <span class="ci">[81.4, 88.8]</span></td><td class="num">84.1 <span class="ci">[79.2, 87.3]</span></td><td class="num">85.5 <span class="ci">[80.7, 89.0]</span></td></tr>
+    <tr><td>TVAC kiwi-fix (previous)</td><td class="num">81.3 <span class="ci">[78.8, 87.1]</span></td><td class="num">82.6 <span class="ci">[79.3, 88.4]</span></td><td class="num">83.6 <span class="ci">[79.3, 87.0]</span></td></tr>
+    <tr><td>Cacophony server-v1.2, top class</td><td class="num">71.6 <span class="ci">[65.1, 76.4]</span></td><td class="num">86.9 <span class="ci">[80.4, 88.9]</span></td><td class="num">58.5 <span class="ci">[54.8, 61.4]</span></td></tr>
+    <tr><td>Cacophony server-v1.2, as deployed</td><td class="num">63.1 <span class="ci">[56.8, 68.3]</span></td><td class="num">79.9 <span class="ci">[74.1, 82.6]</span></td><td class="num">49.9 <span class="ci">[46.0, 52.7]</span></td></tr>
+  </tbody>
+</table></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>precision / recall / F1</th><th class="num">all</th><th class="num">Lepton 3.5</th><th class="num">Lepton 3</th></tr></thead>
+  <tbody>
+    <tr class="ours"><td>TVAC v6</td><td class="num">78.3 / 83.8 / 80.0</td><td class="num">81.5 / 84.1 / 80.5</td><td class="num">84.6 / 85.5 / 83.8</td></tr>
+    <tr><td>TVAC kiwi-fix</td><td class="num">74.5 / 81.3 / 76.8</td><td class="num">77.5 / 82.6 / 79.4</td><td class="num">77.6 / 83.6 / 79.1</td></tr>
+    <tr><td>Cacophony server-v1.2, top class</td><td class="num">77.9 / 71.6 / 71.5</td><td class="num">87.8 / 86.9 / 87.2</td><td class="num">66.5 / 58.5 / 56.0</td></tr>
+    <tr><td>Cacophony server-v1.2, as deployed</td><td class="num">84.9 / 63.1 / 69.0</td><td class="num">93.4 / 79.9 / 85.7</td><td class="num">69.9 / 49.9 / 52.7</td></tr>
+  </tbody>
+</table></div>
+<p class="note">Precision and F1 leave out the 295 insect-labelled held-out tracks, as Cacophony's 16-class table does
+(14,739 tracks); a class never called scores precision 0. F1 differences, v6 against server-v1.2's top class: +8.5
+[+2.1, +23.1] overall, −6.7 [−8.9, +3.1] on Lepton 3.5, +27.8 [+22.0, +31.1] on Lepton 3.</p>
+<figure>
+  <a href="assets/scoreboard_precision_recall_f1.webp"><img src="assets/scoreboard_precision_recall_f1.webp" alt="Dot plot of macro precision, mean recall and macro F1 with 95% intervals for v6, kiwi-fix and Cacophony server-v1.2 (top class and deployed), for all tracks, Lepton 3.5 and Lepton 3." loading="lazy"></a>
+  <figcaption>The same numbers with their 95% camera-bootstrap intervals (select to enlarge). v6 leads on F1 overall
+  and on Lepton 3. On Lepton 3.5 Cacophony's top class is ahead, though the interval includes no difference. The
+  deployed setting has the highest precision overall and on Lepton 3.5, at the lowest recall.</figcaption>
+</figure>
+
+<h2>What v6 sees</h2>
+<p>Six held-out tracks, three right and three wrong. Each card plays the same track four ways. Probabilities are v6's
+for the track on its own; the calls on the chips are after clip pooling and visit smoothing, and Cacophony's is its
+top class.</p>
+<div class="legend">
+  <div><b>Clip</b>: the raw thermal video with the track's box</div>
+  <div><b>Input</b>: the 48 px tube exactly as the encoder gets it; moving animals turn cyan-white</div>
+  <div><b>Attention</b>: where the head's pooling query puts its weight (brightness is the square root); where it pools, not what decides the call</div>
+  <div><b>Similarity</b>: how alike each region is, in v6's encoder, to the centre of the tube, where the tracked animal is</div>
+</div>
+<div class="cards">
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/possum_clip_still.webp"><img class="px" src="assets/possum_clip.webp" alt="Thermal clip of the possum track with its box"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/possum_input_still.webp"><img class="px" src="assets/possum_input.webp" alt="v6 input tube for the possum track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/possum_attn_still.webp"><img src="assets/possum_attn.webp" alt="v6 head attention over the possum track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/possum_vsim_still.webp"><img src="assets/possum_vsim.webp" alt="v6 encoder similarity map for the possum track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Possum</h3>
+    <div class="calls"><span class="chip">tag: possum</span><span class="chip ok">v6: possum ✓</span><span class="chip ok">Cacophony: possum ✓</span></div>
+    <p>An easy call (0.84). The similarity map lights up the whole body, not just the warmest part.</p>
+    <div class="meta">clip 800497 · Lepton 3 · no location</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/leporidae_clip_still.webp"><img class="px" src="assets/leporidae_clip.webp" alt="Thermal clip of the rabbit or hare track with its box"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/leporidae_input_still.webp"><img class="px" src="assets/leporidae_input.webp" alt="v6 input tube for the rabbit or hare track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/leporidae_attn_still.webp"><img src="assets/leporidae_attn.webp" alt="v6 head attention over the rabbit or hare track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/leporidae_vsim_still.webp"><img src="assets/leporidae_vsim.webp" alt="v6 encoder similarity map for the rabbit or hare track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Rabbit or hare</h3>
+    <div class="calls"><span class="chip">tag: leporidae</span><span class="chip ok">v6: leporidae ✓</span><span class="chip bad">Cacophony: rodent ✗</span></div>
+    <p>About 13 px across, at a named Lepton 3.5 site (0.89). Over all held-out Lepton 3.5 rabbits and hares the two
+    models are level (92 and 91 recall); this is one of the tracks where they differ.</p>
+    <div class="meta">clip 1488919 · Lepton 3.5 · site 822</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/mustelid_clip_still.webp"><img class="px" src="assets/mustelid_clip.webp" alt="Thermal clip of the mustelid track with its box"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/mustelid_input_still.webp"><img class="px" src="assets/mustelid_input.webp" alt="v6 input tube for the mustelid track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/mustelid_attn_still.webp"><img src="assets/mustelid_attn.webp" alt="v6 head attention over the mustelid track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/mustelid_vsim_still.webp"><img src="assets/mustelid_vsim.webp" alt="v6 encoder similarity map for the mustelid track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Mustelid</h3>
+    <div class="calls"><span class="chip">tag: mustelid</span><span class="chip ok">v6: mustelid ✓</span><span class="chip bad">Cacophony: false-positive ✗</span></div>
+    <p>Stoats, ferrets and weasels are the predators the cameras exist for (0.73). Held-out mustelid recall is 75
+    against 20 for Cacophony's top class on Lepton 3, and 67 against 60 on Lepton 3.5.</p>
+    <div class="meta">clip 75106 · Lepton 3 · no location</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/deer_as_sheep_clip_still.webp"><img class="px" src="assets/deer_as_sheep_clip.webp" alt="Thermal clip of the deer track with its box"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/deer_as_sheep_input_still.webp"><img class="px" src="assets/deer_as_sheep_input.webp" alt="v6 input tube for the deer track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/deer_as_sheep_attn_still.webp"><img src="assets/deer_as_sheep_attn.webp" alt="v6 head attention over the deer track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/deer_as_sheep_vsim_still.webp"><img src="assets/deer_as_sheep_vsim.webp" alt="v6 encoder similarity map for the deer track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Deer, called sheep</h3>
+    <div class="calls"><span class="chip">tag: deer</span><span class="chip bad">v6: sheep ✗</span><span class="chip ok">Cacophony: deer ✓</span></div>
+    <p>The boxed animal is the small one in the middle of the input; a larger one grazes below it. v6 hesitates
+    (sheep 0.37, deer 0.31, wallaby 0.20). The training split has 130 deer tracks.</p>
+    <div class="meta">clip 813619 · Lepton 3.5 · no location</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/hedgehog_as_cat_clip_still.webp"><img class="px" src="assets/hedgehog_as_cat_clip.webp" alt="Thermal clip of the hedgehog track with its box"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/hedgehog_as_cat_input_still.webp"><img class="px" src="assets/hedgehog_as_cat_input.webp" alt="v6 input tube for the hedgehog track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/hedgehog_as_cat_attn_still.webp"><img src="assets/hedgehog_as_cat_attn.webp" alt="v6 head attention over the hedgehog track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/hedgehog_as_cat_vsim_still.webp"><img src="assets/hedgehog_as_cat_vsim.webp" alt="v6 encoder similarity map for the hedgehog track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Hedgehog, called cat</h3>
+    <div class="calls"><span class="chip">tag: hedgehog</span><span class="chip bad">v6: cat ✗</span><span class="chip ok">Cacophony: hedgehog ✓</span></div>
+    <p>From the location-less clip-ID batch with the most tracks only Cacophony gets right. Much of the head's
+    attention falls on the background clutter around the animal (cat 0.66).</p>
+    <div class="meta">clip 805194 · Lepton 3.5 · no location</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="media">
+      <div class="clip"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/bird_or_penguin_clip_still.webp"><img class="px" src="assets/bird_or_penguin_clip.webp" alt="Thermal clip of a bird-tagged track close to the lens"></picture><small>clip</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/bird_or_penguin_input_still.webp"><img class="px" src="assets/bird_or_penguin_input.webp" alt="v6 input tube for the bird-tagged track"></picture><small>input</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/bird_or_penguin_attn_still.webp"><img src="assets/bird_or_penguin_attn.webp" alt="v6 head attention over the bird-tagged track"></picture><small>attention</small></div>
+      <div class="sq"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/bird_or_penguin_vsim_still.webp"><img src="assets/bird_or_penguin_vsim.webp" alt="v6 encoder similarity map for the bird-tagged track"></picture><small>similarity</small></div>
+    </div>
+    <div class="text">
+    <h3>Bird, or penguin?</h3>
+    <div class="calls"><span class="chip">tag: bird</span><span class="chip bad">v6: penguin ✗</span><span class="chip bad">Cacophony: deer ✗</span></div>
+    <p>A close pass right in front of the lens. On its own v6 says human (0.72); with clip pooling it becomes
+    penguin. It may really be a penguin: 803 of the dataset's 844 penguin tracks come from one site, so a penguin
+    elsewhere can be tagged plain bird. Not yet checked.</p>
+    <div class="meta">clip 1083876 · Lepton 3.5 · no location</div>
+    </div>
+  </div>
+
+</div>
+
+<h2>Where it is still weak</h2>
+<ul>
+  <li><b>Location-less Lepton 3.5 cameras.</b> server-v1.2's top class is ahead on Lepton 3.5 mostly through classes
+  that occur there only at location-less cameras: deer, hedgehog and dog. The tracks only it gets right cluster in
+  three clip-ID ranges, where the training split has no location-less Lepton 3.5 tracks; whether that is the cause is
+  not known.</li>
+  <li><b>Deer and sheep.</b> Both score 37 recall, on 38 and 54 held-out tracks. 22 of the 24 missed deer are called
+  sheep, and 15 of the 34 missed sheep are called deer. Nearly all held-out deer are on Lepton 3.5 and nearly all sheep
+  on Lepton 3.</li>
+  <li><b>Over-calling rare classes.</b> Aiming at mean recall, v6 calls wallaby, penguin and kiwi 1.4 to 1.9 times as
+  often as they occur. Half of its wrong penguin calls and more than half of its wrong kiwi calls are on tracks
+  tagged plain bird, mostly at location-less cameras, so some may be label granularity rather than model error.</li>
+</ul>
+<figure>
+  <a href="assets/location_less_cameras.webp"><img src="assets/location_less_cameras.webp" alt="Bar chart along clip ID of tracks only Cacophony gets right minus tracks only v6 gets right, per location-less Lepton 3.5 camera batch, above a histogram of training and held-out tracks without a location." loading="lazy"></a>
+  <figcaption>Top: per location-less Lepton 3.5 clip-ID batch, the tracks only Cacophony's top class gets right minus
+  those only v6 gets right (a count of tracks, not class-averaged recall). Bottom: where the training split's
+  location-less tracks are (all Lepton 3) against the held-out Lepton 3.5 tracks above.</figcaption>
+</figure>
+<figure>
+  <a href="assets/per_class_lepton35.webp"><img src="assets/per_class_lepton35.webp" alt="Per-class dumbbell chart of precision, recall and calls per true track for v6 and Cacophony's top class on Lepton 3.5." loading="lazy"></a>
+  <figcaption>Lepton 3.5, per class: precision, recall, and how often each class is called per true track (right of
+  the dashed line is over-calling).</figcaption>
+</figure>
+
+<h2 id="protocol">How it is scored</h2>
+<ul>
+  <li><b>Split.</b> LILA's official test split, halved: clips linked by background fingerprint, named site, or a
+  start within 5 minutes at a location-less camera go to the same half, balancing classes and sensors. The model and
+  its post-processing are chosen on the dev half; every number here is on the other.</li>
+  <li><b>Labels.</b> Cacophony's own human tags from the HDF5 files. Insect calls count as false-positive, since
+  Cacophony's table has no insect class.</li>
+  <li><b>Intervals.</b> 95% bootstrap over camera units, 300 resamples: the 44 named sites, and 69 location-less
+  clip-ID batches standing in for cameras.</li>
+  <li><b>Cacophony's model.</b> server-v1.2, their current classifier, run with their own code through a small
+  adapter that serves the HDF5 clips (it differs from their evaluator in four documented ways). "As deployed" applies
+  its per-class thresholds, so it can mark a track unidentified; "top class" ignores them. It may have been trained on
+  these test clips: its metadata does not record the split, and the check was inconclusive.</li>
+  <li><b>Caveats.</b> About 80% of held-out tracks are location-less, and 58 of the 76 location-less clip-ID batches
+  have tracks in both halves, so dev-tuned choices have seen some held-out cameras. Several of v6's design choices were
+  made with their effect on the whole test split known.
+  <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a> has the full protocol,
+  the history and every caveat.</li>
+</ul>
+
+<footer>
+  <p>Data: The Cacophony Project, via <a href="https://lila.science">LILA BC</a>, under the dataset's own licence.
+  Backbone: Meta's V-JEPA 2.1 (MIT). Code: MIT.</p>
+</footer>
+
+</main>
+</body>
+</html>

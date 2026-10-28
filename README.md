@@ -9,6 +9,9 @@ published on LILA as
 (121k clips, 160×120 px, 9 fps, ~470 sites). It also audits and repairs the dataset's track labels, with a ledger
 that records every label change and the reason for it.
 
+The project page, `docs/index.html` (open it in a browser; GitHub shows its source), has the headline results and
+animated examples of what the model sees.
+
 ## Results
 
 Cacophony's official test split, 16 classes, mean per-class recall against Cacophony's own (HDF5) tags:
