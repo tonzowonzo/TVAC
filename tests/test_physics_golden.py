@@ -36,13 +36,13 @@ def test_physics_matches_published_features(data_dir, row):
     )
 
 
-def test_clip_without_hdf5_keeps_motion_and_blob_features(data_dir):
+def test_clip_without_hdf5_keeps_motion_and_blob_features(data_dir, tmp_path):
     meta = metadata.load_clip_metadata(
         data_dir / "full" / "individual-metadata", 732119
     )
     got = physics.clip_physics(
         meta,
-        data_dir / "hdf" / "732119.hdf5",
+        tmp_path / "732119.hdf5",
         data_dir / "full" / "videos",
         [0],
     )[0]
