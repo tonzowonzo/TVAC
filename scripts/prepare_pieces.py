@@ -5,8 +5,9 @@ labels its `new_label` (excluded pieces are dropped). Pieces are rebuilt
 with the same repair code and checked against the ledger's frame range and
 box count. Only official train and test clips are kept and pieces under
 `--min-frames` are dropped, so scores on this table are not comparable
-with a track run's; `predict.py` and `evaluate.py` do not cross run
-directories.
+with a track run's. Scoring a piece-trained model on track labels needs
+another run directory's crops, which `predict.py` and `evaluate.py` do not
+read.
 
 Writes into the run directory:
   tracks.parquet   one row per piece: clip, track (= piece index), label,

@@ -51,7 +51,7 @@ def main() -> None:
         default="published",
         help="published: the LightGBM settings and 81 features of the "
         "published tables; tuned: smaller trees, more of them, on "
-        "physics.SIDE_COLUMNS",
+        "physics.SIDE_COLUMNS (no recording month or human-tag count)",
     )
     ap.add_argument(
         "--tune-on",

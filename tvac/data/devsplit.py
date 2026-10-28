@@ -3,7 +3,8 @@
 Clips are linked when their background fingerprints correlate at least
 `LINK_CORR`, when they share a named site, or when they are location-less
 (site 0) and start within `LINK_WINDOW_S` of each other; connected components
-are camera groups, and whole groups are assigned to one half.
+are camera groups, and whole groups are assigned to one half. At location 0
+one camera can span several groups, so the halves can share it.
 `scripts/make_dev_split.py` writes the result to
 `split_files/official_test_dev_clips.csv.gz`.
 """

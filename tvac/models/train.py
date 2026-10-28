@@ -24,7 +24,7 @@ from tvac.models import vjepa
 
 @dataclasses.dataclass(frozen=True)
 class TrainConfig:
-    """Training hyper-parameters.
+    """Training hyper-parameters; the defaults reproduce model B.
 
     `batch_size` and `planned_epochs` are for building the data loader and
     the cosine schedule length (steps per epoch × planned epochs).
@@ -212,10 +212,11 @@ def make_loss(
 ) -> nn.Module:
     """The config's loss.
 
-    "weighted": cross-entropy weighted by 1/√(class count) with label
-    smoothing, which PyTorch also weights by class. "logit-adjusted":
-    `LogitAdjustedLoss` with the prior the sampler gives (`sample_weights`,
-    one per training track), uniform smoothing and no class weights.
+    "weighted" (model B's): cross-entropy weighted by 1/√(class count)
+    with label smoothing, which PyTorch also weights by class.
+    "logit-adjusted": `LogitAdjustedLoss` with the prior the sampler gives
+    (`sample_weights`, one per training track), uniform smoothing and no
+    class weights.
 
     Raises:
         ValueError: On an unknown loss, or "logit-adjusted" without weights.

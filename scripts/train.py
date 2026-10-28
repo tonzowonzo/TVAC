@@ -39,7 +39,8 @@ from tvac.models import infer
 from tvac.models import train
 from tvac.models import vjepa
 
-# Classes with fewer validation tracks are left out of the per-phase score.
+# Classes with fewer validation tracks are left out of the per-phase score
+# (the published runs' value).
 MIN_VAL_TRACKS = 30
 # Settings earlier code could change, with the only value this code trains with.
 FIXED_SETTINGS = (

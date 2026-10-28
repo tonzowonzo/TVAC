@@ -10,11 +10,12 @@ Two test splits are used:
 The official test split is also cut into two halves by camera group (see
 `devsplit`), **official-dev** (for choosing checkpoints, recipes and
 post-processing) and **official-heldout** (for reporting), frozen in
-`split_files/official_test_dev_clips.csv.gz`. Clips in
-`split_files/official_test_dev_forced_clips.csv.gz` are forced into dev.
+`split_files/official_test_dev_clips.csv.gz`. Camera groups holding a clip in
+`split_files/official_test_dev_forced_clips.csv.gz` go to dev.
 
 The published models' validation splits are frozen in
-`split_files/val_<model>.csv.gz` so they are reproducible.
+`split_files/val_<model>.csv.gz`: an older, hash-seed-dependent
+`balanced_val_split` made them, so they cannot be regenerated.
 """
 
 import functools
@@ -97,7 +98,8 @@ def assign_splits(
 def frozen_val_tracks(model: ModelName) -> set[tuple[int, int]]:
     """Returns the (clip, track) pairs in a published model's validation set.
 
-    The sets are not clip-disjoint: some clips have tracks on both sides.
+    Unlike today's `balanced_val_split`, the older version that made them
+    left some clips with tracks on both sides.
 
     Args:
         model: "v2" or "b".

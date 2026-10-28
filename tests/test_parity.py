@@ -1,8 +1,9 @@
 """Recomputes the published scores from the saved model probabilities.
 
 Runs when `TVAC_RUNS` points at the research run directory (v2/ and v2off/).
-`_published` scores the metadata labels; `legacy=True` pools with the
-stale false-positive index (8, kiwi) the published numbers used.
+`_published` scores the metadata labels: `legacy=True` pools with the stale
+false-positive index (8, kiwi) and gives the numbers first reported,
+`legacy=False` the "as first published" column of docs/results.md.
 `_refreshed` scores Cacophony's HDF5 tags.
 """
 

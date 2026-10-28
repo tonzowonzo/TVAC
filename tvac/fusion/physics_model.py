@@ -44,7 +44,11 @@ class PhysicsModel:
         n_jobs: int = 8,
         params: Mapping[str, Any] = PARAMS,
     ) -> None:
-        """Initialises unfitted models with seeds 0 … n_seeds − 1."""
+        """Initialises unfitted models with seeds 0 … n_seeds − 1.
+
+        `PARAMS` reproduces the published tables; `TUNED_PARAMS` is the
+        `evaluate.py --physics-model tuned` setting.
+        """
         self.models = [
             lgb.LGBMClassifier(random_state=s, n_jobs=n_jobs, **params)
             for s in range(n_seeds)
