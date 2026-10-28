@@ -30,7 +30,6 @@ def main() -> None:
     ap.add_argument(
         "--split", choices=["official", "ours", "both"], default="both"
     )
-    ap.add_argument("--size", default="base")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -39,9 +38,11 @@ def main() -> None:
     matched = np.load(args.run / "matched.npy")
     crops = np.load(args.run / "crops.npy", mmap_mode="r")
     val_file = args.run / f"{args.checkpoint}_val_probs.npz"
+    size = "base"
     if val_file.exists():
         with np.load(val_file) as z:
             inputs = str(z["inputs"]) if "inputs" in z else "grey"
+            size = str(z["size"]) if "size" in z else "base"
         if crops.ndim != (5 if inputs == "v3" else 4):
             ap.error(
                 f"crops.npy has shape {crops.shape}; {args.checkpoint} "
@@ -49,7 +50,7 @@ def main() -> None:
             )
     rows = splits.test_rows(tracks, args.split)
     rows = rows[matched[rows]]
-    encoder = vjepa.build_encoder(args.size)
+    encoder = vjepa.build_encoder(size)
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
     ckpt_head = torch.load(
         args.run / f"{args.checkpoint}.pt",

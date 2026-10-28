@@ -63,7 +63,9 @@ phase refuses labels that differ from its predecessor's. Run `ft3` and `ft4` onl
 by at least 0.005; the cosine schedule ends after `ft4`. Runs are seeded
 (`--seed`) but not bit-reproducible. `--val frozen-b` / `frozen-v2` reuse the published
 validation sets; `balanced` makes a new one. The V-JEPA 2.1 checkpoint
-downloads on first use. On an RTX 3090 a fine-tuning epoch takes about 86 min
+downloads on first use. `--size large` (on every phase) fine-tunes ViT-L
+instead of ViT-B (a 5 GB checkpoint, 24 blocks); `predict.py` reads the size
+from the run. On an RTX 3090 a fine-tuning epoch takes about 86 min
 per 81k training tracks.
 
 ## 4. Test predictions and scores
