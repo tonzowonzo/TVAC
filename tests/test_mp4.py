@@ -60,6 +60,14 @@ def test_align_gain_leaves_unfittable_clips_alone():
     assert out.dtype == np.float32 and (out == 9).all()
 
 
+def test_blob_side_leaves_out_cooler_warmth_touching_the_animal():
+    frame = np.zeros((118, 158), np.uint8)
+    frame[50:60, 70:80] = 100
+    frame[55:57, 40:70] = 40
+    frame[20:24, 100:104] = 250
+    assert mp4.blob_side(frame, 75, 55) == 10
+
+
 def test_blob_side_takes_the_blob_under_the_point():
     frame = np.zeros((118, 158), np.uint8)
     frame[58:64, 60:80] = 200
@@ -84,12 +92,14 @@ def test_track_regions_keep_a_half_pixel_centre():
     assert abs((x2 - x1) - 10) <= 1
 
 
-def test_points_without_a_blob_take_the_track_median_side():
-    video = np.zeros((4, 118, 158), np.uint8)
-    for f, side in enumerate((30, 6, 12)):
+def test_every_box_takes_the_tracks_low_percentile_side():
+    sides = (30, 6, 12, 18, 30)
+    video = np.zeros((len(sides) + 1, 118, 158), np.uint8)
+    for f, side in enumerate(sides):
         video[f : f + 1] = _video(1, blobs=((80, 60, side),))
-    regions = mp4.track_regions([[80, 60, f] for f in range(4)], video)
-    assert list(regions[:, 2] - regions[:, 0]) == [50, 10, 20, 20]
+    points = [[80, 60, f] for f in range(len(video))]
+    regions = mp4.track_regions(points, video)
+    assert list(regions[:, 2] - regions[:, 0]) == [22] * len(video)
 
 
 def test_a_track_without_any_blob_gets_the_default_side():

@@ -338,7 +338,7 @@ def test_params_from_refuses_inputs_from_another_source(tmp_path, capsys):
     scores = json.loads((validated / "ft1_scores.json").read_text())
     assert scores["conventions"]["input_source"] == "hdf5"
     (final / "crop_rows.json").write_text(
-        json.dumps({"crop_rows": "all", "inputs": "grey", "source": "mp4"})
+        json.dumps({"crop_rows": "all", "inputs": "v3", "source": "mp4"})
     )
     donor = str(validated / "ft1_scores.json")
     err = _refused(final, capsys, "--params-from", donor)

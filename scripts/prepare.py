@@ -93,12 +93,13 @@ def _mp4_inputs(job: Job) -> tuple[list[Result], str | None]:
         job.data / "full" / "individual-metadata", job.clip_id
     )
     video_dir = job.data / "full" / "videos"
+    errors: list[str] = []
     try:
         normal, filtered = mp4.read_videos(video_dir, md)
     except Exception as e:  # noqa: BLE001 - any unreadable file is recorded
-        error = f"mp4: {type(e).__name__}: {e}"[:300]
-        return [Result(i, None, None, {}, np.nan) for i, _ in job.rows], error
-    errors: list[str] = []
+        normal = filtered = None
+        if not job.physics:
+            errors.append(f"mp4: {type(e).__name__}: {e}")
     feats = {}
     if job.physics:
         try:
@@ -108,10 +109,15 @@ def _mp4_inputs(job: Job) -> tuple[list[Result], str | None]:
                 video_dir,
                 [k for _, k in job.rows],
                 errors,
-                videos=(filtered, normal),
+                videos=None if normal is None else (filtered, normal),
             )
         except Exception as e:  # noqa: BLE001 - keep crops when physics fails
             errors.append(f"physics: {type(e).__name__}: {e}")
+    error = "; ".join(errors)[:300] or None
+    if normal is None:
+        return [
+            Result(i, None, None, feats.get(k, {}), np.nan) for i, k in job.rows
+        ], error
     skip = mp4.calibration_frames(md)
     aligned = mp4.align_gain(normal, skip)
     background = crops.clip_background(aligned, skip)
@@ -132,7 +138,7 @@ def _mp4_inputs(job: Job) -> tuple[list[Result], str | None]:
                     i in job.pool_rows,
                 )
         out.append(Result(i, crop, tube, feats.get(k, {}), np.nan))
-    return out, "; ".join(errors)[:300] or None
+    return out, error
 
 
 def _inputs(job: Job) -> tuple[list[Result], str | None]:
@@ -260,7 +266,9 @@ def main() -> None:
     if args.source == "mp4" and args.inputs != "v3":
         ap.error("--source mp4 needs --inputs v3")
     subs = ["full/individual-metadata", "full/videos"]
-    for sub in subs + ["hdf"] * (args.source == "hdf5"):
+    if args.source == "hdf5":
+        subs.append("hdf")
+    for sub in subs:
         if not (args.data / sub).is_dir():
             ap.error(f"{args.data / sub} not found; check --data")
 

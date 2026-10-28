@@ -29,20 +29,34 @@ def test_mp4_source_needs_v3_inputs(tmp_path, capsys):
     assert "--source mp4 needs --inputs v3" in capsys.readouterr().err
 
 
-# Official-train clips with one track each and no flat-field corrections.
-CLIPS = ((1501388, 0), (1232295, 0), (1473980, 0))
+# Official-train tracks: three plain clips, one with flat-field corrections
+# (752149) and two tracks of a clip with an FFC mid-track and a second
+# animal (1006217).
+TRACKS = (
+    (1501388, 0), (1232295, 0), (1473980, 0), (752149, 0),
+    (1006217, 0), (1006217, 1),
+)  # fmt: skip
 
 
-def test_mp4_jobs_cut_the_same_tracks_as_hdf5_jobs(data_dir):
-    if not (data_dir / "full" / "videos").is_dir():
-        pytest.skip("LILA videos not found")
+@pytest.fixture
+def full_data(data_dir):
+    for sub in ("full/videos", "hdf"):
+        if not (data_dir / sub).is_dir():
+            pytest.skip(f"{sub} not found")
+    return data_dir
+
+
+def _corr(a, b):
+    return np.corrcoef(a.ravel().astype(float), b.ravel().astype(float))[0, 1]
+
+
+def test_mp4_jobs_cut_the_same_tracks_as_hdf5_jobs(full_data):
     module = _prepare()
-    stretched = []
-    for clip_id, track in CLIPS:
+    for clip_id, track in TRACKS:
         out = {}
         for source in ("hdf5", "mp4"):
             job = module.Job(
-                data_dir,
+                full_data,
                 clip_id,
                 [(0, track)],
                 frozenset({0}),
@@ -58,10 +72,22 @@ def test_mp4_jobs_cut_the_same_tracks_as_hdf5_jobs(data_dir):
         assert np.isnan(b.start) and not np.isnan(a.start)
         assert "v_med" in b.features and "area_med" in b.features
         assert not any(k.startswith("hdf_") for k in b.features)
-        stretched.append(
-            np.corrcoef(
-                a.crop[:, 1].ravel().astype(float),
-                b.crop[:, 1].ravel().astype(float),
-            )[0, 1]
+        fixed, stretched, motion = (
+            _corr(a.crop[:, c], b.crop[:, c]) for c in range(3)
         )
-    assert np.median(stretched) >= 0.7
+        assert min(fixed, stretched) >= 0.75 and motion >= 0.4, clip_id
+
+
+def test_unreadable_videos_keep_the_motion_features(full_data, tmp_path):
+    module = _prepare()
+    (tmp_path / "full" / "videos").mkdir(parents=True)
+    (tmp_path / "full" / "individual-metadata").symlink_to(
+        (full_data / "full" / "individual-metadata").resolve()
+    )
+    job = module.Job(
+        tmp_path, 1501388, [(0, 0)], frozenset({0}), inputs="v3", source="mp4"
+    )
+    (result,), error = module._inputs(job)
+    assert result.crop is None and result.tube is None
+    assert "v_med" in result.features and "area_med" not in result.features
+    assert error.startswith("mp4: ")

@@ -128,11 +128,10 @@ def main() -> None:
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     size = str(val["size"]) if "size" in val else "base"
     crop_info = args.run / "crop_rows.json"
-    input_source = (
-        json.loads(crop_info.read_text()).get("source", "hdf5")
-        if crop_info.exists()
-        else "hdf5"
-    )
+    crop_meta = json.loads(crop_info.read_text()) if crop_info.exists() else {}
+    input_source = crop_meta.get("source", "hdf5")
+    if "source" in val:
+        input_source = str(val["source"])
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
             f"unknown training labels {trained_on!r} in the validation file"
@@ -216,11 +215,7 @@ def main() -> None:
             "--params-from a validated run's scores.json or --tune-on dev"
         )
     matched = np.load(args.run / "matched.npy")
-    if (
-        args.our_split
-        and crop_info.exists()
-        and json.loads(crop_info.read_text())["crop_rows"] != "all"
-    ):
+    if args.our_split and crop_meta.get("crop_rows", "all") != "all":
         ap.error("this run has inference crops for official-test tracks only")
     halves = ["official-dev"] * args.score_dev + [
         "official-heldout"

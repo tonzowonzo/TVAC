@@ -46,11 +46,20 @@ def test_tune_finds_the_prior_correction_for_a_biased_model():
 def test_tune_breaks_ties_towards_the_largest_settings():
     p = np.array([[0.9, 0.05, 0.05], [0.05, 0.9, 0.05]] * 20)
     labels = np.array([0, 1] * 20)
-    tracks = pd.DataFrame({"clip": np.arange(40), "site": 0, "t": np.nan})
+    t = np.arange(40) * 1e5
+    tracks = pd.DataFrame({"clip": np.arange(40), "site": 0, "t": t})
     params = fuse.tune(labels, p, p, tracks, np.zeros(3), FP)
     assert (params.w, params.clip_beta, params.visit_beta) == (1.0, 2.0, 1.0)
     assert params.tau == 0.0
     assert params.trust == 2.0
+
+
+def test_tune_leaves_visit_smoothing_off_without_times():
+    p = np.array([[0.9, 0.05, 0.05], [0.05, 0.9, 0.05]] * 20)
+    labels = np.array([0, 1] * 20)
+    tracks = pd.DataFrame({"clip": np.arange(40), "site": 0, "t": np.nan})
+    params = fuse.tune(labels, p, p, tracks, np.zeros(3), FP)
+    assert params.visit_beta == 0.0 and params.clip_beta == 2.0
 
 
 def test_predict_trust_keeps_a_confident_own_call_from_pooling():
