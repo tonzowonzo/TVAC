@@ -1,4 +1,4 @@
-"""Mean per-class recall, site bootstrap and Cacophony's published recalls."""
+"""Per-class scores, site bootstrap and Cacophony's published recalls."""
 
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -52,6 +52,39 @@ def mean_recall(
         (pred[labels == c] == c).mean() for c in classes if (labels == c).any()
     ]
     return float(np.mean(recalls)) if recalls else float("nan")
+
+
+def macro_scores(
+    labels: np.ndarray,
+    pred: np.ndarray,
+    classes: Sequence[int] | None = None,
+    min_n: int = 1,
+) -> tuple[float, float, float]:
+    """Mean per-class precision, recall and F1.
+
+    Classes are chosen as in `mean_recall`; a class nothing is predicted as
+    has precision 0. Calls of classes outside them only cost recall.
+
+    Returns:
+        (precision, recall, F1) in [0, 1], or NaNs if no class qualifies.
+    """
+    if classes is None:
+        found, counts = np.unique(labels, return_counts=True)
+        classes = found[counts >= min_n]
+    rows = []
+    for c in classes:
+        n_true = (labels == c).sum()
+        if not n_true:
+            continue
+        hit = ((pred == c) & (labels == c)).sum()
+        n_pred = (pred == c).sum()
+        p = hit / n_pred if n_pred else 0.0
+        r = hit / n_true
+        rows.append((p, r, 2 * p * r / (p + r) if hit else 0.0))
+    if not rows:
+        return float("nan"), float("nan"), float("nan")
+    p, r, f1 = np.mean(rows, axis=0)
+    return float(p), float(r), float(f1)
 
 
 def fold_insect(

@@ -4,6 +4,20 @@ import pytest
 from tvac.evaluation import metrics
 
 
+def test_macro_scores_count_false_calls():
+    y = np.array([0, 0, 1, 1, 1, 2])
+    p = np.array([0, 1, 1, 1, 0, 0])
+    precision, recall, f1 = metrics.macro_scores(y, p)
+    assert precision == pytest.approx((1 / 3 + 2 / 3 + 0) / 3)
+    assert recall == pytest.approx(metrics.mean_recall(y, p))
+    assert f1 == pytest.approx(
+        (2 * (1 / 3 * 1 / 2) / (1 / 3 + 1 / 2) + 2 / 3) / 3
+    )
+    assert metrics.macro_scores(y, p, classes=[1, 5]) == pytest.approx(
+        (2 / 3, 2 / 3, 2 / 3)
+    )
+
+
 def test_mean_recall():
     y = np.array([0, 0, 1, 1, 1, 2])
     p = np.array([0, 1, 1, 1, 0, 0])

@@ -135,6 +135,12 @@ def test_metadata_labels_score_every_track(tmp_path):
     out = _evaluate(_run(tmp_path), "--no-physics")
     expected = 100 * np.mean([5 / 10, 10 / 13, 1, 1])
     assert out["scores"]["cacophony"] == pytest.approx(expected)
+    assert out["macro_precision"]["cacophony"] == pytest.approx(
+        100 * np.mean([1, 1, 1, 10 / 13])
+    )
+    assert out["macro_f1"]["cacophony"] == pytest.approx(
+        100 * np.mean([2 / 3, 20 / 23, 1, 20 / 23])
+    )
     assert out["conventions"]["labels"] == "metadata"
 
 

@@ -174,6 +174,26 @@ that have held-out tracks), 300 times.
   and the contamination check [below](#cacophonys-current-model-on-these-tracks) was not split by location.
 - **Deer and sheep remain weak:** v6 has 37 on both (38 and 54 held-out tracks).
 
+**Precision and F1.** Mean recall does not count false calls: a model that calls many birds penguin loses bird
+recall, but the false penguins cost nothing. Macro precision and F1 on the same tracks, classes and camera resamples
+(a class never called has precision 0):
+
+| precision / recall / F1 | all | Lepton 3.5 | Lepton 3 |
+|---|---|---|---|
+| kiwi-fix | 74.0 / 81.3 / 76.6 | 77.3 / 82.6 / 79.3 | 76.6 / 83.6 / 78.6 |
+| **v6** (ft2) | 77.8 / 83.8 / **79.7** | 81.3 / 84.1 / 80.3 | 83.7 / 85.5 / **83.3** |
+| server-v1.2 | 84.4 / 63.1 / 68.8 | 93.1 / 79.9 / 85.6 | 69.1 / 49.9 / 52.3 |
+| server-v1.2, argmax | 77.4 / 71.6 / 71.2 | 87.5 / 86.9 / **87.1** | 65.6 / 58.5 / 55.5 |
+
+v6 − server-v1.2's argmax in F1: +8.5 [+2.1, +23.1] on all tracks, −6.7 [−8.9, +3.2] on Lepton 3.5 and +27.8
+[+21.9, +31.0] on Lepton 3; v6 − kiwi-fix: +3.1 [−0.1, +4.8], +1.0 [−1.8, +4.3] and +4.6 [+0.7, +5.9]. On Lepton 3.5
+the F1 gap to server-v1.2 is larger than the recall gap, though not established. v6 over-calls rare classes: its
+lowest precision is sheep (37), deer (42), wallaby (53: 477 calls for 257 tracks), penguin (57: 212 for 123) and kiwi
+(68: 236 for 165). Its logit-adjusted loss and the prior correction aim at mean recall, which rewards calling rare
+classes; server-v1.2's thresholds go the other way, trading recall for precision. Tuning the post-processing for F1
+instead moves precision and recall but not F1 ([experiments.md](experiments.md), section 8). `evaluate.py` prints
+macro precision and F1 next to mean recall.
+
 **Named sites.** This table gives F1 as well, since a species reporter needs precision as well as recall, on the
 held-out tracks at the 44 named sites (2,592 Lepton 3.5, 491 Lepton 3). Their class mix differs from location 0's
 (above), so they are a subset, not a cleaner test. F1 is per class, averaged over the classes with at least 10 tracks
