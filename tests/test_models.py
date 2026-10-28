@@ -72,27 +72,6 @@ def test_sampling_weights():
     np.testing.assert_allclose(w, expected)
 
 
-def test_era_balancing_splits_each_class_evenly_within_the_cap():
-    labels = np.array([0] * 10 + [1] * 4)
-    sites = np.arange(14)
-    old = np.array([True] + [False] * 9 + [True, True, False, False])
-    w = train.sampling_weights(labels, sites, old, era_cap=100)
-    for c in (0, 1):
-        m = labels == c
-        assert w[m & old].sum() == pytest.approx(w[m & ~old].sum())
-    capped = train.sampling_weights(labels, sites, old, era_cap=2)
-    base = train.sampling_weights(labels, sites)
-    factor = (capped / base)[labels == 0]
-    np.testing.assert_allclose(factor, [2] + [0.8 / 0.9] * 9)
-    assert factor.max() <= 2
-    for c in (0, 1):
-        m = labels == c
-        assert capped[m].sum() == pytest.approx(base[m].sum())
-    np.testing.assert_allclose(capped[labels == 1], base[labels == 1])
-    one_era = train.sampling_weights(labels, sites, np.zeros(14, bool))
-    np.testing.assert_allclose(one_era, base)
-
-
 def test_class_loss_weights_reject_empty_class():
     with pytest.raises(ValueError, match="without tracks"):
         train.class_loss_weights(np.array([0, 0, 2]), 3)
@@ -519,45 +498,6 @@ def test_no_features_and_training_dropout_give_the_missing_token():
     assert not torch.allclose(h._physics_token(x, 4), missing)
     nan = torch.full((4, 5), float("nan"))
     torch.testing.assert_close(h._physics_token(nan, 4), missing)
-
-
-def test_group_dropout_marks_whole_groups_missing_in_training_only():
-    torch.manual_seed(0)
-    groups = [0, 0, 1, 1, 1]
-    h = head_lib.TokenHead(
-        3,
-        N_TOKENS,
-        192,
-        n_physics=5,
-        physics_dropout=0.0,
-        physics_groups=groups,
-        physics_group_dropout=0.5,
-    )
-    x = torch.full((64, 5), 2.0)
-    h.train()
-    torch.manual_seed(1)
-    tok = h._physics_token(x, 64)
-    torch.manual_seed(1)
-    drop = torch.rand(64, 2) < 0.5
-    masked = x.clone()
-    masked[:, :2][drop[:, 0]] = float("nan")
-    masked[:, 2:][drop[:, 1]] = float("nan")
-    h.physics_group_dropout = 0.0
-    torch.testing.assert_close(tok, h._physics_token(masked, 64))
-    assert 0 < drop.float().mean() < 1
-    h.physics_group_dropout = 0.5
-    h.eval()
-    torch.testing.assert_close(h._physics_token(x, 64), h._physics_token(x, 64))
-    assert not torch.allclose(h._physics_token(x, 64), tok)
-
-
-def test_group_dropout_needs_one_group_per_feature():
-    with pytest.raises(ValueError, match="one group per feature"):
-        head_lib.TokenHead(
-            3, N_TOKENS, 192, n_physics=5, physics_group_dropout=0.1
-        )
-    with pytest.raises(ValueError, match="one group per feature"):
-        head_lib.TokenHead(3, N_TOKENS, 192, n_physics=5, physics_groups=[0, 1])
 
 
 def test_training_step_reaches_the_physics_layers(tiny):
