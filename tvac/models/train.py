@@ -2,8 +2,7 @@
 
 Phases: a linear probe trains only the head on frozen tokens; fine-tuning
 then also trains the top `TrainConfig.trainable_blocks` encoder blocks with
-layer-wise learning-rate decay. Training runs one epoch per call so that a
-run can be continued only while validation still improves.
+layer-wise learning-rate decay. Training runs one epoch per call.
 """
 
 import dataclasses
@@ -25,7 +24,7 @@ from tvac.models import vjepa
 
 @dataclasses.dataclass(frozen=True)
 class TrainConfig:
-    """Training hyper-parameters (defaults are the published recipe).
+    """Training hyper-parameters; the defaults reproduce model B.
 
     `batch_size` and `planned_epochs` are for building the data loader and
     the cosine schedule length (steps per epoch × planned epochs).
@@ -165,9 +164,8 @@ class LogitAdjustedLoss(nn.Module):
     """Cross-entropy on logits + log π, with uniform label smoothing.
 
     π is the class distribution the model sees in training (after the
-    sampler). The model's own logits then estimate class-balanced
-    posteriors, so their argmax targets mean recall without class weights
-    (Menon et al., 2021, "Long-tail learning via logit adjustment").
+    sampler), so the raw logits estimate class-balanced posteriors (Menon et
+    al., 2021, "Long-tail learning via logit adjustment").
     """
 
     def __init__(self, sampled_prior: np.ndarray, label_smoothing: float):
@@ -214,11 +212,11 @@ def make_loss(
 ) -> nn.Module:
     """The config's loss.
 
-    "weighted" (the published recipe): cross-entropy weighted by
-    1/√(class count) with label smoothing, which PyTorch also weights by
-    class. "logit-adjusted": `LogitAdjustedLoss` with the prior the sampler
-    gives (`sample_weights`, one per training track), uniform smoothing and
-    no class weights.
+    "weighted" (model B's): cross-entropy weighted by 1/√(class count)
+    with label smoothing, which PyTorch also weights by class.
+    "logit-adjusted": `LogitAdjustedLoss` with the prior the sampler gives
+    (`sample_weights`, one per training track), uniform smoothing and no
+    class weights.
 
     Raises:
         ValueError: On an unknown loss, or "logit-adjusted" without weights.

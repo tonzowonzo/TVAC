@@ -46,8 +46,8 @@ class PhysicsModel:
     ) -> None:
         """Initialises unfitted models with seeds 0 … n_seeds − 1.
 
-        `params` defaults to the published settings; `TUNED_PARAMS` are
-        smaller trees, more of them, at a lower learning rate.
+        `PARAMS` reproduces the published tables; `TUNED_PARAMS` is the
+        `evaluate.py --physics-model tuned` setting.
         """
         self.models = [
             lgb.LGBMClassifier(random_state=s, n_jobs=n_jobs, **params)

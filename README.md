@@ -30,7 +30,7 @@ unseen in training), v2 scores 73.6. The first published numbers (77.2 and 81.7)
 [docs/results.md](docs/results.md).
 
 **TVAC v6** (three-channel inputs, the whole encoder fine-tuned, the track's physics as a head token, trained on
-Cacophony's whole train split) is chosen and tuned on one camera-disjoint half of the test split and scored on the
+Cacophony's whole train split) is chosen and tuned on one half of the test split (halves assigned by camera group) and scored on the
 other:
 
 | held-out half, mean recall | all (15,034 tracks) | Lepton 3.5 | Lepton 3 |

@@ -12,12 +12,12 @@ class TokenHead(nn.Module):
     Tokens are projected, given a learned position embedding, mixed by one
     self-attention block, then read out by a single learned query with
     cross-attention. With `n_physics` > 0 the track's physics features join
-    as one more token: signed-log transformed (sign(x)·log(1 + |x|), which
-    tames heavy tails such as areas and speeds), robust-standardised
-    (statistics set by `set_physics_norm` and saved with the weights),
-    missing values zeroed with a mask, embedded by a small MLP. In training
-    the token is replaced by a learned "no physics" token with probability
-    `physics_dropout`; a track with no features at all always gets it.
+    as one more token: signed-log transformed (sign(x)·log(1 + |x|)),
+    robust-standardised (statistics set by `set_physics_norm` and saved with
+    the weights), missing values zeroed with a mask, embedded by a small
+    MLP. In training the token is replaced by a learned "no physics" token
+    with probability `physics_dropout`; a track with no features at all
+    always gets it.
     """
 
     def __init__(

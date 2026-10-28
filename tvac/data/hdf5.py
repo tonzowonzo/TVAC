@@ -111,11 +111,8 @@ def match_track(
 ) -> HdfTrack | None:
     """Finds the HDF5 track that matches a LILA metadata track.
 
-    The metadata's start and end frames are off by one for older clips, so
-    tracks are matched on the box centre at the first point's frame instead.
-    A longer track (often a false positive) can pass through the same spot on
-    that frame, so a track that starts there is preferred, and one starting
-    on exactly that frame over one starting a frame away.
+    Matches on the box centre at the first point's frame, not on start and
+    end frames, which are off by one in the metadata of older clips.
 
     Args:
         tracks: The clip's HDF5 tracks.

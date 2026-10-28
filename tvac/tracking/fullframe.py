@@ -2,8 +2,7 @@
 
 The whole clip is encoded at `WIDTH` × `HEIGHT` in `WINDOW`-frame windows;
 for every track and tubelet (2 frames) the patch tokens under the track's
-box are averaged. This gives an appearance trajectory per track that sees
-the animal in its full-frame context, unlike the 48 px crops.
+box are averaged.
 """
 
 import json

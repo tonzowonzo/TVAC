@@ -15,8 +15,7 @@ Rules, for each new track, in order (`Rules` switches the v2 changes):
   (`fp-no-heat-evidence`, insects), and asks the full-frame animal-ness
   probe: rejected → false-positive (`clip-animal-rejected`), no evidence →
   excluded (`clip-animal-unverified`). An optional block on flips while the
-  species is already tracked at the same time (`fp-species-tracked`) was
-  tested and is off: it removed second individuals and duplicate tracks.
+  species is already tracked at the same time (`fp-species-tracked`) is off.
 * `new-fp`: overlaps nothing, the clip names no animal and it is not hot.
 * `other` / `unmatched`: everything else, excluded.
 """

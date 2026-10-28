@@ -26,7 +26,6 @@ CACOPHONY_CLASSES = (
     "wallaby",
 )
 CLASSES = tuple(sorted((*CACOPHONY_CLASSES, "insect")))
-# Every class a track can have other than a tracking failure.
 ANIMALS = frozenset(CLASSES) - {"false-positive"}
 
 

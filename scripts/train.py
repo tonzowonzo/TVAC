@@ -39,9 +39,8 @@ from tvac.models import infer
 from tvac.models import train
 from tvac.models import vjepa
 
-# The per-epoch continue/stop score ignores classes with fewer validation
-# tracks than this, as in the published runs; fusion tuning uses its own
-# (smaller) minimum, see `evaluate.py`.
+# Classes with fewer validation tracks are left out of the per-phase score
+# (the published runs' value).
 MIN_VAL_TRACKS = 30
 # Settings earlier code could change, with the only value this code trains with.
 FIXED_SETTINGS = (
@@ -77,17 +76,16 @@ def main() -> None:
         ],
         required=True,
         help="validation set; 'none' trains on the whole pool and reports "
-        "no score (settings come from an earlier validated run or the dev "
-        "half)",
+        "no score",
     )
     ap.add_argument(
         "--labels",
         choices=sorted(metadata.LABEL_SOURCES),
         default="metadata",
-        help="label column: LILA's metadata labels or Cacophony's HDF5 tags "
-        "(kiwi-fix); pool tracks without a label are not trained or "
-        "validated on. Every phase of a run must use the same labels; "
-        "--val balanced stratifies on the metadata labels either way",
+        help="label column: LILA's metadata labels or Cacophony's HDF5 tags; "
+        "pool tracks without a label are not trained or validated on. Every "
+        "phase of a run must use the same labels; --val balanced stratifies "
+        "on the metadata labels either way",
     )
     ap.add_argument(
         "--inputs",

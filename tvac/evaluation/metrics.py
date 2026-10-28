@@ -59,12 +59,8 @@ def fold_insect(
 ) -> np.ndarray:
     """Scores insect predictions as false-positive.
 
-    Cacophony's published 16-class table has no insect class, and to a
-    camera user an insect call is not a false alarm, so the 16-class
-    comparison does not count it as an error on a false-positive track.
-    The fold is applied to the output label, not the probabilities: the
-    question is whether a call is a false alarm, not how a 16-class model
-    would have split the probability mass.
+    For comparison with Cacophony's 16-class table, which has no insect
+    class. Applied to predicted labels, not probabilities.
 
     Args:
         pred: Predicted class indices.
