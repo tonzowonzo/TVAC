@@ -103,7 +103,8 @@ model trained on the `both-train` pool to also score unseen sites (it
 refuses for B, which trained on those sites).
 
 A final model can train on the whole pool, validation tracks included, with
-`train.py --val none`. Nothing is selected on such a run: run exactly the
+`train.py --val none`, either selected on the dev half (section 5) or as
+follows. Nothing is selected on such a run: run exactly the
 phases the validated run kept (its last phase that passed the +0.005 rule)
 and score with `evaluate.py --params-from <validated run>/<checkpoint>_scores.json`,
 which reuses that run's fusion weight, pooling strengths, prior knob τ and
@@ -140,11 +141,11 @@ done
 ```
 
 `--val none` trains on B's validation tracks too, so no phase reports a validation score: the fine-tuning checkpoint
-with the higher `cacophony-dev` score is the model (ft2 for the published v6), and its `cacophony-heldout` score is the
-one reported. `--planned-epochs 2` fixes the cosine schedule at ft1, so the run cannot be extended past ft2 without
-starting the fine-tune again. v3 is the same recipe with `--val frozen-b` on every phase, on the code before the token left out the tracker
-and temperature features. On an RTX 3090 the linear
-probe takes about 70 minutes and each fine-tuning epoch over the whole training split about 4.3 hours.
+with the higher `cacophony-dev` score is the model (ft2 in the v6 run), and its `cacophony-heldout` score is the one
+reported. `--planned-epochs 2` fixes the cosine schedule at ft1, so the run cannot be extended past ft2 without
+starting the fine-tune again. v3 is the same recipe with `--val frozen-b` on every phase, on the code before the
+token left out the tracker and temperature features. On an RTX 3090 the linear probe takes about 70 minutes and each
+fine-tuning epoch over the whole training split about 4.3 hours.
 
 ## 6. Label ledger
 

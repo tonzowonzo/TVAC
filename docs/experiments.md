@@ -197,10 +197,10 @@ per-track accuracy within a bucket; "recall" is per class.
 ## Open threads
 
 - Port the location-0 camera batches and the clip/visit metric ([results.md](results.md)) into TVAC.
-- Per-class decision biases in `fuse`, fitted on validation, once the final model is fixed.
+- Per-class decision biases in `fuse`, fitted on validation (on the dev half for v6, which has no validation set).
 - A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
   against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused
-  probabilities, fitted on validation, would show what TVAC's precision is at matched recall.
+  probabilities, fitted on validation or the dev half, would show what TVAC's precision is at matched recall.
 - Ask Cacophony whether server-v1.2's training set includes LILA's official test clips.
 - Use animal-ness inside tracker association (stage 3b).
 - Cut training tubes so that their centre 48 px is the direct test crop (padding past the frame edge instead of

@@ -8,9 +8,10 @@ ft phase only while the validation score still rises by at least 0.005.
 Runs are seeded but not bit-reproducible: augmentation draws per data
 loader worker and GPU kernels are non-deterministic.
 
-`--val none` trains on the whole pool and reports no score. It is for a
-final model only: run exactly the phases the validated run kept, and score
-it with `evaluate.py --params-from` that run's settings.
+`--val none` trains on the whole pool and reports no score. Either run
+exactly the phases a validated run kept and score with `evaluate.py
+--params-from` that run's settings, or choose the phase on the official
+test's dev half (`evaluate.py --tune-on dev --score-dev`).
 
 Usage:
   python scripts/train.py --run runs/b --val frozen-b --phase lp1
@@ -61,7 +62,8 @@ def main() -> None:
         ],
         required=True,
         help="validation set; 'none' trains on the whole pool and reports "
-        "no score (settings must come from an earlier validated run)",
+        "no score (settings come from an earlier validated run or the dev "
+        "half)",
     )
     ap.add_argument(
         "--labels",

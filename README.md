@@ -35,15 +35,21 @@ other:
 
 | held-out half, mean recall | all (15,034 tracks) | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
-| Cacophony server-v1.2 (their current model, run here) | 63.1 | 75.4 | 49.9 |
-| Cacophony server-v1.2, argmax | 71.6 | **88.5** | 58.5 |
-| TVAC kiwi-fix | 81.3 | 84.0 | 83.6 |
-| **TVAC v6** | **83.8** | 86.1 | **85.5** |
+| Cacophony server-v1.2 (their current model, run here) | 63.1 | 79.9 | 49.9 |
+| Cacophony server-v1.2, argmax | 71.6 | **86.9** | 58.5 |
+| TVAC kiwi-fix | 81.3 | 82.6 | 83.6 |
+| **TVAC v6** | **83.8** | 84.1 | **85.5** |
 
-At the 44 held-out named sites, v6's per-class F1 is 88.8 against server-v1.2's 78.5 (90.4 against 85.2 on Lepton
-3.5). server-v1.2 leads only on location-less Lepton 3.5 cameras, where it may have trained on the test clips.
+The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. On Lepton 3.5, the sensor
+server-v1.2 is built for, its argmax leads v6 by 2.8 points (not established), mostly on deer, hedgehog and dog at
+location-less cameras; on the classes both Lepton 3.5 subsets share it ties v6 at location 0 and trails at named
+sites. The details, F1 and intervals are in [docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split).
 
 ## How it works
+
+This is the pipeline of v2, B and kiwi-fix. v6 changes the model: three-channel inputs, the whole encoder and patch
+embedding fine-tuned, a logit-adjusted loss, and the track's physics as a head token instead of the LightGBM model;
+post-processing is the same, tuned on the dev half ([docs/results.md](docs/results.md#models)).
 
 ```
 raw HDF5 clip (uint16 thermals + Cacophony's track boxes)
