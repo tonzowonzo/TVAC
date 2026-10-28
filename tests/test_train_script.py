@@ -1,5 +1,6 @@
 """Checks of scripts/train.py's phase guard."""
 
+import argparse
 import importlib.util
 import pathlib
 
@@ -40,3 +41,16 @@ def test_records_from_another_token_recipe_are_refused(tmp_path):
             script.changed_fixed_settings(np.load(tmp_path / f"{run}.npz"))
             == []
         )
+
+
+def test_a_phase_refuses_another_encoder_size(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "large.npz", size="large")
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    large, old = np.load(tmp_path / "large.npz"), np.load(tmp_path / "old.npz")
+    assert script.changed_flags(large, args, "lp1") == ["--size"]
+    assert script.changed_flags(old, args, "lp1") == []
+    args.size = "large"
+    assert script.changed_flags(large, args, "lp1") == []
+    assert script.changed_flags(old, args, "lp1") == ["--size"]

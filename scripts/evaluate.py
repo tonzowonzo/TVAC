@@ -126,6 +126,7 @@ def main() -> None:
         )
     token_columns = list(physics.recorded_token_columns(val)) or None
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
+    size = str(val["size"]) if "size" in val else "base"
     if trained_on not in metadata.LABEL_SOURCES:
         ap.error(
             f"unknown training labels {trained_on!r} in the validation file"
@@ -176,6 +177,11 @@ def main() -> None:
             ap.error(
                 f"{args.params_from} was tuned on a model with another "
                 "physics token feature set"
+            )
+        if donor_conv.get("size", "base") != size:
+            ap.error(
+                f"{args.params_from} was tuned on encoder size "
+                f"{donor_conv.get('size', 'base')}; this run is {size}"
             )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
@@ -366,6 +372,7 @@ def main() -> None:
                     if args.no_physics
                     else args.physics_model,
                     checkpoint=args.checkpoint,
+                    size=size,
                     physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None

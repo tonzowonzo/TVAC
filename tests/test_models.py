@@ -306,6 +306,8 @@ def test_predict_proba_rows_sum_to_one(tiny):
 
 @pytest.mark.parametrize("size", sorted(vjepa.CHECKPOINTS))
 def test_official_checkpoint_loads_strictly(size):
+    encoder = vjepa.build_encoder(size)
+    assert encoder.embed_dim == vjepa.EMBED_DIMS[size]
     path = (
         pathlib.Path(torch.hub.get_dir())
         / "checkpoints"
@@ -313,7 +315,24 @@ def test_official_checkpoint_loads_strictly(size):
     )
     if not path.exists():
         pytest.skip(f"V-JEPA 2.1 {size} checkpoint not downloaded")
-    vjepa.load_pretrained(vjepa.build_encoder(size), path)
+    vjepa.load_pretrained(encoder, path)
+
+
+def test_checkpoint_path_downloads_the_named_file(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        torch.hub,
+        "download_url_to_file",
+        lambda url, dst, hash_prefix: calls.append((url, dst, hash_prefix)),
+    )
+    vjepa.checkpoint_path("large", tmp_path)
+    assert calls == [
+        (
+            "https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitl_dist_vitG_384.pt",
+            str(tmp_path / "vjepa2_1_vitl_dist_vitG_384.pt"),
+            "7ea9b7cb4a75d106",
+        )
+    ]
 
 
 def test_checkpoint_path_finds_each_size_without_downloading(tmp_path):
