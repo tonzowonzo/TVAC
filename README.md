@@ -29,6 +29,20 @@ unseen in training), v2 scores 73.6. The first published numbers (77.2 and 81.7)
 308 test kiwi as bird; full numbers, intervals, the protocol history and caveats are in
 [docs/results.md](docs/results.md).
 
+**TVAC v6** (three-channel inputs, the whole encoder fine-tuned, the track's physics as a head token, trained on
+Cacophony's whole train split) is chosen and tuned on one camera-disjoint half of the test split and scored on the
+other:
+
+| held-out half, mean recall | all (15,034 tracks) | Lepton 3.5 | Lepton 3 |
+|---|---|---|---|
+| Cacophony server-v1.2 (their current model, run here) | 63.1 | 75.4 | 49.9 |
+| Cacophony server-v1.2, argmax | 71.6 | **88.5** | 58.5 |
+| TVAC kiwi-fix | 81.3 | 84.0 | 83.6 |
+| **TVAC v6** | **83.8** | 86.1 | **85.5** |
+
+At the 44 held-out named sites, v6's per-class F1 is 88.8 against server-v1.2's 78.5 (90.4 against 85.2 on Lepton
+3.5). server-v1.2 leads only on location-less Lepton 3.5 cameras, where it may have trained on the test clips.
+
 ## How it works
 
 ```

@@ -124,7 +124,29 @@ section 8), so the direct crops are kept.
 The published scores can be checked without retraining from the saved
 probabilities: `TVAC_RUNS=<runs> uv run pytest tests/test_parity.py`.
 
-## 5. Label ledger
+## 5. v6: chosen on dev, reported on held-out
+
+```bash
+uv run python scripts/build_tracks.py --data data --out runs/v6/tracks.parquet --hdf5-labels
+uv run python scripts/prepare.py --data data --run runs/v6 --pool official-train --inputs v3 \
+    --crop-rows official-test
+for phase in lp1 ft1 ft2; do
+  uv run python scripts/train.py --run runs/v6 --phase $phase --val none --labels hdf5 --inputs v3 \
+      --loss logit-adjusted --trainable-blocks 12 --layer-decay 0.85 --train-stem --planned-epochs 2 \
+      --physics-token
+  uv run python scripts/predict.py --run runs/v6 --checkpoint $phase --split official
+  uv run python scripts/evaluate.py --run runs/v6 --checkpoint $phase --no-physics --tune-on dev --score-dev
+done
+```
+
+`--val none` trains on B's validation tracks too, so no phase reports a validation score: the fine-tuning checkpoint
+with the higher `cacophony-dev` score is the model (ft2 for the published v6), and its `cacophony-heldout` score is the
+one reported. `--planned-epochs 2` fixes the cosine schedule at ft1, so the run cannot be extended past ft2 without
+starting the fine-tune again. v3 is the same recipe with `--val frozen-b` on every phase, on the code before the token left out the tracker
+and temperature features. On an RTX 3090 the linear
+probe takes about 70 minutes and each fine-tuning epoch over the whole training split about 4.3 hours.
+
+## 6. Label ledger
 
 ```bash
 uv run python scripts/build_ledger.py --data data --rules v1 --out runs/labels/v1

@@ -44,6 +44,15 @@ camera), among the test tracks of the split being scored; for v2 and B, tracks w
 pooling but are not scored (kiwi-fix's predictions cover labelled tracks only, which leaves 7 tracks out of its
 pooling). Cacophony's published numbers are per track, so this context is an advantage they did not use.
 
+**Dev and held-out halves.** From v6 on, checkpoints and post-processing are chosen on one half of the Cacophony split
+(dev) and scores are reported on the other (held-out). The halves are camera-disjoint: clips are linked when their
+background fingerprints correlate at 0.93 or more, when they share a named site, or when they are location-less and
+start within 5 minutes of each other, and each linked group goes to one half, balancing labelled tracks per class,
+Lepton 3.5 tracks and location-0 tracks (`scripts/make_dev_split.py`). Three location-0 cameras studied on the whole
+test set beforehand were put in dev. Held-out has 15,034 labelled tracks: 8,575 Lepton 3.5 and 6,459 Lepton 3, 3,083
+of them at 44 named sites. It is not untouched by earlier work: the physics features v6's token leaves out were chosen
+from error analysis on the whole test set ([experiments.md](experiments.md), section 8), before the halves existed.
+
 ## Models
 
 | model | trained on | valid on |
@@ -51,12 +60,22 @@ pooling). Cacophony's published numbers are per track, so this context is an adv
 | **v2** | tracks in the training part of *both* splits (both-train), plus official-train wallaby tracks; metadata labels | both splits |
 | **B** | Cacophony's training split (171,771 tracks, 29,546 of them held out for validation); metadata labels | Cacophony split only, because its training data includes sites from our test half |
 | **kiwi-fix** | B's training split and recipe, on the HDF5 tags | Cacophony split only |
+| **v6** | Cacophony's whole training split, B's validation tracks included; HDF5 tags | Cacophony split only |
 
-All three are V-JEPA 2.1 ViT-B with the top 8 of 12 blocks fine-tuned, a full-token attentive head, 17 classes and
+v2, B and kiwi-fix are V-JEPA 2.1 ViT-B with the top 8 of 12 blocks fine-tuned, a full-token attentive head, 17 classes and
 label smoothing 0.1. v2 and B are fused with a physics LightGBM model (validation picks a physics weight of 0.1 for v2
 and 0 for B); kiwi-fix uses V-JEPA alone. B was paused after 2 fine-tuning epochs, although validation mean recall was
 still climbing (0.816 → 0.827). kiwi-fix ran four fine-tuning epochs; its validation mean recall was 0.852 (ft2), 0.860
 (ft3) and 0.859 (ft4), so the +0.005 rule keeps ft3, which is the kiwi-fix model below.
+
+v6 is a different recipe: three-channel inputs (fixed-scale ΔT, ΔT stretched per track, and warmth above the clip's
+background), all 12 blocks and the patch embedding fine-tuned with layer-wise LR decay 0.85, a logit-adjusted loss
+with uniform label smoothing 0.1, and the track's physics features as one more head token (`physics.TOKEN_COLUMNS`, 71
+features) instead of the LightGBM fusion. It trained a linear probe and then two fine-tuning epochs on one cosine
+schedule, with no validation set; mean recall on the dev half was 78.6 (lp1), 85.4 (ft1) and 85.8 (ft2), so ft2 is the
+v6 model, and its post-processing is tuned on dev. "v3" below is the same recipe with B's 29,546 validation tracks
+held out and a 79-feature token (before the tracker and temperature features were dropped); its ft1 was chosen on
+validation, and its post-processing is re-tuned on dev here so that it compares with v6 like for like.
 
 v2 and B trained on the metadata labels, where 1,167 of the 1,519 kiwi tracks in Cacophony's training split are tagged
 bird, so on the HDF5 tags they are scored on kiwi they were mostly taught to call bird. The history table below gives
@@ -107,6 +126,62 @@ tracks](#cacophonys-current-model-on-these-tracks)).
 kiwi-fix beats Cacophony's published recall on 14 of 16 classes, B on 13, v2 on 11. Against server-v1.2 run on these
 tracks, kiwi-fix is ahead on 13 classes and behind on bird, deer and false-positive. Deer (75 tracks), sheep (123)
 and penguin (130) are small and sit at few cameras, so their per-class numbers are noisy.
+
+## Held-out half of the Cacophony split
+
+Mean recall over the 16 classes above, on the 15,034 labelled held-out tracks. kiwi-fix's predictions are its
+published ones (tuned on validation), restricted to these tracks; v3's and v6's post-processing is tuned on the dev
+half. server-v1.2 is as in [Cacophony's current model](#cacophonys-current-model-on-these-tracks). Intervals resample
+camera units (the 44 named sites, and location 0 cut into the 76 batches of
+[Intervals](#intervals-on-the-cacophony-split)), 300 times.
+
+| | all (15,034 tracks) | Lepton 3.5 (8,575) | Lepton 3 (6,459) |
+|---|---|---|---|
+| kiwi-fix | 81.3 [78.8, 87.1] | 84.0 [80.2, 89.9] | 83.6 [79.3, 87.0] |
+| v3 ft1 | 81.9 [79.0, 87.8] | 84.8 [81.8, 89.8] | 82.6 [77.6, 86.3] |
+| v6 ft1 | **84.7** [82.6, 88.6] | 87.5 [84.2, 90.8] | 83.6 [79.9, 87.4] |
+| **v6** (ft2) | 83.8 [81.4, 88.8] | 86.1 [81.6, 89.2] | **85.5** [80.7, 89.0] |
+| server-v1.2 | 63.1 [56.8, 68.3] | 75.4 [70.8, 81.9] | 49.9 [46.0, 52.7] |
+| server-v1.2, argmax | 71.6 [65.1, 76.4] | **88.5** [82.2, 90.3] | 58.5 [54.8, 61.4] |
+| v6 − kiwi-fix | +2.4 [+0.3, +3.6] | +2.1 [−3.9, +5.7] | +1.8 [−0.2, +4.1] |
+| v6 − v3 ft1 | +1.8 [−0.2, +3.6] | +1.3 [−4.3, +2.6] | +2.8 [+0.8, +4.8] |
+| v6 − server-v1.2 | +20.7 [+15.3, +30.4] | +10.7 [+3.0, +14.4] | +35.6 [+30.4, +40.7] |
+| v6 − server-v1.2 argmax | +12.2 [+6.9, +21.5] | −2.4 [−4.2, +2.8] | +26.9 [+21.1, +31.4] |
+
+- **ft2 stays the v6 model.** ft1 is 1.0 higher on held-out ([−1.1, +1.5]) and 0.4 lower on dev; switching on
+  held-out would select on the half that is reported.
+- **v6 scores 85.0 on the whole split**, but that includes the dev tracks its post-processing was tuned on, so it is
+  not set against the 82.6 above.
+- **server-v1.2's argmax leads only on location-less Lepton 3.5 cameras**: 88.8 against v6's 85.0 on those 5,983
+  tracks. At named Lepton 3.5 sites v6 scores 91.9 against 86.6 (2,592 tracks), and on Lepton 3 v6 leads at location
+  0 (86.5 against 57.5) and at named sites (88.8 against 62.2). Location 0 holds the clips server-v1.2 may have
+  trained on ([below](#cacophonys-current-model-on-these-tracks)).
+- **Deer and sheep remain weak:** v6 has 37 on both (38 and 54 held-out tracks).
+
+**Named sites.** The held-out tracks at the 44 named sites (2,592 Lepton 3.5, 491 Lepton 3) are the comparison with
+server-v1.2 least affected by what it may have trained on. A species reporter needs precision as well as recall, so
+this table gives F1 per class, averaged over the classes with at least 10 tracks in the column (10 classes, 5 on
+Lepton 3; false-positive included), and clip F1 as in [Clip and visit level](#clip-and-visit-level) (false-positive
+excluded). Intervals resample the 44 sites, 400 times.
+
+| F1 | both sensors | Lepton 3.5 | Lepton 3 | clips, Lepton 3.5 | clips, Lepton 3 |
+|---|---:|---:|---:|---:|---:|
+| kiwi-fix | 86.2 | 89.7 | 80.2 | **92.0** | 80.6 |
+| v3 ft1 | 86.1 | 88.5 | 82.5 | 89.1 | 80.2 |
+| v6 ft1 | 88.3 | 90.2 | **89.0** | 90.6 | 85.2 |
+| **v6** (ft2) | **88.8** | **90.4** | 88.9 | 91.5 | **88.6** |
+| server-v1.2 | 78.5 | 85.2 | 55.4 | 88.2 | 43.8 |
+| server-v1.2, argmax | 77.6 | 85.0 | 60.5 | 87.1 | 47.9 |
+
+v6 − server-v1.2: +10.3 [+6.3, +25.6] over both sensors and +5.1 [−0.4, +9.7] on Lepton 3.5 (against its argmax,
++11.1 [+7.2, +25.6] and +5.3 [+0.2, +10.8]). v6 − kiwi-fix: +2.6 [−0.3, +5.8] and +0.7 [−2.5, +3.5]. v6 − v3 ft1:
++2.7 [+1.1, +6.3] and +1.8 [−0.0, +4.3]. The upper ends are wide because a resample that misses the sites with a
+rare class averages over fewer classes. At named Lepton 3.5 sites, TVAC's models match or beat server-v1.2 at clip
+level too, so the clip-level gap in [Cacophony's current model](#cacophonys-current-model-on-these-tracks) comes
+mostly from location 0.
+
+These numbers come from `heldout_ci.py` and `named_sites_heldout.py` in the thermalmap workspace (`runs/v6`), applied
+to the predictions of `evaluate.py --tune-on dev --score-dev`; v6's checkpoint is not published.
 
 ## Our split (unseen sites, 16 classes present: insect in, wallaby out)
 
