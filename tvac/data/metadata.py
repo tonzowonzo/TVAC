@@ -1,5 +1,6 @@
 """LILA per-clip metadata and the table of labelled tracks."""
 
+import gzip
 import json
 import multiprocessing
 import os
@@ -147,13 +148,59 @@ def hdf5_labels(
     return pd.Series(labels, index=tracks.index, dtype=object), errors
 
 
+TAG_FILE_NOTICE = (
+    "# Cacophony's own human tags for each LILA track, read from the raw "
+    "HDF5 files and changed: mapped to TVAC's classes by "
+    "tvac.data.classes.track_class.\n"
+    "# Source: The Cacophony Project, New Zealand Wildlife Thermal Imaging "
+    "(LILA BC), under the Community Data License Agreement - Permissive 1.0, "
+    "https://cdla.dev/permissive-1-0/\n"
+)
+
+
+def write_tag_file(tracks: pd.DataFrame, path: str | os.PathLike) -> None:
+    """Writes `clip`, `track` and `label_hdf5` as a gzipped CSV.
+
+    The file starts with `TAG_FILE_NOTICE`, the licence's notice of change
+    and attribution.
+    """
+    body = tracks[["clip", "track", "label_hdf5"]].to_csv(index=False)
+    with gzip.open(path, "wt", encoding="utf-8", newline="") as f:
+        f.write(TAG_FILE_NOTICE + body)
+
+
+def read_tag_file(path: str | os.PathLike, tracks: pd.DataFrame) -> pd.Series:
+    """`label_hdf5` for each track from a file written by `write_tag_file`.
+
+    Args:
+        path: The tag file.
+        tracks: Track table with `clip` and `track`.
+
+    Returns:
+        A Series aligned with `tracks`; None for tracks the file does not
+        list or lists without a label.
+
+    Raises:
+        ValueError: If the file lists a track twice.
+    """
+    tags = pd.read_csv(path, comment="#", dtype={"label_hdf5": object})
+    if tags.duplicated(["clip", "track"]).any():
+        raise ValueError(f"{path} lists a track more than once")
+    lookup = tags.set_index(["clip", "track"])["label_hdf5"]
+    keys = pd.MultiIndex.from_frame(tracks[["clip", "track"]])
+    labels = lookup.reindex(keys).to_numpy(dtype=object, copy=True)
+    labels[pd.isna(labels)] = None
+    return pd.Series(labels, index=tracks.index, dtype=object)
+
+
 def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
     """Each track's class index from one label column.
 
     Args:
         tracks: Track table.
         source: "metadata" (LILA's labels, `label`) or "hdf5" (Cacophony's
-            own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels`).
+            own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels` or
+            `--tag-file`).
 
     Returns:
         int array, -1 where the track has no label in that column.
@@ -164,7 +211,7 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
     """
     column = LABEL_SOURCES[source]
     if column not in tracks:
-        hint = " --hdf5-labels" if source == "hdf5" else ""
+        hint = " --hdf5-labels or --tag-file" if source == "hdf5" else ""
         raise KeyError(
             f"no {column} column; build the table with build_tracks.py{hint}"
         )
