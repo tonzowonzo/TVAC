@@ -105,7 +105,8 @@ def main() -> None:
         "--trainable-blocks",
         type=int,
         default=train.TrainConfig.trainable_blocks,
-        help="encoder blocks fine-tuned, from the top (12 = all for ViT-B)",
+        help="encoder blocks fine-tuned, from the top (all: 12 for ViT-B, 24 "
+        "for ViT-L)",
     )
     ap.add_argument(
         "--layer-decay",
@@ -132,7 +133,12 @@ def main() -> None:
         "physics.parquet) to the head as one more token",
     )
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--size", default="base")
+    ap.add_argument(
+        "--size",
+        choices=sorted(vjepa.CHECKPOINTS),
+        default="base",
+        help="V-JEPA 2.1 encoder: base (ViT-B) or large (ViT-L)",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
@@ -182,6 +188,7 @@ def main() -> None:
                 ("train_stem", False),
                 ("planned_epochs", train.TrainConfig.planned_epochs),
                 ("physics_token", False),
+                ("size", "base"),
             ):
                 if key == "planned_epochs" and previous == "lp1":
                     continue  # the linear probe has no schedule
@@ -210,8 +217,7 @@ def main() -> None:
     tr = np.where(~is_val & (lengths > 0) & labelled)[0]
     va = np.where(is_val & (lengths > 0) & labelled)[0]
     encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
-    if args.size == "base":
-        vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
+    vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
     phys = None
     if args.physics_token:
@@ -339,6 +345,7 @@ def main() -> None:
                 physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
             ),
             physics_dropout=head.physics_dropout,
+            size=args.size,
         )
         result = {
             "phase": args.phase,

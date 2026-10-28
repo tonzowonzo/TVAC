@@ -13,10 +13,11 @@ import torch.nn.functional as F
 from torch import nn
 
 VJEPA_ROOT = pathlib.Path(__file__).resolve().parents[2] / "third_party/vjepa2"
-CHECKPOINT_URL = (
-    "https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt"
-)
-CHECKPOINT_SHA256_PREFIX = "848a77c33cc9e664"
+CHECKPOINT_ROOT = "https://dl.fbaipublicfiles.com/vjepa2"
+CHECKPOINTS = {
+    "base": ("vjepa2_1_vitb_dist_vitG_384.pt", "848a77c33cc9e664"),
+    "large": ("vjepa2_1_vitl_dist_vitG_384.pt", "7ea9b7cb4a75d106"),
+}
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 PATCH = 16
@@ -67,21 +68,32 @@ def build_encoder(size: str = "base", trainable: bool = False) -> nn.Module:
 
 
 def checkpoint_path(
+    size: str = "base",
     cache_dir: str | pathlib.Path | None = None,
 ) -> pathlib.Path:
-    """Returns the local V-JEPA 2.1 ViT-B checkpoint, downloading it if needed.
+    """Returns the local V-JEPA 2.1 checkpoint, downloading it if needed.
 
     Args:
+        size: Encoder size, a key of `CHECKPOINTS`.
         cache_dir: Where to keep it; defaults to torch hub's checkpoint dir.
+
+    Raises:
+        ValueError: If `CHECKPOINTS` has no checkpoint for `size`.
     """
+    if size not in CHECKPOINTS:
+        raise ValueError(
+            f"no V-JEPA 2.1 checkpoint for size {size!r}; "
+            f"use one of {sorted(CHECKPOINTS)}"
+        )
+    name, sha256_prefix = CHECKPOINTS[size]
     root = pathlib.Path(
         cache_dir or pathlib.Path(torch.hub.get_dir()) / "checkpoints"
     )
-    path = root / CHECKPOINT_URL.rsplit("/", 1)[1]
+    path = root / name
     if not path.exists():
         root.mkdir(parents=True, exist_ok=True)
         torch.hub.download_url_to_file(
-            CHECKPOINT_URL, str(path), hash_prefix=CHECKPOINT_SHA256_PREFIX
+            f"{CHECKPOINT_ROOT}/{name}", str(path), hash_prefix=sha256_prefix
         )
     return path
 

@@ -304,15 +304,24 @@ def test_predict_proba_rows_sum_to_one(tiny):
     assert infer.predict_proba(tiny, h, crops[:0], res=RES).shape == (0, 3)
 
 
-def test_official_checkpoint_loads_strictly():
+@pytest.mark.parametrize("size", sorted(vjepa.CHECKPOINTS))
+def test_official_checkpoint_loads_strictly(size):
     path = (
         pathlib.Path(torch.hub.get_dir())
         / "checkpoints"
-        / (vjepa.CHECKPOINT_URL.rsplit("/", 1)[1])
+        / vjepa.CHECKPOINTS[size][0]
     )
     if not path.exists():
-        pytest.skip("V-JEPA 2.1 ViT-B checkpoint not downloaded")
-    vjepa.load_pretrained(vjepa.build_encoder("base"), path)
+        pytest.skip(f"V-JEPA 2.1 {size} checkpoint not downloaded")
+    vjepa.load_pretrained(vjepa.build_encoder(size), path)
+
+
+def test_checkpoint_path_finds_each_size_without_downloading(tmp_path):
+    for size, (name, _) in vjepa.CHECKPOINTS.items():
+        (tmp_path / name).touch()
+        assert vjepa.checkpoint_path(size, tmp_path) == tmp_path / name
+    with pytest.raises(ValueError, match="tiny"):
+        vjepa.checkpoint_path("tiny", tmp_path)
 
 
 @pytest.mark.parametrize(
