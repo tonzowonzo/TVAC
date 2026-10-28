@@ -309,7 +309,7 @@ def main() -> None:
         )
 
     rows = test["rows"]
-    scores = {}
+    scores, precision, f1 = {}, {}, {}
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -341,13 +341,33 @@ def main() -> None:
             pt = metrics.fold_insect(pt, insect, fp)
         cls = caco if on_caco else np.unique(yt)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
+        # Insect tracks are left out of Cacophony's 16-class table.
+        ys, ps = (yt[yt != insect], pt[yt != insect]) if on_caco else (yt, pt)
+        p_macro, _, f1_macro = metrics.macro_scores(ys, ps, classes=cls)
+        precision[name], f1[name] = 100 * p_macro, 100 * f1_macro
         per_class = {
-            classes.CLASSES[c]: round(100 * float((pt[yt == c] == c).mean()), 1)
+            classes.CLASSES[c]: (
+                100 * float((pt[yt == c] == c).mean()),
+                100 * float((ys[ps == c] == c).mean())
+                if (ps == c).any()
+                else 0,
+            )
             for c in cls
             if (yt == c).any()
         }
-        print(f"{name}: mean recall {scores[name]:.1f} over {m.sum()} tracks")
-        print("  " + "  ".join(f"{k}={v:.0f}" for k, v in per_class.items()))
+        print(
+            f"{name}: mean recall {scores[name]:.1f}, macro precision "
+            f"{precision[name]:.1f}, macro F1 {f1[name]:.1f} over "
+            f"{m.sum()} tracks"
+        )
+        print(
+            "  recall    "
+            + "  ".join(f"{k}={v[0]:.0f}" for k, v in per_class.items())
+        )
+        print(
+            "  precision "
+            + "  ".join(f"{k}={v[1]:.0f}" for k, v in per_class.items())
+        )
     if "cacophony" in scores:
         print(
             f"Cacophony published {metrics.cacophony_mean():.1f}, "
@@ -361,6 +381,8 @@ def main() -> None:
             dict(
                 params=dataclasses.asdict(params),
                 scores=scores,
+                macro_precision=precision,
+                macro_f1=f1,
                 conventions=dict(
                     cacophony_insect_as_false_positive=True,
                     labels=labels,
