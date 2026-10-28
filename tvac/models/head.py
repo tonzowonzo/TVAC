@@ -3,6 +3,8 @@
 import torch
 from torch import nn
 
+PHYSICS_DROPOUT = 0.2
+
 
 class TokenHead(nn.Module):
     """Classifies a track from all of its pooled patch tokens.
@@ -25,7 +27,7 @@ class TokenHead(nn.Module):
         d_in: int = 768,
         d: int = 256,
         n_physics: int = 0,
-        physics_dropout: float = 0.2,
+        physics_dropout: float = PHYSICS_DROPOUT,
     ) -> None:
         """Initialises the head.
 

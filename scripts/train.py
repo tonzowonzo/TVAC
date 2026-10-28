@@ -43,6 +43,21 @@ from tvac.models import vjepa
 # tracks than this, as in the published runs; fusion tuning uses its own
 # (smaller) minimum, see `evaluate.py`.
 MIN_VAL_TRACKS = 30
+# Settings earlier code could change, with the only value this code trains with.
+FIXED_SETTINGS = (
+    ("physics_dropout", head_lib.PHYSICS_DROPOUT),
+    ("physics_group_dropout", 0.0),
+    ("balance_era", False),
+)
+
+
+def changed_fixed_settings(record: np.lib.npyio.NpzFile) -> list[str]:
+    """The `FIXED_SETTINGS` a `*_val_probs.npz` records with another value."""
+    return [
+        f"{key}={record[key].item()}"
+        for key, value in FIXED_SETTINGS
+        if key in record and str(record[key].item()) != str(value)
+    ]
 
 
 def main() -> None:
@@ -183,6 +198,12 @@ def main() -> None:
                     f"{previous} used another physics token feature set; "
                     "re-run from lp1"
                 )
+            changed = changed_fixed_settings(z)
+            if changed:
+                ap.error(
+                    f"{previous} used {', '.join(changed)}, which this code "
+                    "no longer trains with; re-run from lp1"
+                )
     labelled = labels >= 0
     if not labelled.all():
         print(
@@ -319,6 +340,7 @@ def main() -> None:
             physics_columns=np.array(
                 physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
             ),
+            physics_dropout=head.physics_dropout,
         )
         result = {
             "phase": args.phase,
