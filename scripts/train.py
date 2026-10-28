@@ -49,6 +49,33 @@ FIXED_SETTINGS = (
     ("balance_era", False),
 )
 
+# Settings every phase of a run shares, with the value for records without them.
+RECORDED_SETTINGS = (
+    ("labels", "metadata"),
+    ("inputs", "grey"),
+    ("loss", "weighted"),
+    ("trainable_blocks", train.TrainConfig.trainable_blocks),
+    ("layer_decay", train.TrainConfig.layer_decay),
+    ("train_stem", False),
+    ("planned_epochs", train.TrainConfig.planned_epochs),
+    ("physics_token", False),
+    ("size", "base"),
+)
+
+
+def changed_flags(
+    record: np.lib.npyio.NpzFile, args: argparse.Namespace, previous: str
+) -> list[str]:
+    """Flags of `args` that differ from `record`, phase `previous`'s."""
+    flags = []
+    for key, default in RECORDED_SETTINGS:
+        if key == "planned_epochs" and previous == "lp1":
+            continue  # the linear probe has no schedule
+        used = record[key].item() if key in record else default
+        if str(used) != str(getattr(args, key)):
+            flags.append("--" + key.replace("_", "-"))
+    return flags
+
 
 def changed_fixed_settings(record: np.lib.npyio.NpzFile) -> list[str]:
     """The `FIXED_SETTINGS` a `*_val_probs.npz` records with another value."""
@@ -179,23 +206,9 @@ def main() -> None:
                 ap.error(f"{previous_val} predates val_rows; re-run {previous}")
             if not np.array_equal(z["val_rows"], rows[is_val]):
                 ap.error(f"--val differs from the one {previous} used")
-            for key, default in (
-                ("labels", "metadata"),
-                ("inputs", "grey"),
-                ("loss", "weighted"),
-                ("trainable_blocks", train.TrainConfig.trainable_blocks),
-                ("layer_decay", train.TrainConfig.layer_decay),
-                ("train_stem", False),
-                ("planned_epochs", train.TrainConfig.planned_epochs),
-                ("physics_token", False),
-                ("size", "base"),
-            ):
-                if key == "planned_epochs" and previous == "lp1":
-                    continue  # the linear probe has no schedule
-                used = z[key].item() if key in z else default
-                if str(used) != str(getattr(args, key)):
-                    flag = "--" + key.replace("_", "-")
-                    ap.error(f"{flag} differs from the one {previous} used")
+            flags = changed_flags(z, args, previous)
+            if flags:
+                ap.error(f"{flags[0]} differs from the one {previous} used")
             if args.physics_token and (
                 physics.recorded_token_columns(z) != physics.TOKEN_COLUMNS
             ):

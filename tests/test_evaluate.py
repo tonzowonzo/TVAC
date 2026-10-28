@@ -294,6 +294,18 @@ def test_params_from_refuses_another_physics_token(tmp_path, capsys):
     assert "physics token" in err
 
 
+def test_params_from_refuses_another_encoder_size(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    assert scores["conventions"]["size"] == "base"
+    scores["conventions"]["size"] = "large"
+    donor = validated / "large_scores.json"
+    donor.write_text(json.dumps(scores))
+    err = _refused(final, capsys, "--params-from", str(donor))
+    assert "encoder size large" in err
+
+
 def test_official_halves_are_pooled_on_their_own_tracks(tmp_path, monkeypatch):
     """A dev cat with a held-out possum next to it in place and time: the
     whole split visit-smooths the cat to possum, the dev half leaves it."""

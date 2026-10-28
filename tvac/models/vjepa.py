@@ -18,6 +18,7 @@ CHECKPOINTS = {
     "base": ("vjepa2_1_vitb_dist_vitG_384.pt", "848a77c33cc9e664"),
     "large": ("vjepa2_1_vitl_dist_vitG_384.pt", "7ea9b7cb4a75d106"),
 }
+EMBED_DIMS = {"base": 768, "large": 1024}
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 PATCH = 16
