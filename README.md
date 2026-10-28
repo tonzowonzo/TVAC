@@ -1,5 +1,12 @@
 # TVAC
 
+[![Project page](https://img.shields.io/badge/project-page-1d63b8)](https://tonzowonzo.github.io/TVAC/)
+[![Results](https://img.shields.io/badge/results-held--out%20half-22683c)](docs/results.md)
+[![Dataset](https://img.shields.io/badge/data-LILA%20NZ%20thermal-eb6834)](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
+[![Backbone](https://img.shields.io/badge/backbone-V--JEPA%202.1-6a4c93)](https://github.com/facebookresearch/vjepa2)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab)](#setup)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
+
 **Thermal Video Animal Classifier**: species classification of New Zealand thermal wildlife video with a fine-tuned
 [V-JEPA 2.1](https://github.com/facebookresearch/vjepa2) video encoder.
 
