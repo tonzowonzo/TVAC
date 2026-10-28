@@ -146,6 +146,25 @@ def match_track(
     return best
 
 
+def track_tags(
+    clip: Clip, first_points: Sequence[tuple[float, float, int]]
+) -> list[tuple[str, ...] | None]:
+    """The raw human tags of the HDF5 track behind each metadata track.
+
+    Args:
+        clip: The clip, from `read_clip` (frames are not needed).
+        first_points: `(x, y, frame)` of each metadata track's first point.
+
+    Returns:
+        Per point, the matched track's tags, or None if no track matches.
+    """
+    out = []
+    for point in first_points:
+        t = match_track(clip.tracks, point)
+        out.append(None if t is None else t.human_tags)
+    return out
+
+
 def tag_labels(
     clip: Clip, first_points: Sequence[tuple[float, float, int]]
 ) -> list[str | None]:
@@ -163,8 +182,7 @@ def tag_labels(
         track's human tags, or None if no track matches or the tags are not
         a single modelled class.
     """
-    out = []
-    for point in first_points:
-        t = match_track(clip.tracks, point)
-        out.append(None if t is None else classes.track_class(t.human_tags))
-    return out
+    return [
+        None if tags is None else classes.track_class(tags)
+        for tags in track_tags(clip, first_points)
+    ]

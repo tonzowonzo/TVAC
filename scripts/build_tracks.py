@@ -49,14 +49,17 @@ def main() -> None:
     args = ap.parse_args()
     if args.write_tag_file and not args.hdf5_labels:
         ap.error("--write-tag-file needs --hdf5-labels")
+    if args.tag_file and not args.tag_file.is_file():
+        ap.error(f"no tag file at {args.tag_file}")
     tracks = metadata.track_table(args.data / METADATA)
     tracks = splits.assign_splits(
         tracks, splits.official_split(args.data / OFFICIAL)
     )
     if args.hdf5_labels:
-        tracks["label_hdf5"], errors = metadata.hdf5_labels(
+        tags, errors = metadata.hdf5_tags(
             tracks, args.data / METADATA, args.data / "hdf", args.workers
         )
+        tracks["label_hdf5"] = metadata.labels_from_tags(tags)
         n_clips = tracks["clip"].nunique()
         print(f"label_hdf5: {len(errors)} of {n_clips} clips unreadable")
         for clip_id, error in sorted(errors.items())[:10]:
@@ -64,7 +67,14 @@ def main() -> None:
         if len(errors) > args.max_error_frac * n_clips:
             raise SystemExit(f"{len(errors)} of {n_clips} clips failed")
         if args.write_tag_file:
-            metadata.write_tag_file(tracks, args.write_tag_file)
+            if errors:
+                raise SystemExit(
+                    f"not writing {args.write_tag_file}: {len(errors)} "
+                    "unreadable clips would be listed without tags"
+                )
+            metadata.write_tag_file(
+                tracks.assign(hdf5_tags=tags), args.write_tag_file
+            )
     elif args.tag_file:
         tracks["label_hdf5"] = metadata.read_tag_file(args.tag_file, tracks)
     if "label_hdf5" in tracks:
