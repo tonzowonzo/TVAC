@@ -49,6 +49,16 @@ starts from scratch each time, and lists clips it could not read in
 `prepare_errors.tsv`; it exits non-zero if more than 1% of clips failed
 (`--max-error-frac`).
 
+**Without the HDF5 files.** `prepare.py --inputs v3 --source mp4` cuts the
+crops and tubes from the LILA MP4s (`tvac.data.mp4`): each frame's gain is
+re-aligned, since every MP4 frame is stretched to 0–255 on its own, and boxes
+come from the blob at each track point. The 8 physics features that need the
+HDF5 files are NaN, which the physics token treats as missing, and so is `t`,
+since LILA's metadata has no clip times; visit smoothing is then off.
+`evaluate.py` records the source and refuses `--params-from` a run made from
+the other one. The `label_hdf5` column comes from the shipped tag file
+(`build_tracks.py --tag-file labels/hdf5_tags.csv.gz`).
+
 ## 3. Fine-tuning, one epoch at a time
 
 ```bash

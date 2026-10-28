@@ -133,6 +133,7 @@ def track_physics(
     video_dir: str | os.PathLike,
     track_indices: Iterable[int],
     notes: list[str] | None = None,
+    videos: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[int, dict[str, float]]:
     """Computes `PHYSICS_COLUMNS` for some of a clip's metadata tracks.
 
@@ -146,6 +147,8 @@ def track_physics(
         video_dir: Directory holding the clip's MP4s.
         track_indices: Indices into `meta["tracks"]`.
         notes: If given, a message is appended for each skipped input.
+        videos: The clip's `_filtered` and normal videos, if already
+            decoded; read from `video_dir` otherwise.
 
     Returns:
         Track index → feature name → value.
@@ -159,11 +162,13 @@ def track_physics(
             clip.start_time, clip.model, clip.thermals[0]
         )
     try:
-        filtered = blobs.read_gray_video(
-            os.path.join(video_dir, meta["filtered_video_filename"])
-        )
-        raw = blobs.read_gray_video(
-            os.path.join(video_dir, meta["video_filename"])
+        filtered, raw = videos or (
+            blobs.read_gray_video(
+                os.path.join(video_dir, meta["filtered_video_filename"])
+            ),
+            blobs.read_gray_video(
+                os.path.join(video_dir, meta["video_filename"])
+            ),
         )
     except (av.error.FFmpegError, OSError, ValueError) as e:
         filtered = raw = None

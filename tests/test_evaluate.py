@@ -332,6 +332,19 @@ def test_params_from_refuses_another_encoder_size(tmp_path, capsys):
     assert "encoder size large" in err
 
 
+def test_params_from_refuses_inputs_from_another_source(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated)
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    assert scores["conventions"]["input_source"] == "hdf5"
+    (final / "crop_rows.json").write_text(
+        json.dumps({"crop_rows": "all", "inputs": "grey", "source": "mp4"})
+    )
+    donor = str(validated / "ft1_scores.json")
+    err = _refused(final, capsys, "--params-from", donor)
+    assert "inputs from hdf5; this run's are from mp4" in " ".join(err.split())
+
+
 def test_official_halves_are_pooled_on_their_own_tracks(tmp_path, monkeypatch):
     """A dev cat with a held-out possum next to it in place and time: the
     whole split visit-smooths the cat to possum, the dev half leaves it."""

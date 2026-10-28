@@ -5,16 +5,25 @@ Writes, next to the track table:
                  with --inputs v3, (n, 32, 3, 48, 48) and, with --crop-rows
                  official-test, only official-test rows are written
   matched.npy    bool (n,) whether the track has an inference crop (found in
-                 its HDF5 file, and in --crop-rows)
-  crop_rows.json which tracks got inference crops (--crop-rows)
+                 its HDF5 file, or with --source mp4 in its MP4s, and in
+                 --crop-rows)
+  crop_rows.json which tracks got inference crops (--crop-rows), the input
+                 kind and the source
   physics.parquet  `PHYSICS_COLUMNS` plus `t` (clip start, UTC seconds)
   tubes.npy, tube_len.npy, tube_rows.npy  training tubes for the pool rows
   prepare_errors.tsv  clips that failed, with the error
+
+With `--source mp4` (v3 inputs only), crops and tubes come from the LILA
+MP4s (`tvac.data.mp4`) and no HDF5 file is read: the physics features that
+need one are NaN, and so is `t`, since LILA's metadata has no clip times,
+which turns visit smoothing off.
 
 Outputs are rewritten from scratch on every run; there is no resume.
 
 Usage:
   python scripts/prepare.py --data data --run runs/b --pool official-train
+  python scripts/prepare.py --data data --run runs/m --pool official-train \
+      --inputs v3 --crop-rows official-test --source mp4
 """
 
 import argparse
@@ -29,6 +38,7 @@ import pandas as pd
 from tvac.data import crops
 from tvac.data import hdf5
 from tvac.data import metadata
+from tvac.data import mp4
 from tvac.data import splits
 from tvac.data import thermal
 from tvac.features import physics
@@ -48,6 +58,7 @@ class Job:
     crop_rows: frozenset[int] | None = None
     inputs: str = "grey"
     physics: bool = True
+    source: str = "hdf5"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,8 +72,73 @@ class Result:
     start: float
 
 
+def _v3(
+    frames: np.ndarray,
+    usable: np.ndarray,
+    scale: float,
+    background: np.ndarray,
+    want_crop: bool,
+    want_tube: bool,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """The v3 inference crop and training tube of one track, as asked."""
+    n = min(augment.V3.tube_frames, len(usable))
+    full = crops.track_tube_v3(frames, usable, scale, background, n)
+    crop = augment.eval_view(full, n, augment.V3).numpy() if want_crop else None
+    return crop, full if want_tube else None
+
+
+def _mp4_inputs(job: Job) -> tuple[list[Result], str | None]:
+    """`_inputs` from the clip's MP4s alone."""
+    md = metadata.load_clip_metadata(
+        job.data / "full" / "individual-metadata", job.clip_id
+    )
+    video_dir = job.data / "full" / "videos"
+    try:
+        normal, filtered = mp4.read_videos(video_dir, md)
+    except Exception as e:  # noqa: BLE001 - any unreadable file is recorded
+        error = f"mp4: {type(e).__name__}: {e}"[:300]
+        return [Result(i, None, None, {}, np.nan) for i, _ in job.rows], error
+    errors: list[str] = []
+    feats = {}
+    if job.physics:
+        try:
+            feats = physics.track_physics(
+                md,
+                None,
+                video_dir,
+                [k for _, k in job.rows],
+                errors,
+                videos=(filtered, normal),
+            )
+        except Exception as e:  # noqa: BLE001 - keep crops when physics fails
+            errors.append(f"physics: {type(e).__name__}: {e}")
+    skip = mp4.calibration_frames(md)
+    aligned = mp4.align_gain(normal, skip)
+    background = crops.clip_background(aligned, skip)
+    out = []
+    for i, k in job.rows:
+        crop = tube = None
+        regions = mp4.track_regions(md["tracks"][k]["points"], filtered)
+        if len(regions) >= crops.MIN_CLEAN_FRAMES:
+            usable = crops.usable_regions(regions, len(aligned), skip)
+            want_crop = job.crop_rows is None or i in job.crop_rows
+            if len(usable) and (want_crop or i in job.pool_rows):
+                crop, tube = _v3(
+                    aligned,
+                    usable,
+                    mp4.GREY_PER_K,
+                    background,
+                    want_crop,
+                    i in job.pool_rows,
+                )
+        out.append(Result(i, crop, tube, feats.get(k, {}), np.nan))
+    return out, "; ".join(errors)[:300] or None
+
+
 def _inputs(job: Job) -> tuple[list[Result], str | None]:
     """Crops, tubes and features for one clip, plus an error if one hit."""
+    if job.source == "mp4":
+        return _mp4_inputs(job)
     md = metadata.load_clip_metadata(
         job.data / "full" / "individual-metadata", job.clip_id
     )
@@ -111,14 +187,14 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
             want_crop = job.crop_rows is None or i in job.crop_rows
             if len(usable) and job.inputs == "v3":
                 if want_crop or i in job.pool_rows:
-                    n = min(augment.V3.tube_frames, len(usable))
-                    full = crops.track_tube_v3(
-                        clip.thermals, usable, scale, background, n
+                    crop, tube = _v3(
+                        clip.thermals,
+                        usable,
+                        scale,
+                        background,
+                        want_crop,
+                        i in job.pool_rows,
                     )
-                    if want_crop:
-                        crop = augment.eval_view(full, n, augment.V3).numpy()
-                    if i in job.pool_rows:
-                        tube = full
             elif len(usable):
                 crop = crops.track_crops(
                     clip.thermals, usable, scale, N_CROP_FRAMES, CROP_SIDE
@@ -169,13 +245,22 @@ def main() -> None:
         "physics.parquet then holds only `t`",
     )
     ap.add_argument(
+        "--source",
+        choices=["hdf5", "mp4"],
+        default="hdf5",
+        help="mp4: cut v3 crops and tubes from the LILA MP4s, without HDF5",
+    )
+    ap.add_argument(
         "--max-error-frac",
         type=float,
         default=0.01,
         help="exit non-zero if more clips than this fraction fail",
     )
     args = ap.parse_args()
-    for sub in ("full/individual-metadata", "full/videos", "hdf"):
+    if args.source == "mp4" and args.inputs != "v3":
+        ap.error("--source mp4 needs --inputs v3")
+    subs = ["full/individual-metadata", "full/videos"]
+    for sub in subs + ["hdf"] * (args.source == "hdf5"):
         if not (args.data / sub).is_dir():
             ap.error(f"{args.data / sub} not found; check --data")
 
@@ -222,6 +307,7 @@ def main() -> None:
             None if crop_rows is None else frozenset(set(g.index) & crop_rows),
             args.inputs,
             not args.no_physics,
+            args.source,
         )
         for c, g in tracks.groupby("clip")
     ]
@@ -245,7 +331,13 @@ def main() -> None:
     tube_mm.flush()
     np.save(args.run / "matched.npy", matched)
     (args.run / "crop_rows.json").write_text(
-        json.dumps({"crop_rows": args.crop_rows, "inputs": args.inputs})
+        json.dumps(
+            {
+                "crop_rows": args.crop_rows,
+                "inputs": args.inputs,
+                "source": args.source,
+            }
+        )
     )
     np.save(args.run / "tube_len.npy", tube_len)
     np.save(args.run / "tube_rows.npy", pool)
