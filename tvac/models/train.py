@@ -94,6 +94,7 @@ class TubeDataset(torch.utils.data.Dataset):
         train: bool,
         geometry: augment.Geometry = augment.GREY,
         physics: np.ndarray | None = None,
+        augmentation: augment.Augmentation = augment.BASE,
     ) -> None:
         """Initialises the dataset.
 
@@ -107,6 +108,7 @@ class TubeDataset(torch.utils.data.Dataset):
             geometry: The tubes' layout.
             physics: float32 (n, n_physics) physics features aligned with
                 `tubes` (NaN = missing); items then carry them too.
+            augmentation: Strengths of the training-view changes.
 
         Raises:
             ValueError: If an indexed tube is empty.
@@ -115,7 +117,7 @@ class TubeDataset(torch.utils.data.Dataset):
             raise ValueError("empty tubes in index; filter lengths > 0")
         self.tubes, self.lengths, self.labels = tubes, lengths, labels
         self.index, self.train, self.geometry = index, train, geometry
-        self.physics = physics
+        self.physics, self.augmentation = physics, augmentation
 
     def __len__(self) -> int:
         """Returns the number of tracks."""
@@ -128,7 +130,11 @@ class TubeDataset(torch.utils.data.Dataset):
         tube = np.asarray(self.tubes[i, :n])
         if self.train:
             view = augment.train_view(
-                tube, n, np.random.default_rng(), self.geometry
+                tube,
+                n,
+                np.random.default_rng(),
+                self.geometry,
+                self.augmentation,
             )
         else:
             view = augment.eval_view(tube, n, self.geometry)
