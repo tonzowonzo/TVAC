@@ -62,6 +62,7 @@ RECORDED_SETTINGS = (
     ("physics_token", False),
     ("size", "base"),
     ("source", "hdf5"),
+    ("augment", "base"),
 )
 
 
@@ -236,6 +237,13 @@ def main() -> None:
         default="base",
         help="V-JEPA 2.1 encoder: base (ViT-B) or large (ViT-L)",
     )
+    ap.add_argument(
+        "--augment",
+        choices=sorted(augment.PROFILES),
+        default="base",
+        help="training-view strengths (augment.PROFILES); strong adds a "
+        "wider ΔT gain and offset, pixel noise and blur",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument(
         "--save-every",
@@ -353,7 +361,16 @@ def main() -> None:
         ap.error(str(e))
     first = state.step - done
 
-    ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
+    ds = train.TubeDataset(
+        tubes,
+        lengths,
+        labels,
+        tr,
+        True,
+        geometry,
+        phys,
+        augment.PROFILES[args.augment],
+    )
     weights = train.sampling_weights(labels[tr], sites[tr])
     sampler = torch.utils.data.WeightedRandomSampler(
         weights,
@@ -472,6 +489,7 @@ def main() -> None:
             physics_dropout=head.physics_dropout,
             size=args.size,
             source=args.source,
+            augment=args.augment,
         )
         partial.unlink(missing_ok=True)
         result = {

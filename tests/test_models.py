@@ -44,21 +44,23 @@ def test_eval_view_is_centre_crop_of_evenly_spaced_frames():
     assert v[:, 0, 0].tolist() == np.linspace(0, 62, 32).round().tolist()
 
 
-def test_train_view_keeps_delta_t_scale_without_jitter(monkeypatch):
-    monkeypatch.setattr(augment, "GAIN", (1.0, 1.0))
-    monkeypatch.setattr(augment, "OFFSET_K", 0.0)
+def test_train_view_keeps_delta_t_scale_without_jitter():
+    still = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
     tube = np.full((96, 64, 64), 100, np.uint8)
-    v = augment.train_view(tube, 40, np.random.default_rng(0))
+    v = augment.train_view(
+        tube, 40, np.random.default_rng(0), augment.GREY, still
+    )
     assert v.shape == (32, 48, 48)
     assert v.dtype == torch.uint8
     assert torch.all((v == 99) | (v == 100))
 
 
-def test_train_view_gain_scales_kelvin_not_pixels(monkeypatch):
-    monkeypatch.setattr(augment, "GAIN", (2.0, 2.0))
-    monkeypatch.setattr(augment, "OFFSET_K", 1e-9)
+def test_train_view_gain_scales_kelvin_not_pixels():
+    doubled = augment.Augmentation(gain=(2.0, 2.0), offset_k=1e-9)
     tube = np.full((96, 64, 64), 95, np.uint8)
-    v = augment.train_view(tube, 40, np.random.default_rng(1))
+    v = augment.train_view(
+        tube, 40, np.random.default_rng(1), augment.GREY, doubled
+    )
     kelvin = 95 / 255 * 16 - 2
     expected = (2 * kelvin + 2) / 16 * 255
     assert torch.all((v.float() - expected).abs() <= 1)
@@ -337,6 +339,50 @@ def test_pooled_tokens_order_is_tubelet_row_column():
     grid = torch.arange(32, dtype=torch.float32).view(2, 4, 4)
     pooled = grid.view(2, 2, 2, 2, 2).mean((2, 4))
     torch.testing.assert_close(t[0, :, 0], pooled.flatten())
+
+
+def test_base_profile_is_the_published_recipe():
+    assert augment.PROFILES["base"] == augment.Augmentation(
+        augment.GAIN, augment.OFFSET_K, 0.0, 0.0
+    )
+
+
+def test_noise_profile_roughens_a_flat_tube_and_leaves_motion_alone():
+    tube = np.full(
+        (augment.TUBE_FRAMES, 3, augment.TUBE_SIDE, augment.TUBE_SIDE),
+        128,
+        np.uint8,
+    )
+    still = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
+    noisy = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, noise_k=0.5)
+    flat = augment.train_view(
+        tube, 20, np.random.default_rng(0), augment.V3, still
+    )
+    rough = augment.train_view(
+        tube, 20, np.random.default_rng(0), augment.V3, noisy
+    )
+    assert flat.float().std() == 0
+    assert rough[:, :2].float().std() > 1.0
+    assert rough[:, 2].float().std() == 0
+
+
+def test_blur_profile_spreads_a_hot_pixel():
+    tube = np.zeros(
+        (augment.TUBE_FRAMES, augment.TUBE_SIDE, augment.TUBE_SIDE), np.uint8
+    )
+    c = augment.TUBE_SIDE // 2
+    tube[:, c - 1 : c + 1, c - 1 : c + 1] = 255
+    sharp = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
+    soft = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, blur_px=1.5)
+    a = augment.train_view(
+        tube, 10, np.random.default_rng(3), augment.GREY, sharp
+    ).float()
+    b = augment.train_view(
+        tube, 10, np.random.default_rng(3), augment.GREY, soft
+    ).float()
+    assert b.max() < a.max()
+    assert (b > 0).sum() > (a > 0).sum()
+    assert abs(b.sum() - a.sum()) / a.sum() < 0.2
 
 
 def test_train_view_handles_single_frame_tubes():
