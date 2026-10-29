@@ -23,6 +23,7 @@ Usage:
 import argparse
 import json
 import pathlib
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -89,6 +90,70 @@ def changed_fixed_settings(record: np.lib.npyio.NpzFile) -> list[str]:
         for key, value in FIXED_SETTINGS
         if key in record and str(record[key].item()) != str(value)
     ]
+
+
+def run_lineage(
+    args: argparse.Namespace, inputs: list[pathlib.Path]
+) -> dict[str, Any]:
+    """What a mid-phase checkpoint must have been written under to resume.
+
+    The recorded settings, seed and validation split fix the model and the
+    sampler draw; `inputs` (the previous phase's checkpoint, or lp1's tubes
+    and tracks) are identified by size and modification time.
+    """
+    return {
+        "settings": {k: str(getattr(args, k)) for k, _ in RECORDED_SETTINGS},
+        "seed": args.seed,
+        "val": args.val,
+        "inputs": [
+            [p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in inputs
+        ],
+    }
+
+
+def resume_phase(
+    partial: pathlib.Path,
+    encoder: torch.nn.Module,
+    head: torch.nn.Module,
+    state: train.TrainState,
+    steps: int,
+    lineage: dict[str, Any],
+) -> int:
+    """Loads the phase's mid-phase checkpoint, if `--save-every` left one.
+
+    Args:
+        partial: `<phase>.partial.pt`.
+        encoder: Encoder as built for the phase, previous phase loaded.
+        head: Head, likewise.
+        state: Optimiser state for the phase; its step counts the phases
+            before this one.
+        steps: Steps the phase runs in all.
+        lineage: `run_lineage` of this run; the checkpoint's must match.
+
+    Returns:
+        Steps of this phase already done; 0 without a checkpoint.
+
+    Raises:
+        ValueError: If the checkpoint comes from another run of the phase
+            (other settings, seed, split or predecessor) or holds more
+            steps than the phase has.
+    """
+    if not partial.exists():
+        return 0
+    if train.saved_extra(str(partial)).get("lineage") != lineage:
+        raise ValueError(
+            f"{partial} was written by another run (other settings, seed, "
+            "split or predecessor); delete it to start the phase afresh"
+        )
+    start = state.step
+    train.load(str(partial), encoder, head, state)
+    done = state.step - start
+    if not 0 < done <= steps:
+        raise ValueError(
+            f"{partial} holds {done} steps of a phase of {steps}; delete it "
+            "to start the phase afresh"
+        )
+    return done
 
 
 def main() -> None:
@@ -172,8 +237,17 @@ def main() -> None:
         help="V-JEPA 2.1 encoder: base (ViT-B) or large (ViT-L)",
     )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
+    ap.add_argument(
+        "--save-every",
+        type=int,
+        default=500,
+        help="save a resumable <phase>.partial.pt every N steps (0: never); "
+        "re-running the phase continues from it",
+    )
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
+    if args.save_every < 0:
+        ap.error("--save-every must be 0 or more")
     crop_info = args.run / "crop_rows.json"
     args.source = (
         json.loads(crop_info.read_text()).get("source", "hdf5")
@@ -264,6 +338,20 @@ def main() -> None:
     state = train.make_state(encoder, head, cfg, fine_tune)
     if fine_tune and epoch >= 2:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
+    steps_epoch = len(tr) // cfg.batch_size // cfg.accumulate
+    steps = min(steps_epoch, args.max_steps or steps_epoch)
+    partial = args.run / f"{args.phase}.partial.pt"
+    lineage = run_lineage(
+        args,
+        [args.run / f"{previous}.pt"]
+        if fine_tune
+        else [args.run / "tubes.npy", args.run / "tracks.parquet"],
+    )
+    try:
+        done = resume_phase(partial, encoder, head, state, steps, lineage)
+    except ValueError as e:
+        ap.error(str(e))
+    first = state.step - done
 
     ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
     weights = train.sampling_weights(labels[tr], sites[tr])
@@ -275,6 +363,10 @@ def main() -> None:
             train.phase_seed(args.seed, args.phase)
         ),
     )
+    if done:
+        sampler = train.SkippedSampler(
+            sampler, done * cfg.batch_size * cfg.accumulate
+        )
     loader = torch.utils.data.DataLoader(
         ds,
         batch_size=cfg.batch_size,
@@ -283,17 +375,21 @@ def main() -> None:
         pin_memory=True,
         drop_last=True,
     )
-    steps_epoch = len(loader) // cfg.accumulate
     total = (
         None
         if args.phase.startswith("lp")
         else steps_epoch * cfg.planned_epochs
     )
-    steps = min(steps_epoch, args.max_steps or steps_epoch)
     loss_fn = train.make_loss(
         cfg, labels[tr], len(classes.CLASSES), weights
     ).to(device)
     with open(args.run / f"{args.phase}.log", "a") as log:
+        if done:
+            print(
+                f"[{args.phase}] resumed at step {state.step}",
+                file=log,
+                flush=True,
+            )
 
         def report(step: int, loss: float) -> None:
             if step % 50 == 0 or args.max_steps:
@@ -301,6 +397,11 @@ def main() -> None:
                     f"[{args.phase}] step {step} loss {loss:.3f}",
                     file=log,
                     flush=True,
+                )
+            at = step - first
+            if args.save_every and at < steps and at % args.save_every == 0:
+                train.save(
+                    str(partial), encoder, head, state, {"lineage": lineage}
                 )
 
         train.train_steps(
@@ -310,7 +411,7 @@ def main() -> None:
             state,
             cfg,
             loss_fn,
-            n_steps=steps,
+            n_steps=steps - done,
             total_steps=total,
             on_step=report,
         )
@@ -372,6 +473,7 @@ def main() -> None:
             size=args.size,
             source=args.source,
         )
+        partial.unlink(missing_ok=True)
         result = {
             "phase": args.phase,
             "steps": steps,

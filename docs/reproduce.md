@@ -73,7 +73,13 @@ with `--labels hdf5` on every phase (`train.py --run runs/b --val frozen-b
 then left out (kiwi-fix's own table kept their metadata labels instead), and a
 phase refuses labels that differ from its predecessor's. Run `ft3` and `ft4` only while it rises
 by at least 0.005; the cosine schedule ends after `ft4`. Runs are seeded
-(`--seed`) but not bit-reproducible. `--val frozen-b` / `frozen-v2` reuse the published
+(`--seed`) but not bit-reproducible. Every phase writes a resumable
+`<phase>.partial.pt` every 500 steps (`--save-every`): re-running the same
+command after an interruption continues from it, over the batches the
+interrupted run had not reached (with fresh augmentation draws). A file
+written under other flags, another seed or split, or before the previous
+phase's checkpoint (lp1: the tubes or tracks) was rewritten is refused;
+delete it to start the phase afresh. `--val frozen-b` / `frozen-v2` reuse the published
 validation sets; `balanced` makes a new one. The V-JEPA 2.1 checkpoint
 downloads on first use. `--size large` (on every phase) fine-tunes ViT-L
 instead of ViT-B (a 5 GB checkpoint, 24 blocks); `predict.py` reads the size
