@@ -45,7 +45,7 @@ other:
 
 | held-out half, mean recall | all (15,034 tracks) | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
-| Cacophony server-v1.2 (their current model, run here) | 63.1 | 79.9 | 49.9 |
+| Cacophony server-v1.2 (their current server model, run here) | 63.1 | 79.9 | 49.9 |
 | Cacophony server-v1.2, argmax | 71.6 | **86.9** | 58.5 |
 | Cacophony pi-v1.1 (their camera model, run here) | 70.5 | 78.2 | 65.8 |
 | Cacophony pi-v1.1, argmax | 75.0 | 82.1 | 70.5 |
@@ -57,10 +57,12 @@ server-v1.2 is built for, its argmax leads v6 by 2.8 points (not established), m
 location-less cameras; on the classes both Lepton 3.5 subsets share it ties v6 at location 0 and trails at named
 sites. On macro-F1, which also counts false calls, v6 leads server-v1.2's argmax overall (80.0 against 71.5) and on
 Lepton 3 (83.8 against 56.0) but trails it on Lepton 3.5 (80.5 against 87.2, not established): aiming at mean recall, v6
-over-calls rare classes such as wallaby, penguin and kiwi. Their camera model pi-v1.1 trails v6 on every sensor
-(+2.0 [+1.1, +8.6] on Lepton 3.5), and their yolo-v1.0 tracking detector is far behind on its own coarse classes. The
-details, precision and intervals are in
-[docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split).
+over-calls rare classes such as wallaby, penguin and kiwi. Their camera model pi-v1.1 trails v6 on every sensor (on
+Lepton 3.5, +2.0 [+1.1, +8.6] against its argmax, +5.9 [+5.1, +12.8] as deployed), and their yolo-v1.0 tracking
+detector, scored as a classifier on its own coarse classes, is well behind overall (+26.5 for v6) and behind on Lepton
+3.5 (+5.5 [+1.5, +14.5]). The details, precision and intervals are in
+[docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split) and
+[its section on their other models](docs/results.md#cacophonys-other-released-models-pi-v11-and-yolo-v10).
 
 ## How it works
 
