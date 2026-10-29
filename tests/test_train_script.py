@@ -67,6 +67,11 @@ def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
     enc = vjepa.build_encoder("tiny", trainable=False)
     cfg = train.TrainConfig()
     partial = tmp_path / "ft2.partial.pt"
+    args = argparse.Namespace(
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none"
+    )
+    (tmp_path / "ft1.pt").write_bytes(b"ft1")
+    lineage = script.run_lineage(args, [tmp_path / "ft1.pt"])
 
     def phase_start():
         h = head_lib.TokenHead(3, 8, 192)
@@ -74,22 +79,36 @@ def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
         state.step = 7  # ft1 ran 7 steps
         return h, state
 
+    def resume(h, state, steps=10, lineage=lineage):
+        return script.resume_phase(partial, enc, h, state, steps, lineage)
+
     h, state = phase_start()
-    assert script.resume_phase(partial, enc, h, state, 10) == 0
+    assert resume(h, state) == 0
     with torch.no_grad():
         h.q.fill_(0.5)
     state.step = 7 + 3
-    train.save(str(partial), enc, h, state)
+    train.save(str(partial), enc, h, state, {"lineage": lineage})
 
     h2, state2 = phase_start()
-    assert script.resume_phase(partial, enc, h2, state2, 10) == 3
+    assert resume(h2, state2) == 3
     assert state2.step == 10 and torch.equal(h2.q, h.q)
 
+    other_seed = argparse.Namespace(**{**vars(args), "seed": 1})
+    (tmp_path / "ft1.pt").write_bytes(b"ft1 rerun")
+    for other in (
+        script.run_lineage(other_seed, [tmp_path / "ft1.pt"]),
+        script.run_lineage(args, [tmp_path / "ft1.pt"]),
+    ):
+        h3, state3 = phase_start()
+        with pytest.raises(ValueError, match="another run"):
+            resume(h3, state3, lineage=other)
+        assert state3.step == 7 and not torch.equal(h3.q, h.q)
+
     state.step = 7 + 11
-    train.save(str(partial), enc, h, state)
-    h3, state3 = phase_start()
-    with pytest.raises(ValueError, match="delete"):
-        script.resume_phase(partial, enc, h3, state3, 10)
+    train.save(str(partial), enc, h, state, {"lineage": lineage})
+    h4, state4 = phase_start()
+    with pytest.raises(ValueError, match="holds 11 steps"):
+        resume(h4, state4)
 
 
 def test_a_phase_refuses_another_encoder_size(tmp_path):

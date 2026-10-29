@@ -225,6 +225,7 @@ def test_resumed_phase_matches_the_uninterrupted_run(tmp_path):
     _steps(enc2, h2, loader(), state2, cfg, 2)
     train.save(str(tmp_path / "partial.pt"), enc2, h2, state2)
     assert not (tmp_path / "partial.pt.tmp").exists()
+    assert train.saved_extra(str(tmp_path / "partial.pt")) == {}
 
     enc3, h3, state3 = fresh()
     train.load(str(tmp_path / "partial.pt"), enc3, h3, state3)
@@ -237,6 +238,14 @@ def test_resumed_phase_matches_the_uninterrupted_run(tmp_path):
     train.load(str(tmp_path / "partial.pt"), enc4, h4, state4)
     _steps(enc4, h4, loader(), state4, cfg, 2)
     assert not same(h, h4)
+
+
+def test_saved_extra_round_trips_plain_values(tmp_path, tiny):
+    h = head_lib.TokenHead(3, N_TOKENS, 192)
+    state = train.make_state(tiny, h, train.TrainConfig(), fine_tune=False)
+    extra = {"lineage": {"seed": 1, "inputs": [["tubes.npy", 2, 3]]}}
+    train.save(str(tmp_path / "a.pt"), tiny, h, state, extra)
+    assert train.saved_extra(str(tmp_path / "a.pt")) == extra
 
 
 def test_load_for_inference_uses_ema_weights(tmp_path, tiny):

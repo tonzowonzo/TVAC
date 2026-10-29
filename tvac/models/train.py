@@ -400,13 +400,18 @@ def _names(encoder: nn.Module, head: nn.Module) -> dict[int, str]:
 
 
 def save(
-    path: str, encoder: nn.Module, head: nn.Module, state: TrainState
+    path: str,
+    encoder: nn.Module,
+    head: nn.Module,
+    state: TrainState,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     """Saves raw and EMA weights, optimiser state, phase and step.
 
     Call it with the raw weights in place (not inside `Ema.swapped`). The
     file is written next to `path` and moved into place, so an interruption
-    leaves the previous checkpoint intact.
+    leaves the previous checkpoint intact. `extra` (plain values only) is
+    stored as is and read back by `saved_extra`.
     """
     names = _names(encoder, head)
     torch.save(
@@ -420,10 +425,17 @@ def save(
             "optimizer": state.optimizer.state_dict(),
             "fine_tune": state.fine_tune,
             "step": state.step,
+            "extra": dict(extra or {}),
         },
         path + ".tmp",
     )
     os.replace(path + ".tmp", path)
+
+
+def saved_extra(path: str) -> dict[str, Any]:
+    """The `extra` a checkpoint was saved with, without reading its tensors."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    return ckpt.get("extra", {})
 
 
 def load(
