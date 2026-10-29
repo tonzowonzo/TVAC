@@ -199,6 +199,23 @@ Tuning the post-processing for F1 instead moves precision and recall but not F1 
 section 8). These numbers come from `precision_f1.py` in the thermalmap workspace (`runs/v6`); `evaluate.py` prints
 the same macro precision and F1 for its splits (78.3 and 80.0 for v6 on the held-out half).
 
+The wrong wallaby and penguin calls are unsure ones: their median own probability is about 0.6, against 0.9 and above
+for the right ones. `evaluate.py` therefore now also tunes `demote`, a confidence under which a wallaby or penguin call
+the track itself puts below it takes the track's next choice, for macro F1 on the tuning set after the recall-tuned
+settings (`--no-demote` keeps the published protocol). On v6 ft2 the dev half picks 0.8, which changes 1.6% of
+held-out calls: precision 78.3 → 80.6 (+2.3 [−0.1, +2.8]), recall 83.8 → 83.9 (+0.2 [−0.8, +1.1]), F1 80.0 → 81.8
+(+1.9 [+0.4, +2.5]); by `evaluate.py`'s per-class scores, wallaby precision 54 → 72 and penguin 58 → 84 with their
+recall at 94 and 98 (the over-call figures above are `precision_f1.py`'s, over classes with at least ten tracks).
+Per sensor the F1 gain is +1.6 [−0.6, +2.0] on Lepton 3.5 and +1.0 [+0.5, +2.5] on Lepton 3. Two caveats. The
+threshold is the only part tuned on dev: the demoted set comes from the held-out over-call analysis above, and kiwi
+was left out of it by choice (its recall matters more than its precision; demoting it too would have cost 11 points
+of kiwi recall), so the interval covers the threshold, not that choice. And with the threshold at or above the gate
+(`trust` 0.8), a wallaby or penguin call survives only when the track's own probability for it is at least 0.8, so
+pooling and the prior correction can no longer produce those two classes. The tables above keep the published
+protocol (`test_parity` pins them so). A per-camera re-estimation of the class mix (Saerens EM over a camera's own
+probabilities) was tried alongside and is not shipped: tuned on dev it picked a strength that cost 3.1 points of
+Lepton 3.5 recall for no established F1 gain.
+
 **Named sites.** This table gives F1 as well, since a species reporter needs precision as well as recall, on the
 held-out tracks at the 44 named sites (2,592 Lepton 3.5, 491 Lepton 3). Their class mix differs from location 0's
 (above), so they are a subset, not a cleaner test. F1 is per class, averaged over the classes with at least 10 tracks

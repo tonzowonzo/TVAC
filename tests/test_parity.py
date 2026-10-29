@@ -52,6 +52,7 @@ def _published(run_dir: str, best: str, legacy: bool):
         prior,
         fp,
         trust_grid=(2.0,),
+        demote_grid=(0.0,),
     )
 
     scored: list[int] = []
@@ -152,6 +153,7 @@ def _refreshed(run_dir: str, best: str):
         meta.iloc[val_rows[keep]].reset_index(drop=True),
         prior,
         fp,
+        demote_grid=(0.0,),
     )
     scored: list[int] = []
 
