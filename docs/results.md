@@ -390,6 +390,40 @@ The headline, interval, clip-level and server-v1.2 numbers come from research sc
 to the predictions of the current protocol; only v2's and B's mean recalls are reproducible from TVAC
 (`tests/test_parity.py`).
 
+### Cacophony's other released models: pi-v1.1 and yolo-v1.0
+
+Cacophony has since released pi-v1.1 (27 September 2026; the same EfficientNetV2-B3 recipe, quantised to TFLite for
+the camera) and yolo-v1.0 (14 October 2026; an Ultralytics yolo26s-p2 detector with 13 coarse classes, used by their
+tracker). Both were run on the official test clips: pi-v1.1 through the same adapter (with `ai-edge-litert`), the
+detector on up to 16 evenly spaced frames per track with their preprocessing (border cropped, each frame scaled to its
+own range, 320 px), a detection counting for a track when it overlaps the track's box by IoU ≥ 0.3 and the track's
+class being the one with the largest summed confidence. Held-out half, mean recall (sensor columns over the classes
+with at least ten held-out tracks on that sensor, as in the held-out section):
+
+| held-out half, mean recall | all | Lepton 3.5 | Lepton 3 |
+|---|---|---|---|
+| pi-v1.1 (as deployed) | 70.5 [64.9, 72.9] | 78.2 [68.8, 80.0] | 65.8 [63.5, 69.8] |
+| pi-v1.1, argmax | 75.0 [70.2, 77.4] | 82.1 [73.1, 83.9] | 70.5 [67.3, 74.3] |
+| v6 − pi-v1.1 argmax | +8.8 [+6.0, +16.3] | +2.0 [+1.1, +8.6] | +14.9 [+10.5, +17.7] |
+
+Pi-v1.1 holds up better than server-v1.2 on Lepton 3 (+12.0 [+8.4, +15.2] on their argmaxes) but trails it on Lepton
+3.5 (−4.8 [−9.3, −3.4]), so v6 leads it on every sensor, Lepton 3.5 included (against pi-v1.1 as deployed, +5.9
+[+5.1, +12.8] on Lepton 3.5). On the detector's coarse classes (its twelve animal and vehicle classes plus
+false-positive: kiwi and penguin as bird, dog as canid, wallaby as macropod, deer and sheep as ungulate; its insect
+class and our insect tags folded into false-positive; no matching detection as false-positive) yolo-v1.0 scores 62.2
+on the held-out half (81.7 on Lepton 3.5, 49.6 on Lepton 3) against 88.7 for v6 mapped the same way (+26.5 [+18.1,
++34.6]; Lepton 3.5 +5.5 [+1.5, +14.5]): a quarter of the tracks get no matching detection, and it almost never calls
+macropod (recall 9) or mustelid (11). It is a detector built for their tracker, scored here as a classifier only to
+complete the comparison.
+
+At clip level (species reported per clip, as in the clip table above, on the held-out half) the demotion of
+low-confidence wallaby and penguin calls raises v6's clip F1 from 78.2 to 80.8 (+2.6 [+0.3, +2.9]). On Lepton 3.5 the
+clip F1 with demotion is 80.5 (recall 82.0, precision 81.4) against 87.2 for server-v1.2 as deployed (83.3 / 92.0; F1
+−6.6 [−8.3, −0.8]) and 86.4 for its argmax, and ties pi-v1.1 as deployed (80.2; its argmax 76.5). The same two numbers,
+80.5 and 87.2, happen to be v6's and server-v1.2's track-level macro F1 on Lepton 3.5 in the README; that is a
+coincidence. Server-v1.2 remains the better Lepton 3.5 species reporter at clip level; on Lepton 3, v6 with demotion
+scores 83.8 (83.4 without) against its 51.9.
+
 ## How the headline numbers moved
 
 | | as first published | HDF5 tags (insect folded on the Cacophony split) | + confidence gate (current) |
