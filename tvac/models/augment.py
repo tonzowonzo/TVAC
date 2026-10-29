@@ -32,11 +32,12 @@ class Augmentation:
     Attributes:
         gain: Range of the ΔT gain on the fixed-scale channel.
         offset_k: Largest ΔT offset on that channel, kelvin.
-        noise_k: Largest σ of Gaussian pixel noise, kelvin on the fixed-scale
-            channel and the same grey levels on a per-track stretched one
-            (channel 1); 0 adds none.
+        noise_k: Largest σ of Gaussian pixel noise on the fixed-scale ΔT
+            channel, kelvin; 0 adds none. The per-track normalised channels
+            carry no scale to put it on and are left alone.
         blur_px: Largest σ of a Gaussian blur over the crop before resizing,
-            pixels; 0 blurs nothing.
+            pixels of the crop (CROP / side of that after resizing); 0 blurs
+            nothing.
     """
 
     gain: tuple[float, float] = GAIN
@@ -46,8 +47,9 @@ class Augmentation:
 
 
 BASE = Augmentation()
-# For cameras the training data never saw: cooler, noisier, softer animals.
-STRONG = Augmentation(gain=(0.6, 1.4), offset_k=0.6, noise_k=0.25, blur_px=0.8)
+# For cameras the training data never saw: a wider ΔT gain reaching further
+# towards cooler animals, sensor noise and a softer image.
+STRONG = Augmentation(gain=(0.5, 1.25), offset_k=0.5, noise_k=0.25, blur_px=0.8)
 PROFILES = {"base": BASE, "strong": STRONG}
 
 
@@ -172,8 +174,7 @@ def train_view(
     x[:, 0] = ((kelvin * gain + offset) - thermal.DT_LO_K) / DT_RANGE_K * 255
     if augmentation.noise_k > 0:
         sigma = rng.uniform(0, augmentation.noise_k) / DT_RANGE_K * 255
-        noisy = x[:, : min(2, x.shape[1])]
-        noisy += torch.from_numpy(rng.normal(0, sigma, noisy.shape)).float()
+        x[:, 0] += torch.from_numpy(rng.normal(0, sigma, x[:, 0].shape)).float()
     if not channels:
         return x[:, 0].clamp(0, 255).to(torch.uint8)
     return x.clamp(0, 255).round().to(torch.uint8)

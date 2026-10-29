@@ -369,7 +369,7 @@ def main() -> None:
         True,
         geometry,
         phys,
-        augment.PROFILES[args.augment],
+        augmentation=augment.PROFILES[args.augment],
     )
     weights = train.sampling_weights(labels[tr], sites[tr])
     sampler = torch.utils.data.WeightedRandomSampler(

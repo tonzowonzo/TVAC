@@ -341,13 +341,37 @@ def test_pooled_tokens_order_is_tubelet_row_column():
     torch.testing.assert_close(t[0, :, 0], pooled.flatten())
 
 
-def test_base_profile_is_the_published_recipe():
-    assert augment.PROFILES["base"] == augment.Augmentation(
-        augment.GAIN, augment.OFFSET_K, 0.0, 0.0
-    )
+def test_base_profile_reproduces_the_published_views():
+    # sums and position-weighted checksums of seeded views from the code
+    # before profiles existed; the base profile must draw the same numbers
+    rng = np.random.default_rng(0)
+    shape = (augment.TUBE_FRAMES, augment.TUBE_SIDE, augment.TUBE_SIDE)
+    grey = rng.integers(0, 256, shape, dtype=np.uint8)
+    v3 = rng.integers(0, 256, (shape[0], 3, *shape[1:]), dtype=np.uint8)
+    golden = {
+        "grey": ([10457490, 9361197, 9802827], [828806, 805026, 889914]),
+        "v3": ([29326703, 28290474, 28669547], [788991, 609437, 898745]),
+    }
+    for name, tube, geometry in (
+        ("grey", grey, augment.GREY),
+        ("v3", v3, augment.V3),
+    ):
+        views = [
+            augment.train_view(tube, 40, np.random.default_rng(s), geometry)
+            for s in range(3)
+        ]
+        sums = [int(v.long().sum()) for v in views]
+        checks = [
+            int(
+                (v.long() * torch.arange(1, v.numel() + 1).view(v.shape)).sum()
+                % 1_000_003
+            )
+            for v in views
+        ]
+        assert (sums, checks) == golden[name], name
 
 
-def test_noise_profile_roughens_a_flat_tube_and_leaves_motion_alone():
+def test_noise_profile_roughens_only_the_fixed_scale_channel():
     tube = np.full(
         (augment.TUBE_FRAMES, 3, augment.TUBE_SIDE, augment.TUBE_SIDE),
         128,
@@ -362,27 +386,35 @@ def test_noise_profile_roughens_a_flat_tube_and_leaves_motion_alone():
         tube, 20, np.random.default_rng(0), augment.V3, noisy
     )
     assert flat.float().std() == 0
-    assert rough[:, :2].float().std() > 1.0
-    assert rough[:, 2].float().std() == 0
+    assert rough[:, 0].float().std() > 1.0
+    assert rough[:, 1].float().std() == 0 and rough[:, 2].float().std() == 0
 
 
-def test_blur_profile_spreads_a_hot_pixel():
+def test_blur_spreads_a_hot_pixel_and_keeps_its_mass():
+    x = torch.zeros(2, 3, 41, 41)
+    x[:, :, 20, 20] = 255.0
+    y = augment._blur(x, 1.5)
+    assert y.max() < 60 and (y > 1).sum() > 10 * (x > 1).sum()
+    assert torch.allclose(y.sum(), x.sum(), rtol=1e-3)
+    flat = torch.full((1, 1, 41, 41), 100.0)
+    assert torch.allclose(augment._blur(flat, 10.0), flat, atol=1e-3)
+
+
+def test_blur_profile_reaches_the_training_view():
     tube = np.zeros(
         (augment.TUBE_FRAMES, augment.TUBE_SIDE, augment.TUBE_SIDE), np.uint8
     )
     c = augment.TUBE_SIDE // 2
     tube[:, c - 1 : c + 1, c - 1 : c + 1] = 255
     sharp = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
-    soft = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, blur_px=1.5)
-    a = augment.train_view(
-        tube, 10, np.random.default_rng(3), augment.GREY, sharp
-    ).float()
-    b = augment.train_view(
-        tube, 10, np.random.default_rng(3), augment.GREY, soft
-    ).float()
-    assert b.max() < a.max()
-    assert (b > 0).sum() > (a > 0).sum()
-    assert abs(b.sum() - a.sum()) / a.sum() < 0.2
+    soft = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, blur_px=2.0)
+
+    def peak(a, s):
+        rng = np.random.default_rng(s)
+        return augment.train_view(tube, 10, rng, augment.GREY, a).float().max()
+
+    assert all(peak(sharp, s) == 255 for s in range(6))
+    assert sum(peak(soft, s) < 200 for s in range(6)) >= 3
 
 
 def test_train_view_handles_single_frame_tubes():
