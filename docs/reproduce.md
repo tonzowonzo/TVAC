@@ -88,7 +88,9 @@ uv run python scripts/evaluate.py --run runs/b --checkpoint ft2
 ```
 
 `evaluate.py` fits the physics LightGBM, tunes fusion, pooling, the prior
-knob and the confidence gate (`trust`) on validation only, and prints mean
+knob and the confidence gate (`trust`) on validation only for mean recall,
+then, with those fixed, `demote` (wallaby and penguin calls below that
+confidence move to the track's next class) for macro F1, and prints mean
 per-class recall on Cacophony's test split next to their published 71.1 (75.5
 best case), with macro precision and F1 (a class never called has precision 0;
 on the Cacophony split insect tracks are left out, as in the 16-class mean)

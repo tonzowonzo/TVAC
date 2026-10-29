@@ -114,6 +114,7 @@ def main() -> None:
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
+    demoted = [classes.CLASSES.index(c) for c in fuse.DEMOTED]
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
     if (
@@ -286,6 +287,7 @@ def main() -> None:
             min_tracks=args.min_val_tracks,
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
+            demoted=demoted,
             **(
                 dict(classes=caco, insect_class=insect)
                 if args.tune_on == "dev"
@@ -328,6 +330,7 @@ def main() -> None:
             meta.iloc[r].reset_index(drop=True),
             prior,
             fp,
+            demoted,
         )
         out.append(
             pd.DataFrame(
