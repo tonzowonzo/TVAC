@@ -40,6 +40,23 @@ def test_demote_moves_low_confidence_rare_calls_to_the_best_other_class():
     assert fuse.predict(on, p, p, tracks, prior, FP).tolist() == [2, 2, 0]
 
 
+def test_demote_judges_a_pooled_call_by_the_tracks_own_probability():
+    # the own call is class 0 at 0.85; pooling with two confident class-1
+    # clip-mates makes it class 1, which the track itself puts at 0.1
+    strong = [0.01, 0.98, 0.01]
+    p = np.array([[0.85, 0.1, 0.05], strong, strong])
+    tracks = pd.DataFrame({"clip": [1, 1, 1], "site": 0, "t": np.nan})
+    pooled = fuse.FusionParams(1.0, 2.0, 0.0)
+    on = fuse.FusionParams(1.0, 2.0, 0.0, demote=0.5)
+    prior = np.zeros(3)
+    assert fuse.predict(pooled, p, p, tracks, prior, FP, (1,)).tolist() == [
+        1,
+        1,
+        1,
+    ]
+    assert fuse.predict(on, p, p, tracks, prior, FP, (1,)).tolist() == [0, 1, 1]
+
+
 def test_tune_picks_demotion_by_f1_and_leaves_it_off_when_it_costs():
     # true class 0 tracks the model calls the rare class 2 at ~0.6; true class
     # 2 tracks called at 0.9: demotion fixes the former, keeps the latter
@@ -69,6 +86,10 @@ def test_tune_picks_demotion_by_f1_and_leaves_it_off_when_it_costs():
     assert params.demote == 0.0
     no_set = fuse.tune(labels, p, p, tracks, np.zeros(3), FP, w_grid=(1.0,))
     assert no_set.demote == 0.0
+    no_grid = fuse.tune(
+        labels, p, p, tracks, np.zeros(3), FP, w_grid=(1.0,), demote_grid=()
+    )
+    assert no_grid.demote == 0.0
 
 
 def test_fuse_weight_one_is_vjepa_only():

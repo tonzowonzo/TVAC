@@ -125,8 +125,13 @@ def _gate(pooled: np.ndarray, own: np.ndarray, trust: float) -> np.ndarray:
 def _demote(
     pred: np.ndarray, own: np.ndarray, threshold: float, demoted: Sequence[int]
 ) -> np.ndarray:
-    """Calls of `demoted` classes under `threshold` take the next class."""
-    low = np.isin(pred, list(demoted)) & (own.max(1) < threshold)
+    """Calls of `demoted` classes the track itself puts under `threshold`.
+
+    Such a call takes the track's own next choice, which may be
+    false-positive or the other demoted class.
+    """
+    called = own[np.arange(len(pred)), pred]
+    low = np.isin(pred, list(demoted)) & (called < threshold)
     if not low.any():
         return pred
     others = own[low].copy()
@@ -174,7 +179,8 @@ def tune(
         for each, ties to the largest, except that b2 stays 0 when no track
         has a time `t`; then τ and `trust` are chosen together, ties to the
         first `trust_grid` entry (the gate off, by default) and the smallest
-        τ; then `demote` for macro F1, ties to the smallest.
+        τ; then `demote` for macro F1 over the tracks not labelled
+        `insect_class`, ties to the first `demote_grid` entry.
 
     Raises:
         ValueError: If no tuning class can be scored.
@@ -214,15 +220,14 @@ def tune(
             if s > joint:
                 tau, trust, joint = float(tau_k), float(t), s
     best = dataclasses.replace(best, tau=tau, trust=trust)
-    f1_best = -1.0
+    chosen, f1_best = best, -1.0
+    scored = labels != insect_class if insect_class is not None else slice(None)
+    gated = _gate((best_logp - tau * prior).argmax(1), best_own, trust)
     for d in demote_grid if demoted else (0.0,):
-        p = dataclasses.replace(best, demote=float(d))
-        pred = folded(
-            predict(p, p_vjepa, p_physics, tracks, prior, fp_class, demoted)
-        )
+        pred = folded(_demote(gated, best_own, float(d), demoted))
         f1 = metrics.macro_scores(
-            labels, pred, classes=classes, min_n=min_tracks
+            labels[scored], pred[scored], classes=classes, min_n=min_tracks
         )[2]
         if f1 > f1_best:
-            f1_best, chosen = f1, p
+            f1_best, chosen = f1, dataclasses.replace(best, demote=float(d))
     return chosen

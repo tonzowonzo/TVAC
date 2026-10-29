@@ -103,6 +103,12 @@ def main() -> None:
         "tuning fusion on validation; tuning on dev scores the reported "
         "Cacophony classes",
     )
+    ap.add_argument(
+        "--no-demote",
+        action="store_true",
+        help="leave low-confidence wallaby and penguin calls alone (the "
+        "published protocol)",
+    )
     args = ap.parse_args()
     if args.params_from and args.tune_on == "dev":
         ap.error("--params-from and --tune-on dev both set the settings")
@@ -114,7 +120,7 @@ def main() -> None:
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     feats = pd.read_parquet(args.run / "physics.parquet")
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
-    demoted = [classes.CLASSES.index(c) for c in fuse.DEMOTED]
+    demoted_names = () if args.no_demote else fuse.DEMOTED
     val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
     test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
     if (
@@ -206,6 +212,13 @@ def main() -> None:
                 f"{args.params_from} has the confidence gate on "
                 f"(trust {donor_params.trust}); --no-trust cannot turn it off"
             )
+        if args.no_demote and donor_params.demote > 0:
+            ap.error(
+                f"{args.params_from} demotes low-confidence calls (demote "
+                f"{donor_params.demote}); --no-demote cannot turn it off"
+            )
+        demoted_names = tuple(donor_conv.get("demoted", demoted_names))
+    demoted = [classes.CLASSES.index(c) for c in demoted_names]
     if (
         not args.params_from
         and args.tune_on == "validation"
@@ -409,6 +422,7 @@ def main() -> None:
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)
                     if donor_conv is not None
                     else not args.no_trust,
+                    demoted=list(demoted_names),
                     params_from=str(args.params_from)
                     if args.params_from
                     else None,
