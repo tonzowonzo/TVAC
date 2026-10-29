@@ -91,6 +91,42 @@ def changed_fixed_settings(record: np.lib.npyio.NpzFile) -> list[str]:
     ]
 
 
+def resume_phase(
+    partial: pathlib.Path,
+    encoder: torch.nn.Module,
+    head: torch.nn.Module,
+    state: train.TrainState,
+    steps: int,
+) -> int:
+    """Loads the phase's mid-phase checkpoint, if `--save-every` left one.
+
+    Args:
+        partial: `<phase>.partial.pt`.
+        encoder: Encoder as built for the phase, previous phase loaded.
+        head: Head, likewise.
+        state: Optimiser state for the phase; its step counts the phases
+            before this one.
+        steps: Steps the phase runs in all.
+
+    Returns:
+        Steps of this phase already done; 0 without a checkpoint.
+
+    Raises:
+        ValueError: If the checkpoint ran more steps than the phase has.
+    """
+    if not partial.exists():
+        return 0
+    start = state.step
+    train.load(str(partial), encoder, head, state)
+    done = state.step - start
+    if not 0 < done <= steps:
+        raise ValueError(
+            f"{partial} is not from a run of this phase; delete it to start "
+            "the phase afresh"
+        )
+    return done
+
+
 def main() -> None:
     """Trains one phase."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -172,6 +208,13 @@ def main() -> None:
         help="V-JEPA 2.1 encoder: base (ViT-B) or large (ViT-L)",
     )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
+    ap.add_argument(
+        "--save-every",
+        type=int,
+        default=500,
+        help="save a resumable <phase>.partial.pt every N steps (0: never); "
+        "re-running the phase continues from it",
+    )
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
     crop_info = args.run / "crop_rows.json"
@@ -264,6 +307,14 @@ def main() -> None:
     state = train.make_state(encoder, head, cfg, fine_tune)
     if fine_tune and epoch >= 2:
         train.load(str(args.run / f"ft{epoch - 1}.pt"), encoder, head, state)
+    steps_epoch = len(tr) // cfg.batch_size // cfg.accumulate
+    steps = min(steps_epoch, args.max_steps or steps_epoch)
+    partial = args.run / f"{args.phase}.partial.pt"
+    try:
+        done = resume_phase(partial, encoder, head, state, steps)
+    except ValueError as e:
+        ap.error(str(e))
+    first = state.step - done
 
     ds = train.TubeDataset(tubes, lengths, labels, tr, True, geometry, phys)
     weights = train.sampling_weights(labels[tr], sites[tr])
@@ -275,6 +326,10 @@ def main() -> None:
             train.phase_seed(args.seed, args.phase)
         ),
     )
+    if done:
+        sampler = train.SkippedSampler(
+            sampler, done * cfg.batch_size * cfg.accumulate
+        )
     loader = torch.utils.data.DataLoader(
         ds,
         batch_size=cfg.batch_size,
@@ -283,17 +338,19 @@ def main() -> None:
         pin_memory=True,
         drop_last=True,
     )
-    steps_epoch = len(loader) // cfg.accumulate
     total = (
         None
         if args.phase.startswith("lp")
         else steps_epoch * cfg.planned_epochs
     )
-    steps = min(steps_epoch, args.max_steps or steps_epoch)
     loss_fn = train.make_loss(
         cfg, labels[tr], len(classes.CLASSES), weights
     ).to(device)
     with open(args.run / f"{args.phase}.log", "a") as log:
+        if done:
+            print(
+                f"[{args.phase}] resumed at step {done}", file=log, flush=True
+            )
 
         def report(step: int, loss: float) -> None:
             if step % 50 == 0 or args.max_steps:
@@ -302,6 +359,9 @@ def main() -> None:
                     file=log,
                     flush=True,
                 )
+            at = step - first
+            if args.save_every and at < steps and at % args.save_every == 0:
+                train.save(str(partial), encoder, head, state)
 
         train.train_steps(
             encoder,
@@ -310,11 +370,12 @@ def main() -> None:
             state,
             cfg,
             loss_fn,
-            n_steps=steps,
+            n_steps=steps - done,
             total_steps=total,
             on_step=report,
         )
         train.save(str(args.run / f"{args.phase}.pt"), encoder, head, state)
+        partial.unlink(missing_ok=True)
 
         parts = []
         with state.ema.swapped():

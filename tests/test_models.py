@@ -183,6 +183,62 @@ def test_fine_tune_trains_only_top_blocks_and_resumes(tmp_path):
         train.load(str(tmp_path / "ck.pt"), enc2, h2, lp_state)
 
 
+def _seeded_sampler(n=8, seed=3):
+    return torch.utils.data.WeightedRandomSampler(
+        torch.ones(n), n, generator=torch.Generator().manual_seed(seed)
+    )
+
+
+def test_skipped_sampler_continues_the_seeded_draw():
+    draw = list(_seeded_sampler(20))
+    assert draw == list(_seeded_sampler(20))
+    skipped = train.SkippedSampler(_seeded_sampler(20), 6)
+    assert len(skipped) == 14 and list(skipped) == draw[6:]
+
+
+def test_resumed_phase_matches_the_uninterrupted_run(tmp_path):
+    tubes, lengths, labels = _tubes()
+    cfg = train.TrainConfig(res=RES, warmup_steps=1, accumulate=1)
+
+    def fresh():
+        torch.manual_seed(0)
+        enc = _no_dropout(vjepa.build_encoder("tiny", trainable=True))
+        h = _no_dropout(head_lib.TokenHead(3, N_TOKENS, 192))
+        return enc, h, train.make_state(enc, h, cfg, fine_tune=True)
+
+    def loader(skip=0):
+        ds = train.TubeDataset(tubes, lengths, labels, np.arange(8), False)
+        sampler = _seeded_sampler()
+        if skip:
+            sampler = train.SkippedSampler(sampler, skip)
+        return torch.utils.data.DataLoader(ds, batch_size=2, sampler=sampler)
+
+    def same(h1, h2):
+        return all(
+            torch.allclose(a, b, atol=1e-6)
+            for a, b in zip(h1.parameters(), h2.parameters(), strict=True)
+        )
+
+    enc, h, state = fresh()
+    _steps(enc, h, loader(), state, cfg, 4)
+    enc2, h2, state2 = fresh()
+    _steps(enc2, h2, loader(), state2, cfg, 2)
+    train.save(str(tmp_path / "partial.pt"), enc2, h2, state2)
+    assert not (tmp_path / "partial.pt.tmp").exists()
+
+    enc3, h3, state3 = fresh()
+    train.load(str(tmp_path / "partial.pt"), enc3, h3, state3)
+    _steps(enc3, h3, loader(skip=2 * 2), state3, cfg, 2)
+    assert state3.step == 4 and same(h, h3)
+    for a, b in zip(state.ema.shadow, state3.ema.shadow, strict=True):
+        assert torch.allclose(a, b, atol=1e-6)
+
+    enc4, h4, state4 = fresh()
+    train.load(str(tmp_path / "partial.pt"), enc4, h4, state4)
+    _steps(enc4, h4, loader(), state4, cfg, 2)
+    assert not same(h, h4)
+
+
 def test_load_for_inference_uses_ema_weights(tmp_path, tiny):
     h = head_lib.TokenHead(3, N_TOKENS, 192)
     cfg = train.TrainConfig(res=RES, warmup_steps=1)
@@ -217,12 +273,15 @@ def test_learning_rate_schedule_is_applied(tiny, monkeypatch):
     assert torch.equal(before, h.head[2].weight)
 
 
-def _no_dropout(h):
-    for m in h.modules():
+def _no_dropout(model):
+    for m in model.modules():
         if isinstance(m, nn.Dropout):
             m.p = 0.0
-    h.attn.dropout = 0.0
-    return h
+        if isinstance(m, nn.MultiheadAttention):
+            m.dropout = 0.0
+        if type(m).__name__ == "DropPath":
+            m.drop_prob = 0.0
+    return model
 
 
 def test_accumulation_averages_micro_batches(tiny):

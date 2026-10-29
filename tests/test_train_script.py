@@ -5,6 +5,12 @@ import importlib.util
 import pathlib
 
 import numpy as np
+import pytest
+import torch
+
+from tvac.models import head as head_lib
+from tvac.models import train
+from tvac.models import vjepa
 
 SCRIPT = pathlib.Path(__file__).parent.parent / "scripts" / "train.py"
 
@@ -53,6 +59,37 @@ def test_a_phase_refuses_inputs_prepared_from_another_source(tmp_path):
     assert script.changed_flags(old, args, "ft1") == []
     args.source = "mp4"
     assert script.changed_flags(mp4, args, "ft1") == []
+
+
+def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
+    script = _script()
+    torch.manual_seed(0)
+    enc = vjepa.build_encoder("tiny", trainable=False)
+    cfg = train.TrainConfig()
+    partial = tmp_path / "ft2.partial.pt"
+
+    def phase_start():
+        h = head_lib.TokenHead(3, 8, 192)
+        state = train.make_state(enc, h, cfg, fine_tune=True)
+        state.step = 7  # ft1 ran 7 steps
+        return h, state
+
+    h, state = phase_start()
+    assert script.resume_phase(partial, enc, h, state, 10) == 0
+    with torch.no_grad():
+        h.q.fill_(0.5)
+    state.step = 7 + 3
+    train.save(str(partial), enc, h, state)
+
+    h2, state2 = phase_start()
+    assert script.resume_phase(partial, enc, h2, state2, 10) == 3
+    assert state2.step == 10 and torch.equal(h2.q, h.q)
+
+    state.step = 7 + 11
+    train.save(str(partial), enc, h, state)
+    h3, state3 = phase_start()
+    with pytest.raises(ValueError, match="delete"):
+        script.resume_phase(partial, enc, h3, state3, 10)
 
 
 def test_a_phase_refuses_another_encoder_size(tmp_path):

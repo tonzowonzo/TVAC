@@ -6,10 +6,13 @@ layer-wise learning-rate decay. Training runs one epoch per call.
 """
 
 import dataclasses
+import itertools
 import math
+import os
 import re
 import zlib
 from collections.abc import Callable
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -132,6 +135,26 @@ class TubeDataset(torch.utils.data.Dataset):
         if self.physics is not None:
             return view, torch.from_numpy(self.physics[i]), int(self.labels[i])
         return view, int(self.labels[i])
+
+
+class SkippedSampler(torch.utils.data.Sampler[int]):
+    """A sampler's draw without its first `skip` indices.
+
+    Wrapping the epoch's seeded sampler gives a resumed phase the batches an
+    interrupted run had not reached, in the order it would have seen them.
+    """
+
+    def __init__(self, sampler: torch.utils.data.Sampler[int], skip: int):
+        """Wraps `sampler`, dropping `skip` indices from each draw."""
+        self.sampler, self.skip = sampler, skip
+
+    def __iter__(self) -> Iterator[int]:
+        """Yields the draw from index `skip` on."""
+        return itertools.islice(iter(self.sampler), self.skip, None)
+
+    def __len__(self) -> int:
+        """Returns the indices left after the skip."""
+        return len(self.sampler) - self.skip
 
 
 def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:
@@ -381,7 +404,9 @@ def save(
 ) -> None:
     """Saves raw and EMA weights, optimiser state, phase and step.
 
-    Call it with the raw weights in place (not inside `Ema.swapped`).
+    Call it with the raw weights in place (not inside `Ema.swapped`). The
+    file is written next to `path` and moved into place, so an interruption
+    leaves the previous checkpoint intact.
     """
     names = _names(encoder, head)
     torch.save(
@@ -396,8 +421,9 @@ def save(
             "fine_tune": state.fine_tune,
             "step": state.step,
         },
-        path,
+        path + ".tmp",
     )
+    os.replace(path + ".tmp", path)
 
 
 def load(
