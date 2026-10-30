@@ -377,7 +377,12 @@ same footing.
   cause above. No clip below id 600,000 stored a background frame, so for those the adapter's input matches their
   loader's exactly.
 - **What 71.1 covers is unknown.** It comes from an earlier Cacophony model and its own evaluation. If that evaluation
-  also left out Lepton 3 clips, the like-for-like TVAC figure is kiwi-fix's 80.4 on Lepton 3.5 tracks, not 82.6.
+  also left out Lepton 3 clips, the like-for-like TVAC figure is kiwi-fix's 80.4 on Lepton 3.5 tracks, not 82.6. Their
+  dataset builder also splits by clip, not by camera: in `classifier-pipeline`, a track's split bin is
+  `clip_id-location_id`, the test set is a list of clip ids or every clip after a date, and the code notes that
+  location and camera splits "found this is simplest and the results are the same". Their published numbers are
+  therefore scored on cameras their model trained on, whereas the halves here are assigned by camera group; the
+  unseen-camera gap measured above is not something their protocol measures.
 - **server-v1.2 may have been trained on these test clips.** It was trained in 2026 on Cacophony's own recordings, and
   its metadata does not record the split. On a random 2,800 official-train Lepton 3.5 clips with id above 900,000 it
   scores 78.8 argmax mean recall, against 77.1 on the 7,760 Lepton 3.5 test clips of the same period (accuracy goes
