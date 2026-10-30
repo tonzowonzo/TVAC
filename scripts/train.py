@@ -48,6 +48,7 @@ FIXED_SETTINGS = (
     ("physics_dropout", head_lib.PHYSICS_DROPOUT),
     ("physics_group_dropout", 0.0),
     ("balance_era", False),
+    ("augment", "base"),
 )
 
 # Settings every phase of a run shares, with the value for records without them.

@@ -35,6 +35,12 @@ def test_records_from_another_token_recipe_are_refused(tmp_path):
         "physics_group_dropout=0.15",
         "balance_era=True",
     ]
+    np.savez(tmp_path / "strong.npz", augment="strong")
+    assert script.changed_fixed_settings(np.load(tmp_path / "strong.npz")) == [
+        "augment=strong"
+    ]
+    np.savez(tmp_path / "base.npz", augment="base")
+    assert script.changed_fixed_settings(np.load(tmp_path / "base.npz")) == []
     np.savez(
         tmp_path / "v6.npz",
         physics_dropout=0.2,
