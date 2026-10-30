@@ -377,7 +377,12 @@ same footing.
   cause above. No clip below id 600,000 stored a background frame, so for those the adapter's input matches their
   loader's exactly.
 - **What 71.1 covers is unknown.** It comes from an earlier Cacophony model and its own evaluation. If that evaluation
-  also left out Lepton 3 clips, the like-for-like TVAC figure is kiwi-fix's 80.4 on Lepton 3.5 tracks, not 82.6.
+  also left out Lepton 3 clips, the like-for-like TVAC figure is kiwi-fix's 80.4 on Lepton 3.5 tracks, not 82.6. Their
+  dataset builder (`classifier-pipeline`, `build.py`) splits train from validation by station by default ("some
+  labels dont have many stations so best to just split by clip": vehicle, penguin and wallaby, and any label with few
+  stations or under 100 tracks, are split by clip), while the test set is a fixed list of clip ids or every clip
+  after a date, so test cameras are not held out by construction; the fingerprint check above, which matches about
+  5% of their test clips to a training camera, is the measure of how much that matters.
 - **server-v1.2 may have been trained on these test clips.** It was trained in 2026 on Cacophony's own recordings, and
   its metadata does not record the split. On a random 2,800 official-train Lepton 3.5 clips with id above 900,000 it
   scores 78.8 argmax mean recall, against 77.1 on the 7,760 Lepton 3.5 test clips of the same period (accuracy goes
