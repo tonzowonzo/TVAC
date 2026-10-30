@@ -371,52 +371,6 @@ def test_base_profile_reproduces_the_published_views():
         assert (sums, checks) == golden[name], name
 
 
-def test_noise_profile_roughens_only_the_fixed_scale_channel():
-    tube = np.full(
-        (augment.TUBE_FRAMES, 3, augment.TUBE_SIDE, augment.TUBE_SIDE),
-        128,
-        np.uint8,
-    )
-    still = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
-    noisy = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, noise_k=0.5)
-    flat = augment.train_view(
-        tube, 20, np.random.default_rng(0), augment.V3, still
-    )
-    rough = augment.train_view(
-        tube, 20, np.random.default_rng(0), augment.V3, noisy
-    )
-    assert flat.float().std() == 0
-    assert rough[:, 0].float().std() > 1.0
-    assert rough[:, 1].float().std() == 0 and rough[:, 2].float().std() == 0
-
-
-def test_blur_spreads_a_hot_pixel_and_keeps_its_mass():
-    x = torch.zeros(2, 3, 41, 41)
-    x[:, :, 20, 20] = 255.0
-    y = augment._blur(x, 1.5)
-    assert y.max() < 60 and (y > 1).sum() > 10 * (x > 1).sum()
-    assert torch.allclose(y.sum(), x.sum(), rtol=1e-3)
-    flat = torch.full((1, 1, 41, 41), 100.0)
-    assert torch.allclose(augment._blur(flat, 10.0), flat, atol=1e-3)
-
-
-def test_blur_profile_reaches_the_training_view():
-    tube = np.zeros(
-        (augment.TUBE_FRAMES, augment.TUBE_SIDE, augment.TUBE_SIDE), np.uint8
-    )
-    c = augment.TUBE_SIDE // 2
-    tube[:, c - 1 : c + 1, c - 1 : c + 1] = 255
-    sharp = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0)
-    soft = augment.Augmentation(gain=(1.0, 1.0), offset_k=0.0, blur_px=2.0)
-
-    def peak(a, s):
-        rng = np.random.default_rng(s)
-        return augment.train_view(tube, 10, rng, augment.GREY, a).float().max()
-
-    assert all(peak(sharp, s) == 255 for s in range(6))
-    assert sum(peak(soft, s) < 200 for s in range(6)) >= 3
-
-
 def test_train_view_handles_single_frame_tubes():
     tube = np.zeros((96, 64, 64), np.uint8)
     assert augment.train_view(tube, 1, np.random.default_rng(0)).shape == (

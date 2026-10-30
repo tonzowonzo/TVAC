@@ -27,30 +27,18 @@ DT_RANGE_K = thermal.DT_HI_K - thermal.DT_LO_K
 
 @dataclasses.dataclass(frozen=True)
 class Augmentation:
-    """Strengths of the random training-view changes.
+    """Strengths of the random ΔT changes in a training view.
 
     Attributes:
         gain: Range of the ΔT gain on the fixed-scale channel.
         offset_k: Largest ΔT offset on that channel, kelvin.
-        noise_k: Largest σ of Gaussian pixel noise on the fixed-scale ΔT
-            channel, kelvin; 0 adds none. The per-track normalised channels
-            carry no scale to put it on and are left alone.
-        blur_px: Largest σ of a Gaussian blur over the crop before resizing,
-            pixels of the crop (CROP / side of that after resizing); 0 blurs
-            nothing.
     """
 
     gain: tuple[float, float] = GAIN
     offset_k: float = OFFSET_K
-    noise_k: float = 0.0
-    blur_px: float = 0.0
 
 
 BASE = Augmentation()
-# For cameras the training data never saw: a wider ΔT gain reaching further
-# towards cooler animals, sensor noise and a softer image.
-STRONG = Augmentation(gain=(0.5, 1.25), offset_k=0.5, noise_k=0.25, blur_px=0.8)
-PROFILES = {"base": BASE, "strong": STRONG}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -96,25 +84,6 @@ def eval_view(
     )
 
 
-def _blur(x: torch.Tensor, sigma: float) -> torch.Tensor:
-    """Separable Gaussian blur of (n, channels, h, w) with σ `sigma` px."""
-    radius = int(np.ceil(3 * sigma))
-    t = torch.arange(-radius, radius + 1, dtype=torch.float32)
-    k = torch.exp(-0.5 * (t / sigma) ** 2)
-    k = k / k.sum()
-    n, c, h, w = x.shape
-    flat = x.reshape(n * c, 1, h, w)
-    flat = F.conv2d(
-        F.pad(flat, (radius, radius, 0, 0), mode="replicate"),
-        k.view(1, 1, 1, -1),
-    )
-    flat = F.conv2d(
-        F.pad(flat, (0, 0, radius, radius), mode="replicate"),
-        k.view(1, 1, -1, 1),
-    )
-    return flat.reshape(n, c, h, w)
-
-
 def train_view(
     tube: np.ndarray,
     n_valid: int,
@@ -125,9 +94,8 @@ def train_view(
     """A random training view of a tube.
 
     Applies temporal span and phase jitter, frame drops, crop size and shift
-    jitter, an optional blur, horizontal flip, ΔT gain/offset (on the
-    fixed-scale ΔT channel only when the tube has channels) and optional
-    pixel noise.
+    jitter, horizontal flip, and ΔT gain/offset (on the fixed-scale ΔT
+    channel only when the tube has channels).
 
     Args:
         tube: uint8 (tube_frames, tube_side, tube_side), or with a channel
@@ -135,7 +103,7 @@ def train_view(
         n_valid: Number of real frames at the start of `tube`.
         rng: Random generator.
         geometry: The tube's layout.
-        augmentation: Strengths of the photometric changes.
+        augmentation: Strengths of the ΔT gain and offset.
 
     Returns:
         uint8 (N_FRAMES, CROP, CROP), or (N_FRAMES, channels, CROP, CROP).
@@ -158,13 +126,11 @@ def train_view(
         tube[pos][..., y0 : y0 + side, x0 : x0 + side].astype(np.float32)
     )
     channels = x.ndim == 4
-    x = x if channels else x[:, None]
-    if augmentation.blur_px > 0:
-        sigma = rng.uniform(0, augmentation.blur_px)
-        if sigma > 0.1:
-            x = _blur(x, float(sigma))
     x = F.interpolate(
-        x, size=(CROP, CROP), mode="bilinear", align_corners=False
+        x if channels else x[:, None],
+        size=(CROP, CROP),
+        mode="bilinear",
+        align_corners=False,
     )
     if rng.random() < 0.5:
         x = x.flip(-1)
@@ -172,9 +138,6 @@ def train_view(
     offset = rng.uniform(-augmentation.offset_k, augmentation.offset_k)
     kelvin = x[:, 0] / 255 * DT_RANGE_K + thermal.DT_LO_K
     x[:, 0] = ((kelvin * gain + offset) - thermal.DT_LO_K) / DT_RANGE_K * 255
-    if augmentation.noise_k > 0:
-        sigma = rng.uniform(0, augmentation.noise_k) / DT_RANGE_K * 255
-        x[:, 0] += torch.from_numpy(rng.normal(0, sigma, x[:, 0].shape)).float()
     if not channels:
         return x[:, 0].clamp(0, 255).to(torch.uint8)
     return x.clamp(0, 255).round().to(torch.uint8)

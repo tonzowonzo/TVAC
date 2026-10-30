@@ -111,20 +111,6 @@ def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
         resume(h4, state4)
 
 
-def test_a_phase_refuses_another_augmentation_profile(tmp_path):
-    script = _script()
-    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
-    np.savez(tmp_path / "strong.npz", augment="strong")
-    np.savez(tmp_path / "old.npz", labels="metadata")
-    strong = np.load(tmp_path / "strong.npz")
-    old = np.load(tmp_path / "old.npz")
-    assert script.changed_flags(strong, args, "lp1") == ["--augment"]
-    assert script.changed_flags(old, args, "lp1") == []
-    args.augment = "strong"
-    assert script.changed_flags(strong, args, "lp1") == []
-    assert script.changed_flags(old, args, "lp1") == ["--augment"]
-
-
 def test_a_phase_refuses_another_encoder_size(tmp_path):
     script = _script()
     args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
