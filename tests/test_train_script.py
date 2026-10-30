@@ -35,6 +35,12 @@ def test_records_from_another_token_recipe_are_refused(tmp_path):
         "physics_group_dropout=0.15",
         "balance_era=True",
     ]
+    np.savez(tmp_path / "strong.npz", augment="strong")
+    assert script.changed_fixed_settings(np.load(tmp_path / "strong.npz")) == [
+        "augment=strong"
+    ]
+    np.savez(tmp_path / "base.npz", augment="base")
+    assert script.changed_fixed_settings(np.load(tmp_path / "base.npz")) == []
     np.savez(
         tmp_path / "v6.npz",
         physics_dropout=0.2,
@@ -109,20 +115,6 @@ def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
     h4, state4 = phase_start()
     with pytest.raises(ValueError, match="holds 11 steps"):
         resume(h4, state4)
-
-
-def test_a_phase_refuses_another_augmentation_profile(tmp_path):
-    script = _script()
-    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
-    np.savez(tmp_path / "strong.npz", augment="strong")
-    np.savez(tmp_path / "old.npz", labels="metadata")
-    strong = np.load(tmp_path / "strong.npz")
-    old = np.load(tmp_path / "old.npz")
-    assert script.changed_flags(strong, args, "lp1") == ["--augment"]
-    assert script.changed_flags(old, args, "lp1") == []
-    args.augment = "strong"
-    assert script.changed_flags(strong, args, "lp1") == []
-    assert script.changed_flags(old, args, "lp1") == ["--augment"]
 
 
 def test_a_phase_refuses_another_encoder_size(tmp_path):

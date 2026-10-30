@@ -204,7 +204,7 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 
 | profile | result | kept |
 |---|---|---|
-| `--augment strong` (gain 0.5–1.25, offset ±0.5 K, noise ≤ 0.25 K on the fixed-ΔT channel, blur ≤ 0.8 px), lp1 then ft1 | model alone, held-out: probe −0.9 [−1.9, +0.3], ft1 −0.6 [−1.4, +0.7], ft1 on Lepton 3.5 −1.2 [−2.1, −0.3], on Lepton 3 ±0; dev probe +1.8 [−0.1, +4.5], dev ft1 +0.5 [−1.6, +1.9]. After post-processing, held-out ft1 −0.7 [−1.4, +1.4], Lepton 3.5 −2.0 [−3.7, +0.1], Lepton 3 +1.6 [−0.3, +2.4]. Per class, model alone, ft1: hedgehog on Lepton 3.5 (the target) 74.5 → 75.8 on 525 tracks, deer 58 → 42 on 38, mustelid 70 → 61 on 90, rodents and possum −1 to −2 on both sensors (thermalmap `runs/aug_strong/compare_{lp1,ft1}.out`, `per_class_ft1.out`) | no: no gain anywhere that clears the noise, and the one interval that does is a loss on Lepton 3.5 |
+| `--augment strong` (gain 0.5–1.25, offset ±0.5 K, noise ≤ 0.25 K on the fixed-ΔT channel, blur ≤ 0.8 px; the profile and flag were added in #59 and removed in #61 after this result), lp1 then ft1 | model alone, held-out: probe −0.9 [−1.9, +0.3], ft1 −0.6 [−1.4, +0.7], ft1 on Lepton 3.5 −1.2 [−2.1, −0.3], on Lepton 3 ±0; dev probe +1.8 [−0.1, +4.5], dev ft1 +0.5 [−1.6, +1.9]. After post-processing, held-out ft1 −0.7 [−1.4, +1.4], Lepton 3.5 −2.0 [−3.7, +0.1], Lepton 3 +1.6 [−0.3, +2.4]. Per class, model alone, ft1: hedgehog on Lepton 3.5 (the target) 74.5 → 75.8 on 525 tracks, deer 58 → 42 on 38, mustelid 70 → 61 on 90, rodents and possum −1 to −2 on both sensors (thermalmap `runs/aug_strong/compare_{lp1,ft1}.out`, `per_class_ft1.out`) | no: no gain anywhere that clears the noise, and the one interval that does is a loss on Lepton 3.5 |
 
 ## Open threads
 
