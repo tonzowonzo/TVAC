@@ -78,21 +78,44 @@ def parse_phase(name: str, cfg: TrainConfig) -> tuple[bool, int]:
     return True, epoch
 
 
-def default_device() -> str:
-    """CUDA if there is a GPU, else Apple's MPS if available, else the CPU."""
-    if torch.cuda.is_available():
-        return "cuda"
-    if torch.backends.mps.is_available():
-        return "mps"
-    return "cpu"
-
-
 def phase_seed(seed: int, phase: str) -> int:
     """A distinct sampler seed per (seed, phase)."""
     return zlib.crc32(f"{seed}:{phase}".encode())
 
 
-class TubeDataset(torch.utils.data.Dataset):
+class MemmapByPath:
+    """Pickles a memory-mapped `self.tubes` as its file, not its contents.
+
+    Data-loader workers start by spawn on macOS, which pickles the dataset;
+    a memmap would otherwise be copied whole into every worker.
+    """
+
+    def __getstate__(self) -> dict:
+        """The instance's state, with a memmap replaced by how to reopen it."""
+        state = self.__dict__.copy()
+        tubes = state.get("tubes")
+        if isinstance(tubes, np.memmap) and tubes.filename:
+            state["tubes"] = (
+                "memmap",
+                tubes.filename,
+                tubes.offset,
+                tubes.shape,
+                tubes.dtype.str,
+            )
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        """Restores the state, reopening a pickled memmap read-only."""
+        tubes = state.get("tubes")
+        if isinstance(tubes, tuple) and tubes[0] == "memmap":
+            _, path, offset, shape, dtype = tubes
+            state["tubes"] = np.memmap(
+                path, dtype=dtype, mode="r", offset=offset, shape=shape
+            )
+        self.__dict__.update(state)
+
+
+class TubeDataset(MemmapByPath, torch.utils.data.Dataset):
     """Track tubes with labels, as training or evaluation views."""
 
     def __init__(

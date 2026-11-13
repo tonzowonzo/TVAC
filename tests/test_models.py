@@ -1,10 +1,12 @@
 import pathlib
+import pickle
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
+from tvac import device as device_lib
 from tvac.models import augment
 from tvac.models import ema
 from tvac.models import head as head_lib
@@ -676,10 +678,33 @@ def test_physics_token_leaves_out_camera_tracker_and_place_proxies():
 
 
 @pytest.mark.parametrize(
-    ("cuda", "mps", "want"),
-    [(True, True, "cuda"), (False, True, "mps"), (False, False, "cpu")],
+    ("cuda", "mps", "macos14", "want"),
+    [
+        (True, True, True, "cuda"),
+        (False, True, True, "mps"),
+        (False, True, False, "cpu"),
+        (False, False, True, "cpu"),
+    ],
 )
-def test_default_device_prefers_cuda_then_mps(monkeypatch, cuda, mps, want):
+def test_default_device_prefers_cuda_then_mps(
+    monkeypatch, cuda, mps, macos14, want
+):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
-    assert train.default_device() == want
+    monkeypatch.setattr(
+        torch.backends.mps, "is_macos_or_newer", lambda *_: macos14
+    )
+    assert device_lib.default() == want
+
+
+def test_tube_dataset_pickles_a_memmap_by_path(tmp_path):
+    tubes, lengths, labels = _tubes(4)
+    np.save(tmp_path / "tubes.npy", tubes)
+    mm = np.load(tmp_path / "tubes.npy", mmap_mode="r")
+    ds = train.TubeDataset(mm, lengths, labels, np.arange(4), False)
+    blob = pickle.dumps(ds)
+    assert len(blob) < tubes.nbytes // 10
+    back = pickle.loads(blob)
+    assert isinstance(back.tubes, np.memmap)
+    np.testing.assert_array_equal(back.tubes, tubes)
+    torch.testing.assert_close(back[2][0], ds[2][0])

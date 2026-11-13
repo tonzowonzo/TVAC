@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from tvac import device as device_lib
 from tvac.data import classes
 from tvac.data import splits
 from tvac.features import physics
@@ -31,9 +32,14 @@ def main() -> None:
     ap.add_argument(
         "--split", choices=["official", "ours", "both"], default="both"
     )
+    ap.add_argument(
+        "--device",
+        default=device_lib.default(),
+        help="torch device (default: cuda, else mps, else cpu)",
+    )
     args = ap.parse_args()
 
-    device = train.default_device()
+    device = args.device
     cfg = train.TrainConfig()
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     matched = np.load(args.run / "matched.npy")

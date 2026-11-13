@@ -25,11 +25,11 @@ import numpy as np
 import pandas as pd
 import torch
 
+from tvac import device as device_lib
 from tvac.models import augment
 from tvac.models import ema as ema_lib
 from tvac.models import levjepa
 from tvac.models import pretrain
-from tvac.models import train
 
 # Settings that do not change what a run trains, so a resume may change them.
 UNRECORDED = {
@@ -86,7 +86,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--save-every", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--device", default=train.default_device())
+    ap.add_argument(
+        "--device",
+        default=device_lib.default(),
+        help="torch device (default: cuda, else mps, else cpu)",
+    )
     ap.add_argument("--compile", action="store_true")
     ap.add_argument(
         "--checkpointing",
@@ -160,9 +164,12 @@ def holdout_stats(
     encoder, which is what the snapshots hold.
     """
     device = next(encoder.parameters()).device
-    devices = [device] if device.type == "cuda" else []
+    accelerated = device.type != "cpu"
     inv, sig, reads = [], [], []
-    with torch.random.fork_rng(devices=devices):
+    with torch.random.fork_rng(
+        devices=[device] if accelerated else [],
+        device_type=device.type if accelerated else None,
+    ):
         torch.manual_seed(seed)
         for lo in range(0, len(clips), batch_size):
             g, loc = views(clips[lo : lo + batch_size].to(device))
