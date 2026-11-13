@@ -33,7 +33,7 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = train.default_device()
     cfg = train.TrainConfig()
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     matched = np.load(args.run / "matched.npy")

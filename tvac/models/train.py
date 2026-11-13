@@ -78,6 +78,15 @@ def parse_phase(name: str, cfg: TrainConfig) -> tuple[bool, int]:
     return True, epoch
 
 
+def default_device() -> str:
+    """CUDA if there is a GPU, else Apple's MPS if available, else the CPU."""
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def phase_seed(seed: int, phase: str) -> int:
     """A distinct sampler seed per (seed, phase)."""
     return zlib.crc32(f"{seed}:{phase}".encode())

@@ -673,3 +673,13 @@ def test_physics_token_leaves_out_camera_tracker_and_place_proxies():
     ):
         assert c in physics.TOKEN_COLUMNS
     assert len(physics.TOKEN_COLUMNS) == len(physics.PHYSICS_COLUMNS) - 10
+
+
+@pytest.mark.parametrize(
+    ("cuda", "mps", "want"),
+    [(True, True, "cuda"), (False, True, "mps"), (False, False, "cpu")],
+)
+def test_default_device_prefers_cuda_then_mps(monkeypatch, cuda, mps, want):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    assert train.default_device() == want

@@ -12,11 +12,10 @@ import argparse
 import pathlib
 import time
 
-import torch
-
 from tvac.data import hdf5
 from tvac.data import thermal
 from tvac.labels import transfer
+from tvac.models import train
 from tvac.models import vjepa
 from tvac.tracking import fullframe
 
@@ -31,7 +30,7 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = train.default_device()
     encoder = vjepa.build_encoder("base")
     vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
     encoder = encoder.to(device).eval()

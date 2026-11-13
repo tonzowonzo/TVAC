@@ -307,7 +307,7 @@ def main() -> None:
     except ValueError as e:
         ap.error(str(e))
     torch.manual_seed(args.seed)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = train.default_device()
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     rows = np.load(args.run / "tube_rows.npy")
     lengths = np.load(args.run / "tube_len.npy")
@@ -420,7 +420,7 @@ def main() -> None:
         batch_size=cfg.batch_size,
         sampler=sampler,
         num_workers=args.workers,
-        pin_memory=True,
+        pin_memory=device == "cuda",
         drop_last=True,
     )
     total = (

@@ -29,6 +29,7 @@ from tvac.models import augment
 from tvac.models import ema as ema_lib
 from tvac.models import levjepa
 from tvac.models import pretrain
+from tvac.models import train
 
 # Settings that do not change what a run trains, so a resume may change them.
 UNRECORDED = {
@@ -85,10 +86,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--save-every", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument(
-        "--device",
-        default="cuda" if torch.cuda.is_available() else "cpu",
-    )
+    ap.add_argument("--device", default=train.default_device())
     ap.add_argument("--compile", action="store_true")
     ap.add_argument(
         "--checkpointing",
@@ -277,7 +275,7 @@ def main(argv: list[str] | None = None) -> None:
         generator=torch.Generator().manual_seed(draw_seed + 1),
     )
     autocast = torch.autocast(
-        device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
+        device.type, dtype=torch.bfloat16, enabled=device.type != "cpu"
     )
     params = [p for g in opt.param_groups for p in g["params"]]
 
