@@ -84,6 +84,28 @@ def eval_view(
     )
 
 
+def train_frames(n_valid: int, rng: np.random.Generator) -> np.ndarray:
+    """`N_FRAMES` frame indices with temporal span and phase jitter and drops.
+
+    Args:
+        n_valid: Number of real frames at the start of the tube.
+        rng: Random generator.
+
+    Returns:
+        int (N_FRAMES,) non-decreasing indices below `n_valid`.
+    """
+    span = min(n_valid, max(2, int(round(rng.uniform(*SPAN) * n_valid))))
+    start = rng.integers(0, n_valid - span + 1)
+    jitter = rng.uniform(-0.5, 0.5) * (span - 1) / (N_FRAMES - 1)
+    pos = start + np.linspace(0, span - 1, N_FRAMES) + jitter
+    pos = np.clip(np.round(pos), start, start + span - 1).astype(int)
+    drop = rng.random(N_FRAMES) < FRAME_DROP
+    for j in range(1, N_FRAMES):
+        if drop[j]:
+            pos[j] = pos[j - 1]
+    return pos
+
+
 def train_view(
     tube: np.ndarray,
     n_valid: int,
@@ -108,15 +130,7 @@ def train_view(
     Returns:
         uint8 (N_FRAMES, CROP, CROP), or (N_FRAMES, channels, CROP, CROP).
     """
-    span = min(n_valid, max(2, int(round(rng.uniform(*SPAN) * n_valid))))
-    start = rng.integers(0, n_valid - span + 1)
-    jitter = rng.uniform(-0.5, 0.5) * (span - 1) / (N_FRAMES - 1)
-    pos = start + np.linspace(0, span - 1, N_FRAMES) + jitter
-    pos = np.clip(np.round(pos), start, start + span - 1).astype(int)
-    drop = rng.random(N_FRAMES) < FRAME_DROP
-    for j in range(1, N_FRAMES):
-        if drop[j]:
-            pos[j] = pos[j - 1]
+    pos = train_frames(n_valid, rng)
     side = int(rng.integers(geometry.crop_side[0], geometry.crop_side[1] + 1))
     dx, dy = rng.integers(-geometry.shift_px, geometry.shift_px + 1, 2)
     centre = geometry.tube_side // 2
