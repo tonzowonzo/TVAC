@@ -26,7 +26,6 @@ from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.features import physics
 from tvac.fusion import fuse
-from tvac.fusion import physics_model
 
 
 def main() -> None:
@@ -260,6 +259,9 @@ def main() -> None:
         phys_test = np.full((len(test["rows"]), n_classes), 1 / n_classes)
         w_grid = (1.0,)
     else:
+        # LightGBM needs libomp, which --no-physics runs should not.
+        from tvac.fusion import physics_model
+
         tuned = args.physics_model == "tuned"
         cols = physics.SIDE_COLUMNS if tuned else physics.PHYSICS_COLUMNS
         x = feats[list(cols)]
