@@ -62,7 +62,13 @@ def clip_tokens(
         bf16 autocast where the device supports it.
     """
     device = next(encoder.parameters()).device
-    use_bf16 = device.type == "cpu" or torch.cuda.is_bf16_supported()
+    use_bf16 = (
+        device.type == "cpu"
+        or (
+            device.type == "mps" and torch.backends.mps.is_macos_or_newer(14, 0)
+        )
+        or (device.type == "cuda" and torch.cuda.is_bf16_supported())
+    )
     x = frames_to_input(thermals, scale)
     pad = (-len(x)) % WINDOW
     if pad:

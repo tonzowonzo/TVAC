@@ -97,7 +97,10 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
 
 ## Setup
 
-Requires Linux, Python 3.12, [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU (developed on a 24 GB RTX 3090).
+Training needs Linux, Python 3.12, [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU (developed on a 24 GB RTX
+3090). Without CUDA the scripts run on Apple's MPS (macOS 14+) when available, else the CPU (`--device` overrides
+either): enough for smoke runs on a few tracks, not for training. On macOS, LightGBM (the physics model) also needs
+`brew install libomp`.
 
 ```bash
 git clone --recurse-submodules git@github.com:tonzowonzo/TVAC.git

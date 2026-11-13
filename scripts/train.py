@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from tvac import device as device_lib
 from tvac.data import classes
 from tvac.data import metadata
 from tvac.data import splits
@@ -263,6 +264,11 @@ def main() -> None:
         "re-running the phase continues from it",
     )
     ap.add_argument("--workers", type=int, default=10)
+    ap.add_argument(
+        "--device",
+        default=device_lib.default(),
+        help="torch device (default: cuda, else mps, else cpu)",
+    )
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
@@ -307,7 +313,7 @@ def main() -> None:
     except ValueError as e:
         ap.error(str(e))
     torch.manual_seed(args.seed)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = args.device
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     rows = np.load(args.run / "tube_rows.npy")
     lengths = np.load(args.run / "tube_len.npy")
@@ -420,7 +426,7 @@ def main() -> None:
         batch_size=cfg.batch_size,
         sampler=sampler,
         num_workers=args.workers,
-        pin_memory=True,
+        pin_memory=device.startswith("cuda"),
         drop_last=True,
     )
     total = (

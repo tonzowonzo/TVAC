@@ -12,8 +12,7 @@ import argparse
 import pathlib
 import time
 
-import torch
-
+from tvac import device as device_lib
 from tvac.data import hdf5
 from tvac.data import thermal
 from tvac.labels import transfer
@@ -29,9 +28,14 @@ def main() -> None:
     ap.add_argument(
         "--clips", type=pathlib.Path, required=True, help="one clip id per line"
     )
+    ap.add_argument(
+        "--device",
+        default=device_lib.default(),
+        help="torch device (default: cuda, else mps, else cpu)",
+    )
     args = ap.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = args.device
     encoder = vjepa.build_encoder("base")
     vjepa.load_pretrained(encoder, vjepa.checkpoint_path())
     encoder = encoder.to(device).eval()

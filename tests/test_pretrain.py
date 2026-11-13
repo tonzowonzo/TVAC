@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 import torch
 
+from tvac import device as device_lib
 from tvac.models import augment
 from tvac.models import ema as ema_lib
 from tvac.models import levjepa
@@ -192,7 +193,7 @@ def _flags(run, out, steps=3, *extra):
         "--run", str(run), "--out", str(out), "--size", "tiny",
         "--steps", str(steps), "--batch-size", "4", "--warmup", "1",
         "--holdout", "4", "--workers", "0", "--log-every", "1",
-        "--eval-every", "3", "--save-every", "2", *extra,
+        "--eval-every", "3", "--save-every", "2", "--device", "cpu", *extra,
     ]  # fmt: skip
 
 
@@ -265,3 +266,35 @@ def test_ema_without_warmup_uses_the_full_decay():
         p.fill_(1.0)
     ema.update(0)
     torch.testing.assert_close(ema.shadow[0], torch.tensor([0.1]))
+
+
+@needs_levjepa
+@pytest.mark.skipif(
+    device_lib.default() == "cpu", reason="needs a CUDA or MPS device"
+)
+def test_holdout_stats_leave_the_device_rng_alone():
+    script = _script()
+    dev = torch.device(device_lib.default())
+    encoder = levjepa.build_encoder("tiny").to(dev)
+    projector = levjepa.build_projector(encoder.embed_dim, 32, 16).to(dev)
+    clips = torch.randint(0, 256, (2, 4, 3, 48, 48), dtype=torch.uint8)
+    views = pretrain.ThermalViews(SMALL).to(dev)
+    ema = ema_lib.Ema(encoder.parameters(), 0.9)
+    torch.manual_seed(1)
+    torch.rand(4, device=dev)
+    want = torch.rand(4, device=dev)
+    torch.manual_seed(1)
+    torch.rand(4, device=dev)
+    script.holdout_stats(
+        encoder,
+        ema,
+        projector,
+        levjepa.build_sigreg().to(dev),
+        views,
+        clips,
+        (2, 1),
+        0.06,
+        2,
+        seed=5,
+    )
+    torch.testing.assert_close(torch.rand(4, device=dev), want)

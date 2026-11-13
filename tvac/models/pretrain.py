@@ -21,6 +21,7 @@ from torch import nn
 from tvac.data import thermal
 from tvac.models import augment
 from tvac.models import levjepa
+from tvac.models import train
 from tvac.models import vjepa
 
 
@@ -83,7 +84,7 @@ def centre(frames: np.ndarray) -> np.ndarray:
     return frames[..., lo : lo + augment.CROP, lo : lo + augment.CROP]
 
 
-class TubeClips(torch.utils.data.Dataset):
+class TubeClips(train.MemmapByPath, torch.utils.data.Dataset):
     """Training clips of v3 tubes: `N_FRAMES` frames of the centre window.
 
     Frames are drawn with the fine-tune's temporal jitter, from a generator

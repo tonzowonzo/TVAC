@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from tvac import device as device_lib
 from tvac.models import augment
 from tvac.models import ema as ema_lib
 from tvac.models import levjepa
@@ -87,7 +88,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument(
         "--device",
-        default="cuda" if torch.cuda.is_available() else "cpu",
+        default=device_lib.default(),
+        help="torch device (default: cuda, else mps, else cpu)",
     )
     ap.add_argument("--compile", action="store_true")
     ap.add_argument(
@@ -162,9 +164,12 @@ def holdout_stats(
     encoder, which is what the snapshots hold.
     """
     device = next(encoder.parameters()).device
-    devices = [device] if device.type == "cuda" else []
+    accelerated = device.type != "cpu"
     inv, sig, reads = [], [], []
-    with torch.random.fork_rng(devices=devices):
+    with torch.random.fork_rng(
+        devices=[device] if accelerated else [],
+        device_type=device.type if accelerated else None,
+    ):
         torch.manual_seed(seed)
         for lo in range(0, len(clips), batch_size):
             g, loc = views(clips[lo : lo + batch_size].to(device))
@@ -277,7 +282,7 @@ def main(argv: list[str] | None = None) -> None:
         generator=torch.Generator().manual_seed(draw_seed + 1),
     )
     autocast = torch.autocast(
-        device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
+        device.type, dtype=torch.bfloat16, enabled=device.type != "cpu"
     )
     params = [p for g in opt.param_groups for p in g["params"]]
 
