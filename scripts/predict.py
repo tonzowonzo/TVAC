@@ -16,6 +16,7 @@ from tvac.features import physics
 from tvac.models import augment
 from tvac.models import head as head_lib
 from tvac.models import infer
+from tvac.models import levjepa
 from tvac.models import train
 from tvac.models import vjepa
 
@@ -48,16 +49,26 @@ def main() -> None:
             )
     rows = splits.test_rows(tracks, args.split)
     rows = rows[matched[rows]]
-    ckpt_head = torch.load(
+    ckpt = torch.load(
         args.run / f"{args.checkpoint}.pt",
         map_location="cpu",
         weights_only=True,
-    )["head"]
+        mmap=True,
+    )
+    ckpt_head = ckpt["head"]
     d_in = ckpt_head["inp.0.weight"].shape[0]
-    sizes = [s for s, d in vjepa.EMBED_DIMS.items() if d == d_in]
-    if not sizes:
-        ap.error(f"{args.checkpoint} has a {d_in}-wide head; no encoder fits")
-    encoder = vjepa.build_encoder(sizes[0])
+    if "readout" in ckpt["encoder"]:
+        try:
+            encoder = levjepa.build_encoder(levjepa.size_for_width(d_in))
+        except ValueError as e:
+            ap.error(f"{args.checkpoint}: {e}")
+    else:
+        sizes = [s for s, d in vjepa.EMBED_DIMS.items() if d == d_in]
+        if not sizes:
+            ap.error(
+                f"{args.checkpoint} has a {d_in}-wide head; no encoder fits"
+            )
+        encoder = vjepa.build_encoder(sizes[0])
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
     phys = None
     if "phys_center" in ckpt_head:

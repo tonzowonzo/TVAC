@@ -208,3 +208,8 @@ It pretrains on the run's v3 training tubes without labels and refuses official-
 EMA encoder every `--save-every` steps; `pretrain.log` has the loss and, every `--eval-every` steps, the held-out
 tubes' loss and readout spread (falling towards 0 means collapse). Re-running with the same flags resumes from
 `last.pt`; other flags are refused there.
+
+To fine-tune from a snapshot, add `--backbone levjepa --backbone-checkpoint runs/levjepa_a/step_<N>.pt` to every
+phase of the v6 command line (the checkpoint sets the encoder size; `--size` stays V-JEPA 2.1's). The encoder's tokens
+are averaged over frame pairs, so the head sees the same 784 tokens as with V-JEPA 2.1. `predict.py` recognises the
+encoder from the checkpoint, and `evaluate.py` records it and refuses `--params-from` a run with the other one.

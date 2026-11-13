@@ -332,6 +332,30 @@ def test_params_from_refuses_another_encoder_size(tmp_path, capsys):
     assert "encoder size large" in err
 
 
+def test_params_from_refuses_another_backbone(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated, "--no-physics")
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    assert scores["conventions"]["backbone"] == "vjepa2.1"
+    scores["conventions"]["backbone"] = "levjepa"
+    donor = validated / "levjepa_scores.json"
+    donor.write_text(json.dumps(scores))
+    err = _refused(final, capsys, "--no-physics", "--params-from", str(donor))
+    assert "levjepa encoder; this run is vjepa2.1" in " ".join(err.split())
+
+
+def test_params_from_refuses_another_pretrained_encoder(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+    _evaluate(validated, "--no-physics")
+    scores = json.loads((validated / "ft1_scores.json").read_text())
+    assert scores["conventions"]["backbone_checkpoint"] == ""
+    scores["conventions"]["backbone_checkpoint"] = "/runs/a/step_1.pt"
+    donor = validated / "snapshot_scores.json"
+    donor.write_text(json.dumps(scores))
+    err = _refused(final, capsys, "--no-physics", "--params-from", str(donor))
+    assert "fine-tuned from /runs/a/step_1.pt" in " ".join(err.split())
+
+
 def test_params_from_refuses_inputs_from_another_source(tmp_path, capsys):
     validated, final = _two_runs(tmp_path)
     _evaluate(validated)

@@ -128,3 +128,70 @@ def test_a_phase_refuses_another_encoder_size(tmp_path):
     args.size = "large"
     assert script.changed_flags(large, args, "lp1") == []
     assert script.changed_flags(old, args, "lp1") == ["--size"]
+
+
+def test_a_phase_refuses_another_backbone(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "lev.npz", backbone="levjepa")
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    lev, old = np.load(tmp_path / "lev.npz"), np.load(tmp_path / "old.npz")
+    assert script.changed_flags(lev, args, "lp1") == ["--backbone"]
+    assert script.changed_flags(old, args, "lp1") == []
+    args.backbone = "levjepa"
+    assert script.changed_flags(lev, args, "lp1") == []
+    assert script.changed_flags(old, args, "lp1") == ["--backbone"]
+
+
+def test_a_phase_refuses_another_pretrained_encoder(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "a.npz", backbone_checkpoint="/runs/a/step_1.pt")
+    a = np.load(tmp_path / "a.npz")
+    assert script.changed_flags(a, args, "lp1") == ["--backbone-checkpoint"]
+    args.backbone_checkpoint = "/runs/a/step_1.pt"
+    assert script.changed_flags(a, args, "lp1") == []
+
+
+def _refused(monkeypatch, capsys, *argv) -> str:
+    monkeypatch.setattr("sys.argv", ["train.py", *argv])
+    with pytest.raises(SystemExit) as e:
+        _script().main()
+    assert e.value.code == 2
+    return capsys.readouterr().err
+
+
+def test_levjepa_flags_are_checked(tmp_path, monkeypatch, capsys):
+    base = ["--run", str(tmp_path), "--phase", "lp1", "--val", "none"]
+    snapshot = tmp_path / "step_1.pt"
+    torch.save({"ema_encoder": {}, "config": {"size": "tiny"}}, snapshot)
+    (tmp_path / "junk.pt").write_bytes(b"not a checkpoint")
+    lev = [*base, "--backbone", "levjepa", "--inputs", "v3"]
+    err = _refused(monkeypatch, capsys, *lev)
+    assert "needs --backbone-checkpoint" in err
+    err = _refused(
+        monkeypatch, capsys, *lev, "--backbone-checkpoint", str(tmp_path / "x")
+    )
+    assert "not a pretrain_levjepa.py snapshot" in err
+    err = _refused(
+        monkeypatch,
+        capsys,
+        *lev,
+        "--backbone-checkpoint",
+        str(tmp_path / "junk.pt"),
+    )
+    assert "not a pretrain_levjepa.py snapshot" in err
+    err = _refused(
+        monkeypatch,
+        capsys,
+        *base,
+        "--backbone",
+        "levjepa",
+        "--backbone-checkpoint",
+        str(snapshot),
+    )
+    assert "pass --inputs v3" in err
+    err = _refused(
+        monkeypatch, capsys, *base, "--backbone-checkpoint", str(snapshot)
+    )
+    assert "is for --backbone levjepa" in err

@@ -133,6 +133,10 @@ def main() -> None:
     token_columns = list(physics.recorded_token_columns(val)) or None
     trained_on = str(val["labels"]) if "labels" in val else "metadata"
     size = str(val["size"]) if "size" in val else "base"
+    encoder_kind = str(val["backbone"]) if "backbone" in val else "vjepa2.1"
+    pretrained = (
+        str(val["backbone_checkpoint"]) if "backbone_checkpoint" in val else ""
+    )
     crop_info = args.run / "crop_rows.json"
     crop_meta = json.loads(crop_info.read_text()) if crop_info.exists() else {}
     input_source = crop_meta.get("source", "hdf5")
@@ -193,6 +197,18 @@ def main() -> None:
             ap.error(
                 f"{args.params_from} was tuned on encoder size "
                 f"{donor_conv.get('size', 'base')}; this run is {size}"
+            )
+        if donor_conv.get("backbone", "vjepa2.1") != encoder_kind:
+            ap.error(
+                f"{args.params_from} was tuned on a "
+                f"{donor_conv.get('backbone', 'vjepa2.1')} encoder; this run "
+                f"is {encoder_kind}"
+            )
+        if donor_conv.get("backbone_checkpoint", "") != pretrained:
+            ap.error(
+                f"{args.params_from} was tuned on a model fine-tuned from "
+                f"{donor_conv.get('backbone_checkpoint') or 'no snapshot'}; "
+                f"this run's is from {pretrained or 'no snapshot'}"
             )
         if donor_conv.get("input_source", "hdf5") != input_source:
             ap.error(
@@ -419,6 +435,8 @@ def main() -> None:
                     else args.physics_model,
                     checkpoint=args.checkpoint,
                     size=size,
+                    backbone=encoder_kind,
+                    backbone_checkpoint=pretrained,
                     input_source=input_source,
                     physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)

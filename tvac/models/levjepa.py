@@ -16,6 +16,7 @@ from torch import nn
 from torch.utils import checkpoint
 
 from tvac.models import augment
+from tvac.models import vjepa
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "third_party/levjepa"
 PATCH = 16
@@ -106,6 +107,53 @@ def build_projector(dim: int, hidden: int = 2048, out: int = 256) -> nn.Module:
 def build_sigreg() -> nn.Module:
     """SIGReg, the regulariser that keeps the embeddings isotropic Gaussian."""
     return _module("loss").SIGReg()
+
+
+def is_levjepa(encoder: nn.Module) -> bool:
+    """Whether `encoder` is a LeVJEPA encoder, also when wrapped.
+
+    It has the readout token, which `predict.py` also detects it by.
+    """
+    return isinstance(getattr(encoder, "readout", None), nn.Parameter)
+
+
+def size_for_width(dim: int) -> str:
+    """The `SIZES` key of an encoder `dim` wide.
+
+    Raises:
+        ValueError: If no size has that width.
+    """
+    for size, (width, _) in SIZES.items():
+        if width == dim:
+            return size
+    raise ValueError(f"no LeVJEPA size is {dim} wide")
+
+
+def pooled_tokens(
+    encoder: nn.Module, clips: torch.Tensor, res: int = vjepa.INPUT_RES
+) -> torch.Tensor:
+    """Encodes clips into the tokens `vjepa.pooled_tokens` gives its head.
+
+    Frames are encoded one token per patch; tokens are averaged over
+    frame pairs (V-JEPA 2.1's tubelets) and pooled 2×2 in space, so the
+    head sees the same token count and order with either encoder.
+
+    Args:
+        encoder: LeVJEPA encoder.
+        clips: uint8 crops, as for `vjepa.input_clips`.
+        res: Square input resolution; crops are resized bicubically.
+
+    Returns:
+        float32 (batch, frames / 2 · (res / 32)², dim) tokens.
+    """
+    device = next(encoder.parameters()).device
+    b, n_frames = clips.shape[:2]
+    grid = res // PATCH
+    _, patches, _ = encoder(vjepa.input_clips(clips, res, device))
+    t = patches.float().view(
+        b, n_frames // vjepa.TUBELET, vjepa.TUBELET, grid, grid, -1
+    )
+    return vjepa.pool_grid(t.mean(2))
 
 
 def load_pretrained(encoder: nn.Module, path: str | pathlib.Path) -> None:
