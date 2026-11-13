@@ -218,3 +218,5 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 - Cut training tubes so that their centre 48 px is the direct test crop (padding past the frame edge instead of
   shifting the window) and retrain. Section 8's framing test suggests, but does not show, that this framing is better
   for training too.
+- Pretrain a ViT-B with LeVJEPA on TVAC's own thermal tubes and fine-tune it with the v6 recipe; pre-registered in
+  [levjepa_plan.md](levjepa_plan.md).
