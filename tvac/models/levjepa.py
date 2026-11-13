@@ -110,8 +110,11 @@ def build_sigreg() -> nn.Module:
 
 
 def is_levjepa(encoder: nn.Module) -> bool:
-    """Whether `encoder` was built by `build_encoder`."""
-    return type(encoder).__module__ == "tvac_levjepa_model"
+    """Whether `encoder` is a LeVJEPA encoder, also when wrapped.
+
+    It has the readout token, which `predict.py` also detects it by.
+    """
+    return isinstance(getattr(encoder, "readout", None), nn.Parameter)
 
 
 def size_for_width(dim: int) -> str:

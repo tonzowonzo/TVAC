@@ -65,6 +65,7 @@ def test_dispatch_picks_the_encoders_own_tokens():
     lev = levjepa.build_encoder("tiny")
     vit = vjepa.build_encoder("tiny")
     assert levjepa.is_levjepa(lev) and not levjepa.is_levjepa(vit)
+    assert levjepa.is_levjepa(torch.compile(lev))
     torch.testing.assert_close(
         backbone.pooled_tokens(lev, x, RES),
         levjepa.pooled_tokens(lev, x, RES),
@@ -76,7 +77,7 @@ def test_dispatch_picks_the_encoders_own_tokens():
 
 @needs_levjepa
 def test_fine_tuning_levjepa_trains_blocks_stem_and_norm_only():
-    enc = levjepa.build_encoder("tiny", trainable=True)
+    enc = levjepa.build_encoder("tiny", checkpointing=True)
     head = head_lib.TokenHead(3, N_TOKENS, enc.embed_dim)
     cfg = train.TrainConfig(trainable_blocks=12, train_stem=True)
     groups = train.param_groups(enc, head, cfg, fine_tune=True)

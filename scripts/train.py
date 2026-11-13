@@ -23,6 +23,7 @@ Usage:
 import argparse
 import json
 import pathlib
+import pickle
 from typing import Any
 
 import numpy as np
@@ -65,6 +66,7 @@ RECORDED_SETTINGS = (
     ("physics_token", False),
     ("size", "base"),
     ("backbone", "vjepa2.1"),
+    ("backbone_checkpoint", ""),
     ("source", "hdf5"),
 )
 
@@ -269,9 +271,22 @@ def main() -> None:
             ap.error("--backbone levjepa needs --backbone-checkpoint")
         if args.size != "base":
             ap.error("a LeVJEPA encoder's size comes from its checkpoint")
-        args.size = levjepa.saved_size(args.backbone_checkpoint)
+        if args.inputs != "v3":
+            ap.error(
+                "LeVJEPA encoders are pretrained on v3 tubes; pass --inputs v3"
+            )
+        try:
+            args.size = levjepa.saved_size(args.backbone_checkpoint)
+        except (OSError, KeyError, RuntimeError, pickle.UnpicklingError) as e:
+            ap.error(
+                f"{args.backbone_checkpoint} is not a pretrain_levjepa.py "
+                f"snapshot: {e!r}"
+            )
+        args.backbone_checkpoint = str(args.backbone_checkpoint.resolve())
     elif args.backbone_checkpoint is not None:
         ap.error("--backbone-checkpoint is for --backbone levjepa")
+    else:
+        args.backbone_checkpoint = ""
     crop_info = args.run / "crop_rows.json"
     args.source = (
         json.loads(crop_info.read_text()).get("source", "hdf5")
@@ -339,7 +354,7 @@ def main() -> None:
     tr = np.where(~is_val & (lengths > 0) & labelled)[0]
     va = np.where(is_val & (lengths > 0) & labelled)[0]
     if args.backbone == "levjepa":
-        encoder = levjepa.build_encoder(args.size, trainable=fine_tune)
+        encoder = levjepa.build_encoder(args.size, checkpointing=fine_tune)
         levjepa.load_pretrained(encoder, args.backbone_checkpoint)
     else:
         encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
@@ -374,7 +389,11 @@ def main() -> None:
         [args.run / f"{previous}.pt"]
         if fine_tune
         else [args.run / "tubes.npy", args.run / "tracks.parquet"]
-        + ([args.backbone_checkpoint] if args.backbone_checkpoint else []),
+        + (
+            [pathlib.Path(args.backbone_checkpoint)]
+            if args.backbone_checkpoint
+            else []
+        ),
     )
     try:
         done = resume_phase(partial, encoder, head, state, steps, lineage)
@@ -501,7 +520,7 @@ def main() -> None:
             physics_dropout=head.physics_dropout,
             size=args.size,
             backbone=args.backbone,
-            backbone_checkpoint=str(args.backbone_checkpoint or ""),
+            backbone_checkpoint=args.backbone_checkpoint,
             source=args.source,
         )
         partial.unlink(missing_ok=True)
