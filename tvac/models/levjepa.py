@@ -60,7 +60,7 @@ def _checkpointed(block: nn.Module) -> None:
 def build_encoder(
     size: str = "base",
     attention_window: int = augment.N_FRAMES,
-    trainable: bool = False,
+    checkpointing: bool = False,
 ) -> nn.Module:
     """Builds a randomly initialised LeVJEPA encoder.
 
@@ -70,7 +70,8 @@ def build_encoder(
     Args:
         size: A key of `SIZES`.
         attention_window: Frames a token attends back to.
-        trainable: Enables activation checkpointing for fine-tuning.
+        checkpointing: Recomputes block activations in the backward pass,
+            trading compute for memory.
 
     Returns:
         The encoder, on the CPU, with `embed_dim` set.
@@ -91,7 +92,7 @@ def build_encoder(
         attention_window=attention_window,
     )
     encoder.embed_dim = dim
-    if trainable:
+    if checkpointing:
         for block in encoder.blocks:
             _checkpointed(block)
     return encoder
