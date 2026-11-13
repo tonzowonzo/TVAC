@@ -35,8 +35,10 @@ from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.features import physics
 from tvac.models import augment
+from tvac.models import backbone
 from tvac.models import head as head_lib
 from tvac.models import infer
+from tvac.models import levjepa
 from tvac.models import train
 from tvac.models import vjepa
 
@@ -62,6 +64,7 @@ RECORDED_SETTINGS = (
     ("planned_epochs", train.TrainConfig.planned_epochs),
     ("physics_token", False),
     ("size", "base"),
+    ("backbone", "vjepa2.1"),
     ("source", "hdf5"),
 )
 
@@ -237,6 +240,18 @@ def main() -> None:
         default="base",
         help="V-JEPA 2.1 encoder: base (ViT-B) or large (ViT-L)",
     )
+    ap.add_argument(
+        "--backbone",
+        choices=backbone.BACKBONES,
+        default="vjepa2.1",
+        help="vjepa2.1: Meta's checkpoint (--size); levjepa: an encoder from "
+        "pretrain_levjepa.py (--backbone-checkpoint, which sets the size)",
+    )
+    ap.add_argument(
+        "--backbone-checkpoint",
+        type=pathlib.Path,
+        help="with --backbone levjepa: a step_<N>.pt of pretrain_levjepa.py",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument(
         "--save-every",
@@ -249,6 +264,14 @@ def main() -> None:
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
+    if args.backbone == "levjepa":
+        if args.backbone_checkpoint is None:
+            ap.error("--backbone levjepa needs --backbone-checkpoint")
+        if args.size != "base":
+            ap.error("a LeVJEPA encoder's size comes from its checkpoint")
+        args.size = levjepa.saved_size(args.backbone_checkpoint)
+    elif args.backbone_checkpoint is not None:
+        ap.error("--backbone-checkpoint is for --backbone levjepa")
     crop_info = args.run / "crop_rows.json"
     args.source = (
         json.loads(crop_info.read_text()).get("source", "hdf5")
@@ -315,8 +338,12 @@ def main() -> None:
         )
     tr = np.where(~is_val & (lengths > 0) & labelled)[0]
     va = np.where(is_val & (lengths > 0) & labelled)[0]
-    encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
-    vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
+    if args.backbone == "levjepa":
+        encoder = levjepa.build_encoder(args.size, trainable=fine_tune)
+        levjepa.load_pretrained(encoder, args.backbone_checkpoint)
+    else:
+        encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
+        vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
     n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
     phys = None
     if args.physics_token:
@@ -346,7 +373,8 @@ def main() -> None:
         args,
         [args.run / f"{previous}.pt"]
         if fine_tune
-        else [args.run / "tubes.npy", args.run / "tracks.parquet"],
+        else [args.run / "tubes.npy", args.run / "tracks.parquet"]
+        + ([args.backbone_checkpoint] if args.backbone_checkpoint else []),
     )
     try:
         done = resume_phase(partial, encoder, head, state, steps, lineage)
@@ -472,6 +500,8 @@ def main() -> None:
             ),
             physics_dropout=head.physics_dropout,
             size=args.size,
+            backbone=args.backbone,
+            backbone_checkpoint=str(args.backbone_checkpoint or ""),
             source=args.source,
         )
         partial.unlink(missing_ok=True)

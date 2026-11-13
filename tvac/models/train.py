@@ -21,6 +21,7 @@ import torch
 from torch import nn
 
 from tvac.models import augment
+from tvac.models import backbone
 from tvac.models import ema as ema_lib
 from tvac.models import vjepa
 
@@ -291,12 +292,14 @@ def param_groups(
                     "lr": cfg.encoder_lr * cfg.layer_decay**depth,
                 }
             )
-        encoder.norms_block.requires_grad_(True)
+        norms = (
+            encoder.norms_block
+            if hasattr(encoder, "norms_block")
+            else encoder.norm
+        )
+        norms.requires_grad_(True)
         groups.append(
-            {
-                "params": list(encoder.norms_block.parameters()),
-                "lr": cfg.encoder_lr,
-            }
+            {"params": list(norms.parameters()), "lr": cfg.encoder_lr}
         )
     for g in groups:
         g["base_lr"] = g["lr"]
@@ -377,7 +380,7 @@ def train_steps(
             phys = batch[1] if len(batch) == 3 else None
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
-                    tok = vjepa.pooled_tokens(encoder, x, cfg.res)
+                    tok = backbone.pooled_tokens(encoder, x, cfg.res)
                 logits = (
                     head(tok) if phys is None else head(tok, phys.to(device))
                 )

@@ -128,3 +128,16 @@ def test_a_phase_refuses_another_encoder_size(tmp_path):
     args.size = "large"
     assert script.changed_flags(large, args, "lp1") == []
     assert script.changed_flags(old, args, "lp1") == ["--size"]
+
+
+def test_a_phase_refuses_another_backbone(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "lev.npz", backbone="levjepa")
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    lev, old = np.load(tmp_path / "lev.npz"), np.load(tmp_path / "old.npz")
+    assert script.changed_flags(lev, args, "lp1") == ["--backbone"]
+    assert script.changed_flags(old, args, "lp1") == []
+    args.backbone = "levjepa"
+    assert script.changed_flags(lev, args, "lp1") == []
+    assert script.changed_flags(old, args, "lp1") == ["--backbone"]

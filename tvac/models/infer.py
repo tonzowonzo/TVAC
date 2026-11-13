@@ -4,6 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from tvac.models import backbone
 from tvac.models import vjepa
 
 
@@ -19,7 +20,7 @@ def predict_proba(
     """Softmax class probabilities.
 
     Args:
-        encoder: V-JEPA encoder.
+        encoder: V-JEPA 2.1 or LeVJEPA encoder.
         head: Classification head.
         crops: uint8 (n, frames, side, side) ΔT crops, may be a memmap.
         batch_size: Tracks per forward pass.
@@ -38,7 +39,7 @@ def predict_proba(
             x = torch.from_numpy(
                 np.ascontiguousarray(crops[lo : lo + batch_size])
             )
-            tok = vjepa.pooled_tokens(encoder, x, res)
+            tok = backbone.pooled_tokens(encoder, x, res)
             if physics is None:
                 logits = head(tok)
             else:
