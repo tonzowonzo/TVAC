@@ -1,10 +1,11 @@
 """Pretrains a LeVJEPA encoder on a run's v3 training tubes, without labels.
 
-Writes to `--out`: `config.json`; `last.pt`, the full state, which a re-run
-with the same flags resumes from; `step_<N>.pt`, the EMA encoder every
-`--save-every` steps and at the end, for `train.py --backbone levjepa`; and
-`pretrain.log`, one JSON line per logged step, with the held-out tubes'
-loss and readout spread (a spread falling towards 0 means collapse).
+Writes to `--out`: `config.json`, the settings, which a re-run must match;
+`last.pt`, the full state, which a re-run resumes from; `step_<N>.pt`, the
+EMA encoder every `--save-every` steps and at the end, for `train.py
+--backbone levjepa`; and `pretrain.log`, one JSON line per logged step, with
+the held-out tubes' loss terms and the EMA encoder's readout spread on them
+(a spread falling towards 0 means collapse).
 
 Tubes of official-test tracks are refused, so nothing scored later is seen.
 
@@ -18,6 +19,7 @@ import argparse
 import json
 import pathlib
 import time
+import zlib
 
 import numpy as np
 import pandas as pd
@@ -31,8 +33,10 @@ from tvac.models import pretrain
 # Settings that do not change what a run trains, so a resume may change them.
 UNRECORDED = {
     "run", "out", "log_every", "eval_every", "save_every", "workers", "device",
-    "compile",
+    "compile", "checkpointing",
 }  # fmt: skip
+# SIGReg grows with the batch; --lam is its weight at LeVJEPA's default batch.
+SIGREG_BATCH = 64
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -47,7 +51,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--weight-decay", type=float, default=0.04)
     ap.add_argument("--warmup", type=int, default=5000)
     ap.add_argument("--decay-frac", type=float, default=0.1)
-    ap.add_argument("--lam", type=float, default=0.06)
+    ap.add_argument(
+        "--lam",
+        type=float,
+        default=0.06,
+        help=f"SIGReg weight at batch {SIGREG_BATCH}, scaled by {SIGREG_BATCH} "
+        "/ --batch-size, since the SIGReg statistic grows with the batch",
+    )
     ap.add_argument(
         "--keep",
         type=float,
@@ -57,12 +67,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--num-local", type=int, default=4)
     ap.add_argument("--global-scale", type=float, nargs=2, default=(0.8, 1.0))
     ap.add_argument("--local-scale", type=float, nargs=2, default=(0.02, 0.4))
-    ap.add_argument("--ema", type=float, default=0.9998)
+    ap.add_argument(
+        "--ema",
+        type=float,
+        default=0.9998,
+        help="EMA decay, constant from the first step (lower it for short "
+        "smoke runs)",
+    )
     ap.add_argument(
         "--holdout",
         type=int,
         default=1024,
-        help="tubes kept out of training to watch for collapse",
+        help="tubes kept out of training to watch for collapse (0: none)",
     )
     ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--eval-every", type=int, default=1000)
@@ -74,6 +90,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="cuda" if torch.cuda.is_available() else "cpu",
     )
     ap.add_argument("--compile", action="store_true")
+    ap.add_argument(
+        "--checkpointing",
+        action="store_true",
+        help="recompute encoder activations in the backward pass (less memory)",
+    )
     return ap.parse_args(argv)
 
 
@@ -83,7 +104,7 @@ def config(args: argparse.Namespace) -> dict:
         k: list(v) if isinstance(v, tuple) else v
         for k, v in vars(args).items()
         if k not in UNRECORDED
-    } | {"run": str(args.run)}
+    } | {"run": str(args.run.resolve())}
 
 
 def param_groups(modules: list[torch.nn.Module], weight_decay: float) -> list:
@@ -105,20 +126,26 @@ def ema_state(encoder: torch.nn.Module, ema: ema_lib.Ema) -> dict:
 
 
 def holdout_clips(
-    tubes: np.ndarray, lengths: np.ndarray, index: np.ndarray
+    tubes: np.ndarray, lengths: np.ndarray, index: np.ndarray, batch_size: int
 ) -> torch.Tensor:
-    """uint8 (n, N_FRAMES, 3, side, side): evenly spaced frames per tube."""
+    """uint8 (n, N_FRAMES, 3, CROP, CROP) evenly spaced frames per tube.
+
+    Only whole batches of `batch_size` (or one batch, if fewer tubes) are
+    kept, since the SIGReg statistic depends on the batch size.
+    """
+    keep = len(index) // batch_size * batch_size or len(index)
     clips = []
-    for i in index:
+    for i in index[:keep]:
         n = int(lengths[i])
         pos = np.linspace(0, n - 1, augment.N_FRAMES).round().astype(int)
-        clips.append(np.asarray(tubes[i, :n])[pos])
+        clips.append(pretrain.centre(np.asarray(tubes[i, :n])[pos]))
     return torch.from_numpy(np.stack(clips))
 
 
 @torch.no_grad()
 def holdout_stats(
     encoder: torch.nn.Module,
+    ema: ema_lib.Ema,
     projector: torch.nn.Module,
     sigreg: torch.nn.Module,
     views: pretrain.ThermalViews,
@@ -128,7 +155,12 @@ def holdout_stats(
     batch_size: int,
     seed: int,
 ) -> dict:
-    """Loss terms and readout spread on the held-out clips, fixed draws."""
+    """Held-out loss terms and EMA readout spread, with fixed random draws.
+
+    The loss terms come from the trained encoder (projector in eval mode),
+    so they compare with the training ones; the spread comes from the EMA
+    encoder, which is what the snapshots hold.
+    """
     device = next(encoder.parameters()).device
     devices = [device] if device.type == "cuda" else []
     inv, sig, reads = [], [], []
@@ -141,7 +173,9 @@ def holdout_stats(
             )
             inv.append(parts.invariance.item())
             sig.append(parts.sigreg.item())
-            reads.append(parts.readout.float())
+            with ema.swapped():
+                read, _, _ = encoder(g, keep_per_frame=keeps[0], iid=True)
+            reads.append(read.float())
     return {
         "hold_inv": float(np.mean(inv)),
         "hold_sig": float(np.mean(sig)),
@@ -166,6 +200,14 @@ def main(argv: list[str] | None = None) -> None:
     hold = np.sort(rng.choice(usable, n_hold, replace=False))
     train_index = np.setdiff1d(usable, hold)
     print(f"{len(rows)} tubes: {len(train_index)} train, {n_hold} held out")
+    args.out.mkdir(parents=True, exist_ok=True)
+    cfg = config(args)
+    cfg_file = args.out / "config.json"
+    if cfg_file.exists() and json.loads(cfg_file.read_text()) != cfg:
+        raise SystemExit(
+            f"{args.out} holds a run with other settings; use another --out"
+        )
+    cfg_file.write_text(json.dumps(cfg, indent=1) + "\n")
 
     view_cfg = pretrain.Views(
         num_local=args.num_local,
@@ -176,7 +218,9 @@ def main(argv: list[str] | None = None) -> None:
         pretrain.keep_tokens(args.keep, view_cfg.global_size),
         pretrain.keep_tokens(args.keep, view_cfg.local_size),
     )
-    encoder = levjepa.build_encoder(args.size).to(device)
+    encoder = levjepa.build_encoder(
+        args.size, checkpointing=args.checkpointing
+    ).to(device)
     projector = levjepa.build_projector(encoder.embed_dim).to(device)
     sigreg = levjepa.build_sigreg().to(device)
     views = pretrain.ThermalViews(view_cfg).to(device)
@@ -186,10 +230,9 @@ def main(argv: list[str] | None = None) -> None:
         weight_decay=args.weight_decay,
         betas=(0.9, 0.95),
     )
-    ema = ema_lib.Ema(encoder.parameters(), args.ema)
+    ema = ema_lib.Ema(encoder.parameters(), args.ema, warmup=False)
+    lam = args.lam * SIGREG_BATCH / args.batch_size
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    cfg = config(args)
     step = 0
     last = args.out / "last.pt"
     if last.exists():
@@ -207,15 +250,22 @@ def main(argv: list[str] | None = None) -> None:
                 s.copy_(state["ema_encoder"][names[id(p)]])
         step = state["step"]
         print(f"resumed at step {step}")
-    (args.out / "config.json").write_text(json.dumps(cfg, indent=1) + "\n")
+    if step >= args.steps:
+        print(f"already done at step {step}")
+        return
+    # Draws after a resume differ from an uninterrupted run's, not repeat it.
+    draw_seed = zlib.crc32(f"{args.seed}:{step}".encode())
+    torch.manual_seed(draw_seed)
 
-    hold_clips = holdout_clips(tubes, lengths, hold)
+    hold_clips = (
+        holdout_clips(tubes, lengths, hold, args.batch_size) if n_hold else None
+    )
     run_encoder = torch.compile(encoder) if args.compile else encoder
     sampler = torch.utils.data.RandomSampler(
         train_index,
         replacement=True,
-        num_samples=max(0, args.steps - step) * args.batch_size,
-        generator=torch.Generator().manual_seed(args.seed + step),
+        num_samples=(args.steps - step) * args.batch_size,
+        generator=torch.Generator().manual_seed(draw_seed),
     )
     loader = torch.utils.data.DataLoader(
         pretrain.TubeClips(tubes, lengths, train_index),
@@ -224,6 +274,7 @@ def main(argv: list[str] | None = None) -> None:
         num_workers=args.workers,
         pin_memory=device.type == "cuda",
         drop_last=True,
+        generator=torch.Generator().manual_seed(draw_seed + 1),
     )
     autocast = torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
@@ -273,7 +324,7 @@ def main(argv: list[str] | None = None) -> None:
                     g_view,
                     l_views,
                     *keeps,
-                    args.lam,
+                    lam,
                 )
             opt.zero_grad(set_to_none=True)
             parts.total.backward()
@@ -294,18 +345,20 @@ def main(argv: list[str] | None = None) -> None:
                     "clips_per_s": seen / (now - tick),
                 }
                 tick, seen = now, 0
-            if step % args.eval_every == 0 or step == args.steps:
+            evaluate = step % args.eval_every == 0 or step == args.steps
+            if evaluate and hold_clips is not None:
                 encoder.eval()
                 projector.eval()
-                with ema.swapped(), autocast:
+                with autocast:
                     record |= {"step": step} | holdout_stats(
                         encoder,
+                        ema,
                         projector,
                         sigreg,
                         views,
                         hold_clips,
                         keeps,
-                        args.lam,
+                        lam,
                         args.batch_size,
                         args.seed,
                     )

@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tvac.models import augment
+from tvac.models import ema as ema_lib
 from tvac.models import levjepa
 from tvac.models import pretrain
 from tvac.models import vjepa
@@ -62,17 +63,31 @@ def test_official_test_tubes_are_refused():
         pretrain.pretraining_rows(tracks, np.array([0, 1]))
 
 
-def test_tube_clips_are_v3_frames_of_one_tube():
-    tubes = np.zeros((3, 10, 3, 8, 8), np.uint8)
-    tubes[1] = 7
+def test_tube_clips_are_the_centre_window_of_one_tube():
+    tubes = np.zeros((3, 10, 3, 56, 56), np.uint8)
+    tubes[1, :, :, 4:52, 4:52] = 7
     clips = pretrain.TubeClips(tubes, np.array([10, 4, 10]), np.array([1]))
     clip = clips[0]
-    assert clip.shape == (augment.N_FRAMES, 3, 8, 8)
+    assert clip.shape == (augment.N_FRAMES, 3, augment.CROP, augment.CROP)
     assert (clip == 7).all()
     with pytest.raises(ValueError, match="v3"):
         pretrain.TubeClips(tubes[:, :, 0], np.array([10] * 3), np.array([0]))
+    with pytest.raises(ValueError, match="narrower"):
+        pretrain.TubeClips(tubes[..., :40, :40], np.array([10] * 3), [0])
     with pytest.raises(ValueError, match="empty"):
         pretrain.TubeClips(tubes, np.array([10, 0, 10]), np.array([1]))
+
+
+def test_tube_clip_frames_follow_the_torch_seed():
+    tubes = np.zeros((1, 48, 3, 48, 48), np.uint8)
+    tubes[0] = np.arange(48, dtype=np.uint8)[:, None, None, None]
+    draws = []
+    for _ in range(2):
+        torch.manual_seed(3)
+        clips = pretrain.TubeClips(tubes, np.array([48]), np.array([0]))
+        draws.append(torch.stack([clips[0], clips[0]])[:, :, 0, 0, 0])
+    torch.testing.assert_close(draws[0], draws[1])
+    assert not torch.equal(draws[0][0], draws[0][1])
 
 
 def test_views_share_crops_over_frames_and_jitter_only_delta_t():
@@ -146,7 +161,7 @@ def test_loss_reaches_the_encoder():
 def test_checkpointed_blocks_match_plain_ones():
     torch.manual_seed(0)
     plain = levjepa.build_encoder("tiny")
-    ckpt = levjepa.build_encoder("tiny", trainable=True)
+    ckpt = levjepa.build_encoder("tiny", checkpointing=True)
     ckpt.load_state_dict(plain.state_dict())
     x = torch.randn(2, 4, 3, 32, 32)
     out = []
@@ -167,7 +182,7 @@ def _run(tmp_path: pathlib.Path, n: int = 24) -> pathlib.Path:
     np.save(run / "tube_len.npy", rng.integers(3, 8, n).astype(np.int16))
     np.save(
         run / "tubes.npy",
-        rng.integers(0, 256, (n, 8, 3, 20, 20), dtype=np.uint8),
+        rng.integers(0, 256, (n, 8, 3, 56, 56), dtype=np.uint8),
     )
     return run
 
@@ -200,6 +215,53 @@ def test_script_writes_snapshots_and_resumes(tmp_path):
     assert torch.load(out / "last.pt", weights_only=True)["step"] == 3
     log = [json.loads(line) for line in (out / "pretrain.log").open()]
     assert [r["step"] for r in log] == [1, 2, 3, 3]
+    script.main(_flags(run, out))
+    assert len((out / "pretrain.log").read_text().splitlines()) == 4
 
     with pytest.raises(SystemExit, match="other settings"):
         script.main(_flags(run, out, 3, "--lam", "0.1"))
+
+
+@needs_levjepa
+def test_script_refuses_other_settings_before_the_first_save(tmp_path):
+    script = _script()
+    run, out = _run(tmp_path), tmp_path / "out"
+    out.mkdir()
+    (out / "config.json").write_text(json.dumps({"steps": 99}))
+    with pytest.raises(SystemExit, match="other settings"):
+        script.main(_flags(run, out))
+    assert not (out / "pretrain.log").exists()
+
+
+@needs_levjepa
+def test_script_runs_without_held_out_tubes(tmp_path):
+    script = _script()
+    run, out = _run(tmp_path), tmp_path / "out"
+    script.main(_flags(run, out, 2, "--holdout", "0"))
+    log = [json.loads(line) for line in (out / "pretrain.log").open()]
+    assert [r["step"] for r in log] == [1, 2]
+    assert "hold_inv" not in log[-1]
+
+
+def test_holdout_keeps_whole_batches(tmp_path):
+    script = _script()
+    tubes = np.zeros((10, 6, 3, 56, 56), np.uint8)
+    lengths = np.full(10, 6)
+    shape = (augment.N_FRAMES, 3, augment.CROP, augment.CROP)
+    assert script.holdout_clips(tubes, lengths, np.arange(10), 4).shape == (
+        8,
+        *shape,
+    )
+    assert script.holdout_clips(tubes, lengths, np.arange(3), 4).shape == (
+        3,
+        *shape,
+    )
+
+
+def test_ema_without_warmup_uses_the_full_decay():
+    p = torch.nn.Parameter(torch.zeros(1))
+    ema = ema_lib.Ema([p], 0.9, warmup=False)
+    with torch.no_grad():
+        p.fill_(1.0)
+    ema.update(0)
+    torch.testing.assert_close(ema.shadow[0], torch.tensor([0.1]))

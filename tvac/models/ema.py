@@ -10,21 +10,28 @@ import torch
 class Ema:
     """Keeps an EMA shadow copy of a list of parameters.
 
-    The decay warms up as (1 + step) / (10 + step), capped at `decay`.
+    With `warmup` the decay warms up as (1 + step) / (10 + step), capped at
+    `decay`; without it the decay is `decay` from the first step.
     """
 
     def __init__(
-        self, params: Iterable[torch.nn.Parameter], decay: float = 0.999
+        self,
+        params: Iterable[torch.nn.Parameter],
+        decay: float = 0.999,
+        warmup: bool = True,
     ) -> None:
         """Initialises the shadow as a copy of `params`."""
         self.params = list(params)
         self.decay = decay
+        self.warmup = warmup
         self.shadow = [p.detach().clone() for p in self.params]
 
     @torch.no_grad()
     def update(self, step: int) -> None:
         """Moves the shadow towards the current parameters."""
-        d = min(self.decay, (1 + step) / (10 + step))
+        d = self.decay
+        if self.warmup:
+            d = min(d, (1 + step) / (10 + step))
         for s, p in zip(self.shadow, self.params, strict=True):
             s.lerp_(p.detach(), 1 - d)
 

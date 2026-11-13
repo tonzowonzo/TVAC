@@ -73,8 +73,22 @@ def pretraining_rows(tracks: pd.DataFrame, rows: np.ndarray) -> np.ndarray:
     return rows
 
 
+def centre(frames: np.ndarray) -> np.ndarray:
+    """The centre `augment.CROP` px of (..., side, side) frames.
+
+    That is the evaluation view's window, so pretraining sees animals at the
+    scale the fine-tune does.
+    """
+    lo = (frames.shape[-1] - augment.CROP) // 2
+    return frames[..., lo : lo + augment.CROP, lo : lo + augment.CROP]
+
+
 class TubeClips(torch.utils.data.Dataset):
-    """Training clips of v3 tubes: `N_FRAMES` frames, temporal jitter only."""
+    """Training clips of v3 tubes: `N_FRAMES` frames of the centre window.
+
+    Frames are drawn with the fine-tune's temporal jitter, from a generator
+    seeded per data-loader worker by torch, so a seeded loader repeats them.
+    """
 
     def __init__(
         self, tubes: np.ndarray, lengths: np.ndarray, index: np.ndarray
@@ -87,25 +101,31 @@ class TubeClips(torch.utils.data.Dataset):
             index: Rows of `tubes` in this dataset.
 
         Raises:
-            ValueError: If `tubes` are not three-channel or an indexed tube
-                is empty.
+            ValueError: If `tubes` are not three-channel, are narrower than
+                the centre window, or an indexed tube is empty.
         """
         if tubes.ndim != 5 or tubes.shape[2] != 3:
             raise ValueError(f"tubes have shape {tubes.shape}, not v3 tubes")
+        if tubes.shape[-1] < augment.CROP:
+            raise ValueError(f"tubes are narrower than {augment.CROP} px")
         if (lengths[index] < 1).any():
             raise ValueError("empty tubes in index; filter lengths > 0")
         self.tubes, self.lengths, self.index = tubes, lengths, index
+        self.rng: np.random.Generator | None = None
 
     def __len__(self) -> int:
         """Returns the number of tubes."""
         return len(self.index)
 
     def __getitem__(self, k: int) -> torch.Tensor:
-        """uint8 (N_FRAMES, 3, side, side)."""
+        """uint8 (N_FRAMES, 3, CROP, CROP)."""
+        if self.rng is None:
+            self.rng = np.random.default_rng(torch.initial_seed())
         i = self.index[k]
         n = int(self.lengths[i])
-        pos = augment.train_frames(n, np.random.default_rng())
-        return torch.from_numpy(np.ascontiguousarray(self.tubes[i, :n][pos]))
+        pos = augment.train_frames(n, self.rng)
+        clip = centre(np.asarray(self.tubes[i, :n])[pos])
+        return torch.from_numpy(np.ascontiguousarray(clip))
 
 
 class ThermalViews(nn.Module):
@@ -163,15 +183,19 @@ class ThermalViews(nn.Module):
         theta[:, 1, 1] = ch / h
         theta[:, 1, 2] = (y0 + ch / 2) / h * 2 - 1
         grid = F.affine_grid(theta, [n, c, size, size], align_corners=False)
-        frames = x.unsqueeze(0).expand(n_views, -1, -1, -1, -1, -1)
-        out = F.grid_sample(
-            frames.reshape(n * t, c, h, w),
-            grid.repeat_interleave(t, dim=0),
-            mode="bilinear",
-            padding_mode="border",
-            align_corners=False,
-        )
-        return out.view(n_views, b, t, c, size, size)
+        grid = grid.view(n_views, b, size, size, 2).repeat_interleave(t, dim=1)
+        frames = x.reshape(b * t, c, h, w)
+        out = [
+            F.grid_sample(
+                frames,
+                grid[v],
+                mode="bilinear",
+                padding_mode="border",
+                align_corners=False,
+            )
+            for v in range(n_views)
+        ]
+        return torch.stack(out).view(n_views, b, t, c, size, size)
 
     def _delta_t_jitter(self, x: torch.Tensor) -> torch.Tensor:
         n_views, b = x.shape[:2]
