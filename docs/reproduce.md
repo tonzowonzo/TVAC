@@ -193,3 +193,18 @@ uv run python scripts/build_ledger.py --data data --rules v2 \
 clips cover all but one v2 candidate) plus enough training-split clips to train the probe; the published run used
 17,309 clips (≈ 4 h on an RTX 3090). Pieces without features get no flips (`clip-animal-unverified`). The paths
 above are suggestions; the published research artefacts are listed in [labels.md](labels.md).
+
+## 7. LeVJEPA pretraining (experiment)
+
+Stage 0 of [levjepa_plan.md](levjepa_plan.md). The LeVJEPA model code is the pinned submodule `third_party/levjepa`
+(only its MIT `model.py` and `loss.py` are loaded).
+
+```bash
+uv run python scripts/pretrain_levjepa.py --run runs/v6 --out runs/levjepa_a
+uv run python scripts/pretrain_levjepa.py --run runs/v6 --out runs/levjepa_b --keep 0.25 --local-scale 0.1 0.5
+```
+
+It pretrains on the run's v3 training tubes without labels and refuses official-test tubes. `step_<N>.pt` holds the
+EMA encoder every `--save-every` steps; `pretrain.log` has the loss and, every `--eval-every` steps, the held-out
+tubes' loss and readout spread (falling towards 0 means collapse). Re-running with the same flags resumes from
+`last.pt`; other flags are refused there.
