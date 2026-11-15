@@ -53,3 +53,14 @@ def test_site_bootstrap_draws_whole_sites():
         drawn = sites[idx]
         for s in np.unique(drawn):
             assert (drawn == s).sum() % (sites == s).sum() == 0
+
+
+def test_interval_is_the_central_95_percent_ignoring_nan_resamples():
+    resamples = [np.array([i]) for i in range(101)]
+    assert metrics.interval(lambda i: float(i[0]), resamples) == pytest.approx(
+        (2.5, 97.5)
+    )
+    lo, hi = metrics.interval(
+        lambda i: float("nan") if i[0] > 50 else float(i[0]), resamples
+    )
+    assert (lo, hi) == pytest.approx((1.25, 48.75))

@@ -11,6 +11,7 @@ import pytest
 
 from tvac.data import classes
 from tvac.data import metadata
+from tvac.data import splits
 from tvac.evaluation import metrics
 from tvac.features import physics
 
@@ -152,6 +153,103 @@ def test_metadata_labels_score_every_track(tmp_path):
         100 * np.mean([2 / 3, 20 / 23, 1, 20 / 23])
     )
     assert out["conventions"]["labels"] == "metadata"
+
+
+def test_scores_come_with_camera_unit_intervals(tmp_path, capsys):
+    run = _run(tmp_path)
+    out = _evaluate(run, "--no-physics")
+    lo, hi = out["intervals"]["cacophony"]
+    assert 0 <= lo < out["scores"]["cacophony"] < hi <= 100
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    assert (preds["unit"] == preds["site"]).all()
+    assert (preds["tuned_on"] == "validation").all()
+
+    frozen = splits.official_test_camera_batches()
+    tracks = pd.read_parquet(run / "tracks.parquet")
+    official = (tracks["official"] == "test").to_numpy()
+    clips = np.array(sorted(frozen))[:: len(frozen) // official.sum()]
+    clips = clips[: official.sum()]
+    tracks.loc[official, "site"] = 0
+    tracks.loc[official, "clip"] = clips
+    tracks.to_parquet(run / "tracks.parquet")
+    out = _evaluate(run, "--no-physics")
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    assert (preds["site"] == 0).all()
+    batch = np.array([frozen[c] for c in preds["clip"]])
+    assert len(set(batch)) > 10 and (preds["unit"] == -1 - batch).all()
+    lo, hi = out["intervals"]["cacophony"]
+    assert 0 <= lo < out["scores"]["cacophony"] < hi <= 100
+
+    tracks.loc[official, "clip"] = clips[0]
+    tracks.to_parquet(run / "tracks.parquet")
+    out = _evaluate(run, "--no-physics")
+    assert np.isnan(out["intervals"]["cacophony"]).all()
+
+    tracks.loc[np.where(official)[0][0], "clip"] = -1
+    tracks.to_parquet(run / "tracks.parquet")
+    err = _refused(run, capsys, "--no-physics")
+    assert "outside the official test split's frozen camera batches" in err
+
+
+def test_clips_and_visits_are_scored(tmp_path, capsys):
+    run = _run(tmp_path)
+    out = _evaluate(run, "--no-physics")
+    for level in ("clip_scores", "visit_scores"):
+        s = out[level]["cacophony"]
+        assert (s["groups"], s["empty"]) == (43, 10)
+        assert s["recall"] == pytest.approx(100 * (0.5 + 10 / 13 + 1) / 3)
+        assert s["precision"] == pytest.approx(100 * (1 + 1 + 10 / 13) / 3)
+        assert s["empty_reported_empty"] == pytest.approx(100.0)
+        assert s["exactly_right"] == pytest.approx(100 * 35 / 43)
+
+    # Every test clip at one site: started five minutes apart they are one
+    # visit, twenty minutes apart one each. The 3 unlabelled tracks' clips
+    # chain too but are not scored.
+    tracks = pd.read_parquet(run / "tracks.parquet")
+    official = (tracks["official"] == "test").to_numpy()
+    tracks.loc[official, "site"] = 2000
+    tracks.to_parquet(run / "tracks.parquet")
+    feats = pd.read_parquet(run / "physics.parquet")
+    for gap, visits in ((300.0, 1), (1200.0, 40)):
+        feats["t"] = gap * np.arange(len(feats))
+        feats.to_parquet(run / "physics.parquet")
+        out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+        assert out["clip_scores"]["cacophony"]["groups"] == 40
+        s = out["visit_scores"]["cacophony"]
+        assert (s["groups"], s["empty"]) == (visits, 10 if visits > 1 else 0)
+        assert s["exactly_right"] == 100.0
+
+    feats.loc[np.where(official)[0][0], "t"] = np.nan
+    feats.to_parquet(run / "physics.parquet")
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert out["visit_scores"] == {}
+    assert "no visit scores: 1 tracks" in capsys.readouterr().out
+
+    feats["t"] = np.nan
+    feats.to_parquet(run / "physics.parquet")
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert out["visit_scores"] == {}
+    assert "no visit scores" not in capsys.readouterr().out
+    s = out["clip_scores"]["cacophony"]
+    assert (s["groups"], s["empty"]) == (40, 10)
+    assert (s["recall"], s["precision"], s["f1"]) == (100.0, 100.0, 100.0)
+    assert s["exactly_right"] == 100.0
+
+
+def test_compare_reproduces_evaluates_scores(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "compare_script", SCRIPT.parent / "compare.py"
+    )
+    compare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(compare)
+    run = _run(tmp_path, insects=4)
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5", "--our-split")
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    for split in ("cacophony", "ours"):
+        r = compare.compare(preds, preds, split)
+        assert r["recall"] == pytest.approx((out["scores"][split],) * 2)
+        assert r["f1"] == pytest.approx((out["macro_f1"][split],) * 2)
+        assert (r["only_a"], r["only_b"]) == (0, 0)
 
 
 def test_insect_tracks_are_left_out_of_cacophony_precision(tmp_path):

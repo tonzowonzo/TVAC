@@ -7,6 +7,19 @@ track in both splits can get two different calls. `--score-dev` and
 halves ("cacophony-dev" for choosing settings, "cacophony-heldout" for
 reporting once they are fixed).
 
+Each mean recall comes with a 95% interval from resampling camera units
+(`tvac.evaluation.cameras`: sites, with location 0 cut into clip-id batches)
+300 times; `scripts/compare.py` gives the paired interval between two runs.
+The batches stand in for location 0's cameras and make the interval up to
+15% too narrow, and a resample that misses a rare class averages over fewer
+classes (docs/results.md, "Intervals on the Cacophony split").
+
+Each split is also scored on what a camera user is told: the set of classes
+other than false-positive and insect called per clip and, when every clip
+has a start time, per visit, on the split's labelled tracks
+(`tvac.evaluation.clips`; docs/results.md, "Clip and visit level"). Visits
+chain every clip the split has calls for, labelled or not.
+
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
   python scripts/evaluate.py --run runs/v2 --checkpoint ft3 --our-split
@@ -23,7 +36,10 @@ import pandas as pd
 from tvac.data import classes
 from tvac.data import metadata
 from tvac.data import splits
+from tvac.evaluation import cameras
+from tvac.evaluation import clips
 from tvac.evaluation import metrics
+from tvac.evaluation import protocol
 from tvac.features import physics
 from tvac.fusion import fuse
 
@@ -304,8 +320,6 @@ def main() -> None:
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
-    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
-    insect = classes.CLASSES.index("insect")
     if donor_params is not None:
         params = donor_params
     else:
@@ -332,7 +346,10 @@ def main() -> None:
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
             demoted=demoted,
             **(
-                dict(classes=caco, insect_class=insect)
+                dict(
+                    classes=list(protocol.CACOPHONY),
+                    insect_class=protocol.INSECT,
+                )
                 if args.tune_on == "dev"
                 else {}
             ),
@@ -360,7 +377,17 @@ def main() -> None:
         )
 
     rows = test["rows"]
-    scores, precision, f1 = {}, {}, {}
+    official_test = splits.test_rows(tracks, "official")
+    try:
+        unit = cameras.site_units(meta["site"].to_numpy())
+        unit[official_test] = cameras.official_test_units(
+            meta["site"].to_numpy()[official_test],
+            meta["clip"].to_numpy()[official_test],
+        )
+    except ValueError as e:
+        ap.error(f"cannot assign camera units: {e}")
+    scores, intervals, precision, f1 = {}, {}, {}, {}
+    reported: dict[str, dict] = {"clips": {}, "visits": {}}
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -383,18 +410,28 @@ def main() -> None:
                     "label": y[r],
                     "pred": pred,
                     "site": meta["site"].to_numpy()[r],
+                    "clip": meta["clip"].to_numpy()[r],
+                    "unit": unit[r],
+                    "tuned_on": tuned_on,
                 }
             )
         )
-        m = y[r] >= 0
-        yt, pt = y[r][m], pred[m]
-        on_caco = name.startswith("cacophony")
-        if on_caco:
-            pt = metrics.fold_insect(pt, insect, fp)
-        cls = caco if on_caco else np.unique(yt)
+        yt, pt, cls, m = protocol.scored_calls(y[r], pred, name)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
+        # One camera unit, or none, gives no spread to resample.
+        intervals[name] = [float("nan")] * 2
+        if len(np.unique(unit[r][m])) > 1:
+            intervals[name] = [
+                100 * v
+                for v in metrics.interval(
+                    lambda i, yt=yt, pt=pt, cls=cls: metrics.mean_recall(
+                        yt[i], pt[i], classes=cls
+                    ),
+                    metrics.site_bootstrap(unit[r][m]),
+                )
+            ]
         # Insect tracks are left out of Cacophony's 16-class table.
-        ys, ps = (yt[yt != insect], pt[yt != insect]) if on_caco else (yt, pt)
+        ys, ps = protocol.without_insect_tracks(yt, pt, name)
         p_macro, _, f1_macro = metrics.macro_scores(ys, ps, classes=cls)
         precision[name], f1[name] = 100 * p_macro, 100 * f1_macro
         per_class = {
@@ -407,10 +444,12 @@ def main() -> None:
             for c in cls
             if (yt == c).any()
         }
+        lo, hi = intervals[name]
         print(
-            f"{name}: mean recall {scores[name]:.1f}, macro precision "
-            f"{precision[name]:.1f}, macro F1 {f1[name]:.1f} over "
-            f"{m.sum()} tracks"
+            f"{name}: mean recall {scores[name]:.1f} [{lo:.1f}, {hi:.1f}], "
+            f"macro precision {precision[name]:.1f}, macro F1 "
+            f"{f1[name]:.1f} over {m.sum()} tracks at "
+            f"{len(np.unique(unit[r][m]))} camera units"
         )
         print(
             "  recall    "
@@ -420,6 +459,23 @@ def main() -> None:
             "  precision "
             + "  ".join(f"{k}={v[1]:.0f}" for k, v in per_class.items())
         )
+        clip, start = (meta[c].to_numpy()[r] for c in ("clip", "t"))
+        groups = {"clips": clip[m]}
+        untimed = int((~np.isfinite(start.astype(float))).sum())
+        if not untimed:
+            groups["visits"] = clips.visit_ids(unit[r], clip, start)[m]
+        elif untimed < len(r):
+            print(f"  no visit scores: {untimed} tracks have no clip time")
+        for level, ids in groups.items():
+            s = clips.set_scores(ids, yt, pt, n_classes, [fp, protocol.INSECT])
+            reported[level][name] = s
+            print(
+                f"  {level} ({s['groups']}; {s['empty']} empty): recall "
+                f"{s['recall']:.1f}, precision {s['precision']:.1f}, F1 "
+                f"{s['f1']:.1f}; empty reported empty "
+                f"{s['empty_reported_empty']:.1f}%, class set right "
+                f"{s['exactly_right']:.1f}%"
+            )
     if "cacophony" in scores:
         print(
             f"Cacophony published {metrics.cacophony_mean():.1f}, "
@@ -433,6 +489,9 @@ def main() -> None:
             dict(
                 params=dataclasses.asdict(params),
                 scores=scores,
+                intervals=intervals,
+                clip_scores=reported["clips"],
+                visit_scores=reported["visits"],
                 macro_precision=precision,
                 macro_f1=f1,
                 conventions=dict(

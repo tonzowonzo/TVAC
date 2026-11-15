@@ -221,6 +221,22 @@ def training_pool(tracks: pd.DataFrame, pool: Pool) -> np.ndarray:
     return np.where(keep.to_numpy())[0]
 
 
+@functools.cache
+def official_test_camera_batches() -> Mapping[int, int]:
+    """Clip → camera batch for the official test split's location-0 clips.
+
+    Location 0 cut wherever consecutive test clip ids jump by more than
+    3,000 (`tvac.evaluation.cameras.camera_units` over every official-test
+    track): 15,253 clips in 76 batches, numbered by clip id.
+    """
+    name = "official_test_camera_batches.csv.gz"
+    with _split_file(name).open("rb") as f:
+        df = pd.read_csv(f, compression="gzip")
+    return types.MappingProxyType(
+        dict(zip(df["clip"].tolist(), df["batch"].tolist(), strict=True))
+    )
+
+
 TestSplit = Literal[
     "official", "official-dev", "official-heldout", "ours", "both"
 ]
