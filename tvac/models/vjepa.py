@@ -153,8 +153,70 @@ def pool_grid(t: torch.Tensor) -> torch.Tensor:
     return t.permute(0, 1, 3, 4, 2).reshape(b, -1, t.shape[2])
 
 
+def n_cells(n_frames: int, res: int = INPUT_RES) -> int:
+    """Pooled tokens per track: tubelets × (res / 32)² cells."""
+    return n_frames // TUBELET * (res // PATCH // POOL) ** 2
+
+
+def random_cells(
+    batch: int,
+    n_frames: int,
+    res: int,
+    keep: float,
+    device: torch.device | str,
+) -> torch.Tensor:
+    """Draws the pooled cells each track keeps, uniformly.
+
+    Args:
+        batch: Number of tracks.
+        n_frames: Frames per clip.
+        res: Encoder input resolution.
+        keep: Fraction of the track's cells to keep, in (0, 1].
+        device: Where to put the result.
+
+    Returns:
+        int64 (batch, k) cell indices in `pooled_tokens`'s order, ascending,
+        with k = round(keep × cells), at least 1.
+
+    Raises:
+        ValueError: If `keep` is not in (0, 1].
+    """
+    if not 0 < keep <= 1:
+        raise ValueError(f"keep must be in (0, 1], got {keep}")
+    n = n_cells(n_frames, res)
+    k = max(1, round(keep * n))
+    draw = torch.rand(batch, n, device=device).argsort(1)[:, :k]
+    return draw.sort(1).values
+
+
+def cell_patches(cells: torch.Tensor, grid: int) -> torch.Tensor:
+    """Encoder token indices of pooled cells.
+
+    Args:
+        cells: int64 (batch, k) cell indices, as from `random_cells`.
+        grid: Patches per side of the encoder's grid.
+
+    Returns:
+        int64 (batch, k · POOL²): each cell's patches, cell by cell.
+    """
+    side = grid // POOL
+    tubelet = cells // (side * side)
+    offsets = torch.arange(POOL, device=cells.device)
+    rows = (cells // side % side)[..., None] * POOL + offsets
+    cols = (cells % side)[..., None] * POOL + offsets
+    patches = (
+        tubelet[..., None, None] * grid * grid
+        + rows[..., :, None] * grid
+        + cols[..., None, :]
+    )
+    return patches.flatten(1)
+
+
 def pooled_tokens(
-    encoder: nn.Module, clips: torch.Tensor, res: int = INPUT_RES
+    encoder: nn.Module,
+    clips: torch.Tensor,
+    res: int = INPUT_RES,
+    cells: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Encodes clips and average-pools the patch grid 2×2.
 
@@ -162,14 +224,20 @@ def pooled_tokens(
         encoder: V-JEPA encoder.
         clips: uint8 crops, as for `input_clips`.
         res: Square input resolution; crops are resized bicubically.
+        cells: int64 (batch, k) pooled cells to keep, as from
+            `random_cells`; the encoder then only sees their patches.
 
     Returns:
         float32 (batch, frames / 2 · (res / 32)², dim) tokens, ordered by
-        tubelet, then row, then column.
+        tubelet, then row, then column; with `cells`, (batch, k, dim) in
+        the order of `cells`.
     """
     device = next(encoder.parameters()).device
     b, n_frames = clips.shape[:2]
     grid = res // PATCH
     x = input_clips(clips, res, device).transpose(1, 2)
-    t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
-    return pool_grid(t)
+    if cells is None:
+        t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
+        return pool_grid(t)
+    t = encoder(x, masks=cell_patches(cells.to(device), grid)).float()
+    return t.view(b, cells.shape[1], POOL * POOL, -1).mean(2)

@@ -32,6 +32,9 @@ class TrainConfig:
 
     `batch_size` and `planned_epochs` are for building the data loader and
     the cosine schedule length (steps per epoch × planned epochs).
+    `keep_tokens` is the fraction of each track's pooled cells the encoder
+    sees in a fine-tuning step, drawn afresh for every track and step
+    (`vjepa.random_cells`); 1 keeps them all. Evaluation always uses all.
     """
 
     batch_size: int = 16
@@ -49,6 +52,7 @@ class TrainConfig:
     planned_epochs: int = 4
     grad_clip: float = 1.0
     res: int = vjepa.INPUT_RES
+    keep_tokens: float = 1.0
 
 
 _PHASE = re.compile(r"lp1|ft([1-9][0-9]*)")
@@ -410,11 +414,16 @@ def train_steps(
             batch = next(batches)
             x, y = batch[0], batch[-1]
             phys = batch[1] if len(batch) == 3 else None
+            cells = None
+            if state.fine_tune and cfg.keep_tokens < 1:
+                cells = vjepa.random_cells(
+                    len(x), x.shape[1], cfg.res, cfg.keep_tokens, device
+                )
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
-                    tok = backbone.pooled_tokens(encoder, x, cfg.res)
-                logits = (
-                    head(tok) if phys is None else head(tok, phys.to(device))
+                    tok = backbone.pooled_tokens(encoder, x, cfg.res, cells)
+                logits = head(
+                    tok, None if phys is None else phys.to(device), cells
                 )
                 loss = loss_fn(logits.float(), y.to(device))
             (loss / cfg.accumulate).backward()

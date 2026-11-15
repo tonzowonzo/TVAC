@@ -260,3 +260,48 @@ def test_lineages_compare_by_setting_with_defaults_for_older_ones(tmp_path):
         "validation split",
         "predecessor",
     ]
+
+
+def test_keep_tokens_is_checked(tmp_path, monkeypatch, capsys):
+    base = ["--run", str(tmp_path), "--val", "none"]
+    ft = [*base, "--phase", "ft1"]
+    for value in ("0", "1.5", "-0.5"):
+        err = _refused(monkeypatch, capsys, *ft, "--keep-tokens", value)
+        assert "above 0 and at most 1" in err
+    err = _refused(
+        monkeypatch, capsys, *base, "--phase", "lp1", "--keep-tokens", "0.5"
+    )
+    assert "fine-tuning phases" in err
+    snapshot = tmp_path / "step_1.pt"
+    torch.save({"ema_encoder": {}, "config": {"size": "tiny"}}, snapshot)
+    err = _refused(
+        monkeypatch,
+        capsys,
+        *ft,
+        "--keep-tokens",
+        "0.5",
+        "--backbone",
+        "levjepa",
+        "--backbone-checkpoint",
+        str(snapshot),
+        "--inputs",
+        "v3",
+    )
+    assert "--backbone vjepa2.1" in err
+
+
+def test_a_partial_checkpoint_keeps_its_token_fraction(tmp_path):
+    script = _script()
+    args = argparse.Namespace(
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none"
+    )
+    (tmp_path / "ft1.pt").write_bytes(b"ft1")
+    whole = script.run_lineage(args, [tmp_path / "ft1.pt"])
+    assert whole["keep_tokens"] == 1.0
+    half = script.run_lineage(
+        argparse.Namespace(**vars(args), keep_tokens=0.5), [tmp_path / "ft1.pt"]
+    )
+    assert script.lineage_differences(whole, half) == ["--keep-tokens"]
+    older = {k: v for k, v in whole.items() if k != "keep_tokens"}
+    assert script.lineage_differences(older, whole) == []
+    assert script.lineage_differences(older, half) == ["--keep-tokens"]

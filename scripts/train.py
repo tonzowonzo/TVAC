@@ -118,6 +118,7 @@ def run_lineage(
         "settings": {k: str(getattr(args, k)) for k, _ in RECORDED_SETTINGS},
         "seed": args.seed,
         "val": args.val,
+        "keep_tokens": getattr(args, "keep_tokens", 1.0),
         "inputs": [
             [p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in inputs
         ],
@@ -130,15 +131,18 @@ def lineage_differences(
     """What two `run_lineage`s differ in: settings, then other entries.
 
     A setting a lineage lacks (it predates the setting) counts as the
-    setting's `RECORDED_SETTINGS` default.
+    setting's `RECORDED_SETTINGS` default, and a missing `keep_tokens` as 1.
     """
     defaults = {k: str(d) for k, d in RECORDED_SETTINGS}
     old = {**defaults, **saved.get("settings", {})}
     new = {**defaults, **lineage.get("settings", {})}
     names = {"inputs": "predecessor", "val": "validation split"}
-    return [
+    differs = [
         k for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)
-    ] + [
+    ]
+    if saved.get("keep_tokens", 1.0) != lineage.get("keep_tokens", 1.0):
+        differs.append("--keep-tokens")
+    return differs + [
         names.get(k, k)
         for k in ("seed", "val", "inputs")
         if saved.get(k) != lineage.get(k)
@@ -301,6 +305,16 @@ def main() -> None:
         "rescaled, and every phase of a run must keep the same --batch-size "
         "times --accumulate (32 in the published runs)",
     )
+    ap.add_argument(
+        "--keep-tokens",
+        type=float,
+        default=train.TrainConfig.keep_tokens,
+        help="fine-tuning phases, V-JEPA 2.1 only: fraction of each track's "
+        "pooled cells the encoder sees in a training step, drawn at random "
+        "per track and step (1: all, as published). Fewer is faster; "
+        "validation and predict.py always use all. Phases of a run may "
+        "differ in it",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument(
         "--save-every",
@@ -320,6 +334,12 @@ def main() -> None:
         ap.error("--save-every must be 0 or more")
     if args.batch_size < 1 or args.accumulate < 1:
         ap.error("--batch-size and --accumulate must be 1 or more")
+    if not 0 < args.keep_tokens <= 1:
+        ap.error("--keep-tokens must be above 0 and at most 1")
+    if args.keep_tokens < 1 and args.phase == "lp1":
+        ap.error("--keep-tokens is for fine-tuning phases; lp1 has no effect")
+    if args.keep_tokens < 1 and args.backbone != "vjepa2.1":
+        ap.error("--keep-tokens is for --backbone vjepa2.1")
     args.tracks_per_step = args.batch_size * args.accumulate
     args.weighted_batch = (
         args.batch_size
@@ -368,6 +388,7 @@ def main() -> None:
         planned_epochs=args.planned_epochs,
         batch_size=args.batch_size,
         accumulate=args.accumulate,
+        keep_tokens=args.keep_tokens,
     )
     geometry = augment.GEOMETRIES[args.inputs]
     try:
@@ -592,6 +613,7 @@ def main() -> None:
             source=args.source,
             tracks_per_step=args.tracks_per_step,
             weighted_batch=args.weighted_batch,
+            keep_tokens=args.keep_tokens,
         )
         partial.unlink(missing_ok=True)
         result = {

@@ -109,12 +109,17 @@ class TokenHead(nn.Module):
         return torch.where(none, missing, tok)
 
     def forward(
-        self, tokens: torch.Tensor, physics: torch.Tensor | None = None
+        self,
+        tokens: torch.Tensor,
+        physics: torch.Tensor | None = None,
+        cells: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Class logits (batch, n_classes) for tokens (batch, n, d_in).
 
         `physics` (batch, n_physics), with NaN for missing features, is
         required by a head built with `n_physics` > 0 and refused otherwise.
+        `cells` (batch, n), int64, says which of the track's `n_tokens`
+        positions the tokens are, when only some of them are given.
 
         Raises:
             ValueError: If `physics` is given to a head without a physics
@@ -125,7 +130,8 @@ class TokenHead(nn.Module):
                 "physics features must be passed exactly when the head has a "
                 f"physics token (n_physics={self.n_physics})"
             )
-        h = self.inp(tokens) + self.pos
+        pos = self.pos if cells is None else self.pos[0][cells]
+        h = self.inp(tokens) + pos
         if self.n_physics:
             h = torch.cat([h, self._physics_token(physics, len(h))], 1)
         h = self.enc(h)
