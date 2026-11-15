@@ -75,6 +75,7 @@ bootstrap), per sensor as well as overall.
 - **Split files** for the three new parts under `tvac/data/split_files/`, and the script that makes them.
 - **Training time.** A fine-tuning epoch is about 4.3 h per 172k tracks on a 3090; `--keep-tokens`
   ([reproduce.md](reproduce.md)) may cut it if it holds accuracy.
-- **Scoring:** camera-unit intervals and `compare.py` exist; the clip/visit metric is still to port.
+- **Scoring:** camera-unit intervals, `compare.py` and clip/visit scores exist; the frozen camera batches cover
+  LILA's official test split only, so new-test needs its own units.
 
 ## Amendments
