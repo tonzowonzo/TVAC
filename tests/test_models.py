@@ -38,6 +38,130 @@ def test_pooled_tokens_shape(tiny):
     assert vjepa.pooled_tokens(tiny, x, RES).shape == (2, N_TOKENS, 192)
 
 
+@pytest.mark.parametrize("checkpointed", [False, True])
+def test_kept_cells_are_the_whole_grids_tokens_when_all_are_kept(
+    tiny, checkpointed
+):
+    if checkpointed:
+        torch.manual_seed(0)
+        tiny = vjepa.build_encoder("tiny", trainable=True).eval()
+    x = torch.randint(0, 256, (2, augment.N_FRAMES, 48, 48), dtype=torch.uint8)
+    whole = vjepa.pooled_tokens(tiny, x, RES)
+    order = torch.stack([torch.randperm(N_TOKENS) for _ in range(2)])
+    kept = vjepa.pooled_tokens(tiny, x, RES, order)
+    index = order[..., None].expand(-1, -1, whole.shape[-1])
+    torch.testing.assert_close(kept, whole.gather(1, index), atol=1e-5, rtol=0)
+    half = vjepa.pooled_tokens(tiny, x, RES, order[:, : N_TOKENS // 2])
+    assert half.shape == (2, N_TOKENS // 2, 192)
+    assert not torch.allclose(half, kept[:, : N_TOKENS // 2], atol=1e-3)
+
+
+def test_random_cells_keeps_a_fraction_without_repeats():
+    assert vjepa.n_cells(augment.N_FRAMES, RES) == N_TOKENS
+    cells = vjepa.random_cells(4, augment.N_FRAMES, RES, 0.25, "cpu")
+    assert cells.shape == (4, N_TOKENS // 4)
+    assert (cells[:, 1:] > cells[:, :-1]).all()
+    assert cells.min() >= 0 and cells.max() < N_TOKENS
+    assert not torch.equal(cells[0], cells[1])
+    one = vjepa.random_cells(1, augment.N_FRAMES, RES, 1e-6, "cpu")
+    assert one.shape == (1, 1)
+    whole = vjepa.random_cells(1, augment.N_FRAMES, RES, 1.0, "cpu")
+    assert whole[0].tolist() == list(range(N_TOKENS))
+    for keep in (0.0, 1.5, float("nan")):
+        with pytest.raises(ValueError, match="keep must be"):
+            vjepa.random_cells(1, augment.N_FRAMES, RES, keep, "cpu")
+    draws = [
+        vjepa.random_cells(
+            2,
+            augment.N_FRAMES,
+            RES,
+            0.5,
+            "cpu",
+            torch.Generator().manual_seed(seed),
+        )
+        for seed in (3, 3, 4)
+    ]
+    assert torch.equal(draws[0], draws[1])
+    assert not torch.equal(draws[0], draws[2])
+
+
+def test_cell_patches_lists_each_cells_patches():
+    # A 4 x 4 patch grid pools to 2 x 2 cells per tubelet; cell 5 is tubelet
+    # 1, row 0, column 1.
+    patches = vjepa.cell_patches(torch.tensor([[0, 5]]), 4)
+    assert patches.tolist() == [[0, 1, 4, 5, 18, 19, 22, 23]]
+
+
+@pytest.mark.parametrize("grid", [4, 6, 14])
+def test_cell_patches_are_the_patches_pool_grid_averages(grid):
+    n_tubelets = 3
+    n_patches = n_tubelets * grid * grid
+    onehot = torch.eye(n_patches).view(1, n_tubelets, grid, grid, -1)
+    pooled = vjepa.pool_grid(onehot)[0]
+    cells = torch.arange(len(pooled))[None]
+    patches = vjepa.cell_patches(cells, grid).view(len(pooled), -1)
+    assert patches.shape[1] == vjepa.POOL**2
+    for cell, row in enumerate(pooled):
+        assert sorted(patches[cell].tolist()) == row.nonzero()[:, 0].tolist()
+
+
+def test_train_config_checks_the_token_fraction():
+    for keep in (0.0, -0.5, 1.5, float("nan")):
+        with pytest.raises(ValueError, match="keep_tokens must be"):
+            train.TrainConfig(keep_tokens=keep)
+    assert train.TrainConfig(keep_tokens=1.0).keep_tokens == 1.0
+
+
+def test_head_places_kept_tokens_by_their_cells():
+    torch.manual_seed(0)
+    h = head_lib.TokenHead(3, N_TOKENS, 192).eval()
+    nn.init.normal_(h.pos)
+    tokens = torch.randn(2, N_TOKENS, 192)
+    order = torch.stack([torch.randperm(N_TOKENS) for _ in range(2)])
+    moved = tokens.gather(1, order[..., None].expand(-1, -1, 192))
+    torch.testing.assert_close(
+        h(moved, cells=order), h(tokens), atol=1e-5, rtol=0
+    )
+    assert not torch.allclose(h(moved), h(tokens), atol=1e-3)
+    with pytest.raises(ValueError, match="do not match tokens"):
+        h(moved, cells=order[:, :-1])
+
+
+def test_fine_tuning_drops_tokens_and_the_probe_does_not(monkeypatch):
+    tubes, lengths, labels = _tubes(4)
+    cfg = train.TrainConfig(
+        res=RES, accumulate=1, warmup_steps=1, keep_tokens=0.25
+    )
+    seen = []
+    encode = vjepa.pooled_tokens
+
+    def spy(encoder, clips, res, cells=None):
+        tokens = encode(encoder, clips, res, cells)
+        seen.append((None if cells is None else cells.shape, tokens.shape[1]))
+        return tokens
+
+    monkeypatch.setattr(vjepa, "pooled_tokens", spy)
+    for fine_tune, kept in ((True, N_TOKENS // 4), (False, N_TOKENS)):
+        torch.manual_seed(0)
+        enc = vjepa.build_encoder("tiny", trainable=fine_tune)
+        h = head_lib.TokenHead(3, N_TOKENS, 192)
+        state = train.make_state(enc, h, cfg, fine_tune=fine_tune)
+        losses = []
+        _steps(
+            enc,
+            h,
+            _loader(tubes, lengths, labels),
+            state,
+            cfg,
+            2,
+            on_step=lambda step, loss, losses=losses: losses.append(loss),
+        )
+        assert all(np.isfinite(losses)) and state.step == 2
+        cells, n = seen[-1]
+        assert n == kept
+        assert cells == ((2, kept) if fine_tune else None)
+
+
 def test_eval_view_is_centre_crop_of_evenly_spaced_frames():
     tube = np.zeros((96, 64, 64), np.uint8)
     tube[:, 8, 8] = np.arange(96)
@@ -200,9 +324,12 @@ def test_skipped_sampler_continues_the_seeded_draw():
     assert len(skipped) == 14 and list(skipped) == draw[6:]
 
 
-def test_resumed_phase_matches_the_uninterrupted_run(tmp_path):
+@pytest.mark.parametrize("keep_tokens", [1.0, 0.5])
+def test_resumed_phase_matches_the_uninterrupted_run(tmp_path, keep_tokens):
     tubes, lengths, labels = _tubes()
-    cfg = train.TrainConfig(res=RES, warmup_steps=1, accumulate=1)
+    cfg = train.TrainConfig(
+        res=RES, warmup_steps=1, accumulate=1, keep_tokens=keep_tokens
+    )
 
     def fresh():
         torch.manual_seed(0)

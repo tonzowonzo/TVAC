@@ -75,7 +75,7 @@ def main() -> None:
                 f"{args.checkpoint} has a {d_in}-wide head; no encoder fits"
             )
         encoder = vjepa.build_encoder(sizes[0])
-    n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res)
     phys = None
     if "phys_center" in ckpt_head:
         feats = pd.read_parquet(args.run / "physics.parquet")

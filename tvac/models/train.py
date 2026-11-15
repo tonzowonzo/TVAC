@@ -32,6 +32,14 @@ class TrainConfig:
 
     `batch_size` and `planned_epochs` are for building the data loader and
     the cosine schedule length (steps per epoch × planned epochs).
+    `keep_tokens` is the fraction of each track's pooled cells the encoder
+    sees in a fine-tuning step, drawn afresh for every track and step
+    (`vjepa.random_cells`, seeded by `keep_seed` and the step, so a resumed
+    phase draws what the uninterrupted one would); 1 keeps them all.
+    Evaluation always uses all.
+
+    Raises:
+        ValueError: If `keep_tokens` is not in (0, 1].
     """
 
     batch_size: int = 16
@@ -49,6 +57,15 @@ class TrainConfig:
     planned_epochs: int = 4
     grad_clip: float = 1.0
     res: int = vjepa.INPUT_RES
+    keep_tokens: float = 1.0
+    keep_seed: int = 0
+
+    def __post_init__(self) -> None:
+        """Checks `keep_tokens`."""
+        if not 0 < self.keep_tokens <= 1:
+            raise ValueError(
+                f"keep_tokens must be in (0, 1], got {self.keep_tokens}"
+            )
 
 
 _PHASE = re.compile(r"lp1|ft([1-9][0-9]*)")
@@ -406,15 +423,26 @@ def train_steps(
         for g in state.optimizer.param_groups:
             g["lr"] = g["base_lr"] * scale
         total = 0.0
-        for _ in range(cfg.accumulate):
+        for part in range(cfg.accumulate):
             batch = next(batches)
             x, y = batch[0], batch[-1]
             phys = batch[1] if len(batch) == 3 else None
+            cells = None
+            if state.fine_tune and cfg.keep_tokens < 1:
+                draw = f"{cfg.keep_seed}:{state.step}:{part}".encode()
+                cells = vjepa.random_cells(
+                    len(x),
+                    x.shape[1],
+                    cfg.res,
+                    cfg.keep_tokens,
+                    device,
+                    torch.Generator().manual_seed(zlib.crc32(draw)),
+                )
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
-                    tok = backbone.pooled_tokens(encoder, x, cfg.res)
-                logits = (
-                    head(tok) if phys is None else head(tok, phys.to(device))
+                    tok = backbone.pooled_tokens(encoder, x, cfg.res, cells)
+                logits = head(
+                    tok, None if phys is None else phys.to(device), cells
                 )
                 loss = loss_fn(logits.float(), y.to(device))
             (loss / cfg.accumulate).backward()

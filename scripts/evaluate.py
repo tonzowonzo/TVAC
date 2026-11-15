@@ -153,6 +153,12 @@ def main() -> None:
     pretrained = (
         str(val["backbone_checkpoint"]) if "backbone_checkpoint" in val else ""
     )
+    kept = (
+        [float(k) for k in val["keep_tokens_phases"]]
+        if "keep_tokens_phases" in val
+        else []
+    )
+    keep_tokens = kept if any(k < 1 for k in kept) else None
     crop_info = args.run / "crop_rows.json"
     crop_meta = json.loads(crop_info.read_text()) if crop_info.exists() else {}
     input_source = crop_meta.get("source", "hdf5")
@@ -225,6 +231,12 @@ def main() -> None:
                 f"{args.params_from} was tuned on a model fine-tuned from "
                 f"{donor_conv.get('backbone_checkpoint') or 'no snapshot'}; "
                 f"this run's is from {pretrained or 'no snapshot'}"
+            )
+        if donor_conv.get("keep_tokens") != keep_tokens:
+            ap.error(
+                f"{args.params_from} was tuned on a model fine-tuned with "
+                f"--keep-tokens {donor_conv.get('keep_tokens') or 1} per "
+                f"phase; this run's phases kept {keep_tokens or 1}"
             )
         if donor_conv.get("input_source", "hdf5") != input_source:
             ap.error(
@@ -496,6 +508,7 @@ def main() -> None:
                     size=size,
                     backbone=encoder_kind,
                     backbone_checkpoint=pretrained,
+                    keep_tokens=keep_tokens,
                     input_source=input_source,
                     physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)

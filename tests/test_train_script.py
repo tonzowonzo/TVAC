@@ -74,7 +74,7 @@ def test_resume_phase_continues_from_the_partial_checkpoint(tmp_path):
     cfg = train.TrainConfig()
     partial = tmp_path / "ft2.partial.pt"
     args = argparse.Namespace(
-        **dict(script.RECORDED_SETTINGS), seed=0, val="none"
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none", keep_tokens=1.0
     )
     (tmp_path / "ft1.pt").write_bytes(b"ft1")
     lineage = script.run_lineage(args, [tmp_path / "ft1.pt"])
@@ -236,7 +236,7 @@ def test_the_weighted_loss_keeps_its_batch_size(tmp_path):
 def test_lineages_compare_by_setting_with_defaults_for_older_ones(tmp_path):
     script = _script()
     args = argparse.Namespace(
-        **dict(script.RECORDED_SETTINGS), seed=0, val="none"
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none", keep_tokens=1.0
     )
     (tmp_path / "ft1.pt").write_bytes(b"ft1")
     lineage = script.run_lineage(args, [tmp_path / "ft1.pt"])
@@ -260,3 +260,62 @@ def test_lineages_compare_by_setting_with_defaults_for_older_ones(tmp_path):
         "validation split",
         "predecessor",
     ]
+
+
+def test_keep_tokens_is_checked(tmp_path, monkeypatch, capsys):
+    base = ["--run", str(tmp_path), "--val", "none"]
+    ft = [*base, "--phase", "ft1"]
+    for value in ("0", "1.5", "-0.5", "nan"):
+        err = _refused(monkeypatch, capsys, *ft, "--keep-tokens", value)
+        assert "above 0 and at most 1" in err
+    err = _refused(
+        monkeypatch, capsys, *base, "--phase", "lp1", "--keep-tokens", "0.5"
+    )
+    assert "fine-tuning phases" in err
+    err = _refused(
+        monkeypatch,
+        capsys,
+        *ft,
+        "--keep-tokens",
+        "0.5",
+        "--backbone",
+        "levjepa",
+    )
+    assert "--backbone vjepa2.1" in err
+
+
+def test_a_partial_checkpoint_keeps_its_token_fraction(tmp_path):
+    script = _script()
+    args = argparse.Namespace(
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none", keep_tokens=1.0
+    )
+    (tmp_path / "ft1.pt").write_bytes(b"ft1")
+    whole = script.run_lineage(args, [tmp_path / "ft1.pt"])
+    half = script.run_lineage(
+        argparse.Namespace(**{**vars(args), "keep_tokens": 0.5}),
+        [tmp_path / "ft1.pt"],
+    )
+    assert script.lineage_differences(whole, half) == [
+        "--keep-tokens (1 there)"
+    ]
+    assert script.lineage_differences(half, whole) == [
+        "--keep-tokens (0.5 there)"
+    ]
+    older = {k: v for k, v in whole.items() if k != "keep_tokens"}
+    assert script.lineage_differences(older, whole) == []
+    assert script.lineage_differences(older, half) == [
+        "--keep-tokens (1 there)"
+    ]
+
+
+def test_each_phase_records_the_token_fractions_so_far(tmp_path):
+    script = _script()
+    assert script.kept_by_phase(None, 1, 0.5) == [0.5]
+    np.savez(tmp_path / "lp1.npz", keep_tokens_phases=np.array([]))
+    np.savez(tmp_path / "ft1.npz", keep_tokens_phases=np.array([0.5]))
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    lp1, ft1 = np.load(tmp_path / "lp1.npz"), np.load(tmp_path / "ft1.npz")
+    old = np.load(tmp_path / "old.npz")
+    assert script.kept_by_phase(lp1, 1, 0.25) == [0.25]
+    assert script.kept_by_phase(ft1, 2, 1.0) == [0.5, 1.0]
+    assert script.kept_by_phase(old, 3, 0.5) == [1.0, 1.0, 0.5]
