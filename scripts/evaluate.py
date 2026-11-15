@@ -14,6 +14,12 @@ The batches stand in for location 0's cameras and make the interval up to
 15% too narrow, and a resample that misses a rare class averages over fewer
 classes (docs/results.md, "Intervals on the Cacophony split").
 
+Each split is also scored on what a camera user is told: the set of classes
+other than false-positive and insect called per clip and, when every clip
+has a start time, per visit, on the split's labelled tracks
+(`tvac.evaluation.clips`; docs/results.md, "Clip and visit level"). Visits
+chain every clip the split has calls for, labelled or not.
+
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
   python scripts/evaluate.py --run runs/v2 --checkpoint ft3 --our-split
@@ -31,6 +37,7 @@ from tvac.data import classes
 from tvac.data import metadata
 from tvac.data import splits
 from tvac.evaluation import cameras
+from tvac.evaluation import clips
 from tvac.evaluation import metrics
 from tvac.evaluation import protocol
 from tvac.features import physics
@@ -368,6 +375,7 @@ def main() -> None:
     except ValueError as e:
         ap.error(f"cannot assign camera units: {e}")
     scores, intervals, precision, f1 = {}, {}, {}, {}
+    reported: dict[str, dict] = {"clips": {}, "visits": {}}
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -439,6 +447,23 @@ def main() -> None:
             "  precision "
             + "  ".join(f"{k}={v[1]:.0f}" for k, v in per_class.items())
         )
+        clip, start = (meta[c].to_numpy()[r] for c in ("clip", "t"))
+        groups = {"clips": clip[m]}
+        untimed = int((~np.isfinite(start.astype(float))).sum())
+        if not untimed:
+            groups["visits"] = clips.visit_ids(unit[r], clip, start)[m]
+        elif untimed < len(r):
+            print(f"  no visit scores: {untimed} tracks have no clip time")
+        for level, ids in groups.items():
+            s = clips.set_scores(ids, yt, pt, n_classes, [fp, protocol.INSECT])
+            reported[level][name] = s
+            print(
+                f"  {level} ({s['groups']}; {s['empty']} empty): recall "
+                f"{s['recall']:.1f}, precision {s['precision']:.1f}, F1 "
+                f"{s['f1']:.1f}; empty reported empty "
+                f"{s['empty_reported_empty']:.1f}%, class set right "
+                f"{s['exactly_right']:.1f}%"
+            )
     if "cacophony" in scores:
         print(
             f"Cacophony published {metrics.cacophony_mean():.1f}, "
@@ -453,6 +478,8 @@ def main() -> None:
                 params=dataclasses.asdict(params),
                 scores=scores,
                 intervals=intervals,
+                clip_scores=reported["clips"],
+                visit_scores=reported["visits"],
                 macro_precision=precision,
                 macro_f1=f1,
                 conventions=dict(

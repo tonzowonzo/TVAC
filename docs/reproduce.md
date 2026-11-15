@@ -107,8 +107,12 @@ Cacophony split's 76 batches are frozen in `split_files/official_test_camera_bat
 for location 0's cameras and make the interval up to 15% too narrow, and a resample that misses a rare class averages
 over fewer classes ([results.md](results.md#intervals-on-the-cacophony-split)). To compare two runs, use the paired
 interval of `scripts/compare.py <run a>/<checkpoint>_preds.parquet <run b>/<checkpoint>_preds.parquet`, which
-resamples the same units for both, on the labelled tracks both scored (`--resamples` for more than 300). It tunes and
-scores on the label
+resamples the same units for both, on the labelled tracks both scored (`--resamples` for more than 300). Each split
+also gets clip-level scores, and visit-level ones when every clip has a start time (`clip_scores`, `visit_scores`):
+the set of classes other than false-positive and insect called on a clip's or visit's labelled tracks against the set
+among their labels, as recall, precision and F1 per class averaged over the classes that occur, the share of empty
+clips reported empty, and the share whose class set is exactly right (`tvac.evaluation.clips`;
+[results.md](results.md#clip-and-visit-level)). `evaluate.py` tunes and scores on the label
 column chosen with `--labels`
 (default: the labels the model trained on, which `train.py` records; unlabelled
 validation tracks are left out of tuning, unlabelled test tracks take part in
