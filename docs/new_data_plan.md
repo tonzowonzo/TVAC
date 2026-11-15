@@ -1,9 +1,8 @@
 # New Cacophony data: plan
 
-Status: **draft**, written before any new data has been seen. Fix it (merge) before the data arrives; later changes
-go in [Amendments](#amendments) with a date and a reason, made before the result they could affect has been seen.
-What the data will contain is not known yet, so the first section is what to ask for and the rest states its
-assumptions.
+Status: fixed on 15 November 2026, before any new data has been seen. Later changes go in
+[Amendments](#amendments) with a date and a reason, made before the result they could affect has been seen. What the
+data will contain is not known yet, so the first section is what to ask for and the rest states its assumptions.
 
 ## Ask Cacophony for
 
