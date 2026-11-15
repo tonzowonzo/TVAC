@@ -209,8 +209,8 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 ## Open threads
 
 - Port the clip/visit metric ([results.md](results.md)) into TVAC. The location-0 camera batches are in
-  `tvac.evaluation.cameras`: `evaluate.py` prints each score's interval over them and `scripts/compare.py` the paired
-  interval between two runs.
+  `tvac.evaluation.cameras`: `evaluate.py` prints each mean recall's interval over them and `scripts/compare.py` the
+  paired interval between two runs.
 - Per-class decision biases in `fuse`, fitted on validation (on the dev half for v6, which has no validation set).
 - A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
   against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused

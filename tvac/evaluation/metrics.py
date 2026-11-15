@@ -182,5 +182,4 @@ def paired_delta(
     Returns:
         (2.5th, 97.5th) percentiles, ignoring NaN resamples.
     """
-    d = [stat(i) - other(i) for i in resamples]
-    return float(np.nanpercentile(d, 2.5)), float(np.nanpercentile(d, 97.5))
+    return interval(lambda i: stat(i) - other(i), resamples)

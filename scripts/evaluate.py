@@ -10,6 +10,9 @@ reporting once they are fixed).
 Each mean recall comes with a 95% interval from resampling camera units
 (`tvac.evaluation.cameras`: sites, with location 0 cut into clip-id batches)
 300 times; `scripts/compare.py` gives the paired interval between two runs.
+The batches stand in for location 0's cameras and make the interval up to
+15% too narrow, and a resample that misses a rare class averages over fewer
+classes (docs/results.md, "Intervals on the Cacophony split").
 
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
@@ -355,12 +358,15 @@ def main() -> None:
         )
 
     rows = test["rows"]
-    # Location 0's batches are those of the whole official test split.
-    unit = meta["site"].to_numpy().astype(np.int64)
     official_test = splits.test_rows(tracks, "official")
-    unit[official_test] = cameras.camera_units(
-        unit[official_test], meta["clip"].to_numpy()[official_test]
-    )
+    try:
+        unit = cameras.site_units(meta["site"].to_numpy())
+        unit[official_test] = cameras.official_test_units(
+            meta["site"].to_numpy()[official_test],
+            meta["clip"].to_numpy()[official_test],
+        )
+    except ValueError as e:
+        ap.error(f"cannot assign camera units: {e}")
     scores, intervals, precision, f1 = {}, {}, {}, {}
     out = []
     for split in splits_to_score:
@@ -386,21 +392,24 @@ def main() -> None:
                     "site": meta["site"].to_numpy()[r],
                     "clip": meta["clip"].to_numpy()[r],
                     "unit": unit[r],
+                    "tuned_on": tuned_on,
                 }
             )
         )
         yt, pt, cls, m = protocol.scored_calls(y[r], pred, name)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
-        resamples = metrics.site_bootstrap(unit[r][m])
-        intervals[name] = [
-            100 * v
-            for v in metrics.interval(
-                lambda i, yt=yt, pt=pt, cls=cls: metrics.mean_recall(
-                    yt[i], pt[i], classes=cls
-                ),
-                resamples,
-            )
-        ]
+        # One camera unit, or none, gives no spread to resample.
+        intervals[name] = [float("nan")] * 2
+        if len(np.unique(unit[r][m])) > 1:
+            intervals[name] = [
+                100 * v
+                for v in metrics.interval(
+                    lambda i, yt=yt, pt=pt, cls=cls: metrics.mean_recall(
+                        yt[i], pt[i], classes=cls
+                    ),
+                    metrics.site_bootstrap(unit[r][m]),
+                )
+            ]
         # Insect tracks are left out of Cacophony's 16-class table.
         ys, ps = protocol.without_insect_tracks(yt, pt, name)
         p_macro, _, f1_macro = metrics.macro_scores(ys, ps, classes=cls)
