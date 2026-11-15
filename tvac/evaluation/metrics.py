@@ -148,6 +148,25 @@ def site_bootstrap(
     ]
 
 
+def interval(
+    stat: Callable[[np.ndarray], float], resamples: list[np.ndarray]
+) -> tuple[float, float]:
+    """95% interval of `stat` over resamples.
+
+    Args:
+        stat: Score on a resample's row indices.
+        resamples: Output of `site_bootstrap`.
+
+    Returns:
+        (2.5th, 97.5th) percentiles, ignoring NaN resamples.
+    """
+    values = [stat(i) for i in resamples]
+    return (
+        float(np.nanpercentile(values, 2.5)),
+        float(np.nanpercentile(values, 97.5)),
+    )
+
+
 def paired_delta(
     stat: Callable[[np.ndarray], float],
     other: Callable[[np.ndarray], float],
@@ -163,5 +182,4 @@ def paired_delta(
     Returns:
         (2.5th, 97.5th) percentiles, ignoring NaN resamples.
     """
-    d = [stat(i) - other(i) for i in resamples]
-    return float(np.nanpercentile(d, 2.5)), float(np.nanpercentile(d, 97.5))
+    return interval(lambda i: stat(i) - other(i), resamples)
