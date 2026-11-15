@@ -164,6 +164,7 @@ def random_cells(
     res: int,
     keep: float,
     device: torch.device | str,
+    generator: torch.Generator | None = None,
 ) -> torch.Tensor:
     """Draws the pooled cells each track keeps, uniformly.
 
@@ -173,6 +174,7 @@ def random_cells(
         res: Encoder input resolution.
         keep: Fraction of the track's cells to keep, in (0, 1].
         device: Where to put the result.
+        generator: CPU generator to draw from (default: the global one).
 
     Returns:
         int64 (batch, k) cell indices in `pooled_tokens`'s order, ascending,
@@ -185,8 +187,8 @@ def random_cells(
         raise ValueError(f"keep must be in (0, 1], got {keep}")
     n = n_cells(n_frames, res)
     k = max(1, round(keep * n))
-    draw = torch.rand(batch, n, device=device).argsort(1)[:, :k]
-    return draw.sort(1).values
+    draw = torch.rand(batch, n, generator=generator).argsort(1)[:, :k]
+    return draw.sort(1).values.to(device)
 
 
 def cell_patches(cells: torch.Tensor, grid: int) -> torch.Tensor:

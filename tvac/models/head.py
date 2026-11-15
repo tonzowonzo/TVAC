@@ -123,12 +123,18 @@ class TokenHead(nn.Module):
 
         Raises:
             ValueError: If `physics` is given to a head without a physics
-                token, or missing for one with it.
+                token, or missing for one with it, or `cells` does not hold
+                one position per token.
         """
         if bool(self.n_physics) != (physics is not None):
             raise ValueError(
                 "physics features must be passed exactly when the head has a "
                 f"physics token (n_physics={self.n_physics})"
+            )
+        if cells is not None and cells.shape != tokens.shape[:2]:
+            raise ValueError(
+                f"cells {tuple(cells.shape)} do not match tokens "
+                f"{tuple(tokens.shape[:2])}"
             )
         pos = self.pos if cells is None else self.pos[0][cells]
         h = self.inp(tokens) + pos

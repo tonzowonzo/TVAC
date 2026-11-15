@@ -344,6 +344,32 @@ def test_params_from_refuses_another_backbone(tmp_path, capsys):
     assert "levjepa encoder; this run is vjepa2.1" in " ".join(err.split())
 
 
+def test_params_from_refuses_other_token_fractions(tmp_path, capsys):
+    validated, final = _two_runs(tmp_path)
+
+    def fine_tuned_on_half(run):
+        record = dict(np.load(run / "ft1_val_probs.npz"))
+        np.savez(
+            run / "ft1_val_probs.npz",
+            **record,
+            keep_tokens_phases=np.array([0.5]),
+        )
+
+    fine_tuned_on_half(final)
+    out = _evaluate(validated, "--no-physics")
+    assert out["conventions"]["keep_tokens"] is None
+    donor = str(validated / "ft1_scores.json")
+    err = _refused(final, capsys, "--no-physics", "--params-from", donor)
+    assert "--keep-tokens 1 per phase; this run's phases kept [0.5]" in (
+        " ".join(err.split())
+    )
+    fine_tuned_on_half(validated)
+    out = _evaluate(validated, "--no-physics")
+    assert out["conventions"]["keep_tokens"] == [0.5]
+    out = _evaluate(final, "--no-physics", "--params-from", donor)
+    assert out["conventions"]["keep_tokens"] == [0.5]
+
+
 def test_params_from_refuses_another_pretrained_encoder(tmp_path, capsys):
     validated, final = _two_runs(tmp_path)
     _evaluate(validated, "--no-physics")

@@ -179,9 +179,11 @@ same product (32 tracks per optimiser step in the published runs). With `--loss 
 two can differ between phases. With `--loss weighted` the class weights are averaged per forward pass, so another
 batch size is another recipe, and every phase must keep the batch size too.
 
-`--keep-tokens F` (fine-tuning phases, V-JEPA 2.1 only) shows the encoder a random fraction F of each track's 784
-pooled cells in every training step, which is faster; validation and `predict.py` always use all of them. Phases may
-differ in it, so a run can drop tokens in ft1 and train ft2 on all of them. It is not part of any published recipe.
+`--keep-tokens F` (fine-tuning phases, V-JEPA 2.1 only) shows the encoder a random fraction F of each track's pooled
+cells in every training step, which is faster; validation and `predict.py` always use all of them, so a phase's
+validation score is on more tokens than it trained on. Phases may differ in it, so a run can drop tokens in ft1 and
+train ft2 on all of them; each phase records the fractions so far, and `evaluate.py` lists them in its conventions
+and refuses `--params-from` a run with others. It is not part of any published recipe.
 
 ## 6. Label ledger
 

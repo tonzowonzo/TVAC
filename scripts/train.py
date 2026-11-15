@@ -118,7 +118,7 @@ def run_lineage(
         "settings": {k: str(getattr(args, k)) for k, _ in RECORDED_SETTINGS},
         "seed": args.seed,
         "val": args.val,
-        "keep_tokens": getattr(args, "keep_tokens", 1.0),
+        "keep_tokens": args.keep_tokens,
         "inputs": [
             [p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in inputs
         ],
@@ -140,13 +140,34 @@ def lineage_differences(
     differs = [
         k for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)
     ]
-    if saved.get("keep_tokens", 1.0) != lineage.get("keep_tokens", 1.0):
-        differs.append("--keep-tokens")
+    kept = saved.get("keep_tokens", 1.0)
+    if kept != lineage.get("keep_tokens", 1.0):
+        differs.append(f"--keep-tokens ({kept:g} there)")
     return differs + [
         names.get(k, k)
         for k in ("seed", "val", "inputs")
         if saved.get(k) != lineage.get(k)
     ]
+
+
+def kept_by_phase(record: Any | None, epoch: int, keep: float) -> list[float]:
+    """Token fractions of fine-tuning phases 1 to `epoch`.
+
+    Args:
+        record: The previous phase's `*_val_probs.npz`, if any.
+        epoch: This phase's fine-tuning epoch.
+        keep: This phase's `--keep-tokens`.
+
+    Returns:
+        The fractions the record lists for the earlier phases, 1 for any it
+        does not list (it predates the setting), then `keep`.
+    """
+    earlier = (
+        [float(k) for k in record["keep_tokens_phases"]]
+        if record is not None and "keep_tokens_phases" in record
+        else []
+    )[: epoch - 1]
+    return [1.0] * (epoch - 1 - len(earlier)) + earlier + [keep]
 
 
 def resume_phase(
@@ -337,7 +358,10 @@ def main() -> None:
     if not 0 < args.keep_tokens <= 1:
         ap.error("--keep-tokens must be above 0 and at most 1")
     if args.keep_tokens < 1 and args.phase == "lp1":
-        ap.error("--keep-tokens is for fine-tuning phases; lp1 has no effect")
+        ap.error(
+            "--keep-tokens is for fine-tuning phases; lp1 does not train the "
+            "encoder"
+        )
     if args.keep_tokens < 1 and args.backbone != "vjepa2.1":
         ap.error("--keep-tokens is for --backbone vjepa2.1")
     args.tracks_per_step = args.batch_size * args.accumulate
@@ -389,6 +413,7 @@ def main() -> None:
         batch_size=args.batch_size,
         accumulate=args.accumulate,
         keep_tokens=args.keep_tokens,
+        keep_seed=train.phase_seed(args.seed, args.phase),
     )
     geometry = augment.GEOMETRIES[args.inputs]
     try:
@@ -410,6 +435,7 @@ def main() -> None:
     sites = tracks["site"].to_numpy()[rows]
     is_val = splits.val_mask(tracks, rows, args.val)
     previous = "lp1" if args.phase == "ft1" else f"ft{epoch - 1}"
+    kept: list[float] = []
     if fine_tune:
         previous_val = args.run / f"{previous}_val_probs.npz"
         if not previous_val.exists():
@@ -435,6 +461,13 @@ def main() -> None:
                     f"{previous} used {', '.join(changed)}, which this code "
                     "no longer trains with; re-run from lp1"
                 )
+            kept = kept_by_phase(z, epoch, args.keep_tokens)
+        if len(kept) > 1 and kept[-2] != kept[-1]:
+            print(
+                f"note: {previous} kept {kept[-2]:g} of each track's tokens; "
+                f"this phase keeps {kept[-1]:g}",
+                file=sys.stderr,
+            )
     labelled = labels >= 0
     if not labelled.all():
         print(
@@ -448,7 +481,7 @@ def main() -> None:
     else:
         encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
-    n_tokens = augment.N_FRAMES // vjepa.TUBELET * (cfg.res // 32) ** 2
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res)
     phys = None
     if args.physics_token:
         feats = pd.read_parquet(args.run / "physics.parquet")
@@ -613,7 +646,7 @@ def main() -> None:
             source=args.source,
             tracks_per_step=args.tracks_per_step,
             weighted_batch=args.weighted_batch,
-            keep_tokens=args.keep_tokens,
+            keep_tokens_phases=np.array(kept, dtype=float),
         )
         partial.unlink(missing_ok=True)
         result = {
@@ -623,6 +656,7 @@ def main() -> None:
             "labels": args.labels,
             "inputs": args.inputs,
             "loss": args.loss,
+            "keep_tokens": args.keep_tokens,
             "val_mean_recall": score,
         }
         print(json.dumps(result), file=log, flush=True)
