@@ -15,8 +15,10 @@ The batches stand in for location 0's cameras and make the interval up to
 classes (docs/results.md, "Intervals on the Cacophony split").
 
 Each split is also scored on what a camera user is told: the set of classes
-called per clip and, when the clips have start times, per visit
-(`tvac.evaluation.clips`; docs/results.md, "Clip and visit level").
+other than false-positive and insect called per clip and, when every clip
+has a start time, per visit, on the split's labelled tracks
+(`tvac.evaluation.clips`; docs/results.md, "Clip and visit level"). Visits
+chain every clip the split has calls for, labelled or not.
 
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
@@ -445,10 +447,13 @@ def main() -> None:
             "  precision "
             + "  ".join(f"{k}={v[1]:.0f}" for k, v in per_class.items())
         )
-        clip, start = (meta[c].to_numpy()[r][m] for c in ("clip", "t"))
-        groups = {"clips": clip}
-        if np.isfinite(start.astype(float)).any():
-            groups["visits"] = clips.visit_ids(unit[r][m], clip, start)
+        clip, start = (meta[c].to_numpy()[r] for c in ("clip", "t"))
+        groups = {"clips": clip[m]}
+        untimed = int((~np.isfinite(start.astype(float))).sum())
+        if not untimed:
+            groups["visits"] = clips.visit_ids(unit[r], clip, start)[m]
+        elif untimed < len(r):
+            print(f"  no visit scores: {untimed} tracks have no clip time")
         for level, ids in groups.items():
             s = clips.set_scores(ids, yt, pt, n_classes, [fp, protocol.INSECT])
             reported[level][name] = s

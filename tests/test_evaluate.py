@@ -191,7 +191,7 @@ def test_scores_come_with_camera_unit_intervals(tmp_path, capsys):
     assert "outside the official test split's frozen camera batches" in err
 
 
-def test_clips_and_visits_are_scored(tmp_path):
+def test_clips_and_visits_are_scored(tmp_path, capsys):
     run = _run(tmp_path)
     out = _evaluate(run, "--no-physics")
     for level in ("clip_scores", "visit_scores"):
@@ -202,11 +202,34 @@ def test_clips_and_visits_are_scored(tmp_path):
         assert s["empty_reported_empty"] == pytest.approx(100.0)
         assert s["exactly_right"] == pytest.approx(100 * 35 / 43)
 
+    # Every test clip at one site: started five minutes apart they are one
+    # visit, twenty minutes apart one each. The 3 unlabelled tracks' clips
+    # chain too but are not scored.
+    tracks = pd.read_parquet(run / "tracks.parquet")
+    official = (tracks["official"] == "test").to_numpy()
+    tracks.loc[official, "site"] = 2000
+    tracks.to_parquet(run / "tracks.parquet")
     feats = pd.read_parquet(run / "physics.parquet")
+    for gap, visits in ((300.0, 1), (1200.0, 40)):
+        feats["t"] = gap * np.arange(len(feats))
+        feats.to_parquet(run / "physics.parquet")
+        out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+        assert out["clip_scores"]["cacophony"]["groups"] == 40
+        s = out["visit_scores"]["cacophony"]
+        assert (s["groups"], s["empty"]) == (visits, 10 if visits > 1 else 0)
+        assert s["exactly_right"] == 100.0
+
+    feats.loc[np.where(official)[0][0], "t"] = np.nan
+    feats.to_parquet(run / "physics.parquet")
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert out["visit_scores"] == {}
+    assert "no visit scores: 1 tracks" in capsys.readouterr().out
+
     feats["t"] = np.nan
     feats.to_parquet(run / "physics.parquet")
     out = _evaluate(run, "--no-physics", "--labels", "hdf5")
     assert out["visit_scores"] == {}
+    assert "no visit scores" not in capsys.readouterr().out
     s = out["clip_scores"]["cacophony"]
     assert (s["groups"], s["empty"]) == (40, 10)
     assert (s["recall"], s["precision"], s["f1"]) == (100.0, 100.0, 100.0)

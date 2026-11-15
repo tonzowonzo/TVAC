@@ -78,6 +78,16 @@ def test_a_class_never_called_has_precision_0_and_ignored_calls_are_dropped():
     assert nothing["groups"] == 0 and np.isnan(nothing["exactly_right"])
 
 
+def test_set_scores_refuses_labels_and_calls_that_are_not_classes():
+    groups = np.array([1, 2])
+    good = np.array([BIRD, CAT])
+    for bad in (np.array([BIRD, -1]), np.array([BIRD, N])):
+        with pytest.raises(ValueError, match="labels outside"):
+            clips.set_scores(groups, bad, good, N, [FP])
+        with pytest.raises(ValueError, match="calls outside"):
+            clips.set_scores(groups, good, bad, N, [FP])
+
+
 def test_official_test_split_has_the_published_clips(track_table):
     labels = metadata.label_indices(
         track_table.assign(

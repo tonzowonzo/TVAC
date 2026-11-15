@@ -208,9 +208,10 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 
 ## Open threads
 
-- Check the ported camera-unit intervals and clip/visit scores (`tvac.evaluation.cameras`, `tvac.evaluation.clips`;
-  printed by `evaluate.py`, paired between runs by `scripts/compare.py`) against the research scripts' numbers in
-  [results.md](results.md) on the saved predictions, then give the clip and visit tables intervals.
+- Check the ported camera-unit intervals and clip/visit scores (`tvac.evaluation.cameras`, `tvac.evaluation.clips`,
+  both printed by `evaluate.py`) against the research scripts' numbers in [results.md](results.md) on the saved
+  predictions, then give the clip and visit scores intervals and a paired comparison (`scripts/compare.py` pairs
+  track-level scores only).
 - Per-class decision biases in `fuse`, fitted on validation (on the dev half for v6, which has no validation set).
 - A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
   against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused

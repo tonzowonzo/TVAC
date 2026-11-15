@@ -6,6 +6,9 @@ it called on them. A visit chains a camera's clips while each starts within
 ten minutes of the previous one's start, after Cacophony's visit rule (which
 counts from the previous recording's end). See docs/results.md, "Clip and
 visit level".
+
+These visits are for scoring. Visit smoothing (`tvac.fusion.pooling`) has
+its own neighbourhood: clips of a site that start within five minutes.
 """
 
 from collections.abc import Sequence
@@ -25,7 +28,7 @@ def visit_ids(
     """A visit per track.
 
     Args:
-        units: Camera unit per track (`cameras.camera_units`).
+        units: Camera unit per track (`tvac.evaluation.cameras`).
         clips: Clip id per track.
         starts: Clip start per track, seconds; NaN where unknown.
         gap_s: Longest gap between the starts of consecutive clips of a
@@ -37,7 +40,7 @@ def visit_ids(
     """
     table = pd.DataFrame({"unit": units, "clip": clips, "t": starts})
     per_clip = table.groupby("clip", sort=False).first()
-    per_clip = per_clip.sort_values(["unit", "t", "clip"], kind="stable")
+    per_clip = per_clip.sort_values(["unit", "t", "clip"])
     t = per_clip["t"].to_numpy(dtype=float)
     unit = per_clip["unit"].to_numpy()
     new = np.ones(len(per_clip), bool)
@@ -67,7 +70,7 @@ def set_scores(
     pred: np.ndarray,
     n_classes: int,
     ignored: Sequence[int],
-) -> dict[str, float]:
+) -> dict[str, float | int]:
     """Scores the class sets reported per group (clip or visit).
 
     Recall, precision and F1 are per class over groups, then averaged over
@@ -85,7 +88,15 @@ def set_scores(
         `recall`, `precision` and `f1` in percent (NaN if no class
         occurs), `empty_reported_empty` and `exactly_right` in percent
         (NaN without such groups), `groups` and `empty`, the counts.
+
+    Raises:
+        ValueError: If a label or call is not a class index (an unlabelled
+            track, or a system's abstention, must be left out or mapped
+            to an ignored class first).
     """
+    for name, values in (("labels", labels), ("calls", pred)):
+        if len(values) and not (0 <= values.min() <= values.max() < n_classes):
+            raise ValueError(f"{name} outside the {n_classes} classes")
     truth = _sets(groups, labels, n_classes)
     called = _sets(groups, pred, n_classes)
     truth[:, list(ignored)] = False
