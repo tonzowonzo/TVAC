@@ -24,6 +24,7 @@ import argparse
 import json
 import pathlib
 import pickle
+import sys
 from typing import Any
 
 import numpy as np
@@ -69,7 +70,16 @@ RECORDED_SETTINGS = (
     ("backbone", "vjepa2.1"),
     ("backbone_checkpoint", ""),
     ("source", "hdf5"),
+    ("tracks_per_step", 32),
+    ("weighted_batch", 16),
 )
+# How a recorded setting is named when a phase is refused over it.
+FLAG_NAMES = {
+    "source": "prepare.py --source",
+    "tracks_per_step": "--batch-size times --accumulate",
+    "weighted_batch": "--batch-size (the weighted loss is averaged per "
+    "forward pass)",
+}
 
 
 def changed_flags(
@@ -82,11 +92,7 @@ def changed_flags(
             continue  # the linear probe has no schedule
         used = record[key].item() if key in record else default
         if str(used) != str(getattr(args, key)):
-            flags.append(
-                "prepare.py --source"
-                if key == "source"
-                else "--" + key.replace("_", "-")
-            )
+            flags.append(FLAG_NAMES.get(key, "--" + key.replace("_", "-")))
     return flags
 
 
@@ -118,6 +124,27 @@ def run_lineage(
     }
 
 
+def lineage_differences(
+    saved: dict[str, Any], lineage: dict[str, Any]
+) -> list[str]:
+    """What two `run_lineage`s differ in: settings, then other entries.
+
+    A setting a lineage lacks (it predates the setting) counts as the
+    setting's `RECORDED_SETTINGS` default.
+    """
+    defaults = {k: str(d) for k, d in RECORDED_SETTINGS}
+    old = {**defaults, **saved.get("settings", {})}
+    new = {**defaults, **lineage.get("settings", {})}
+    names = {"inputs": "predecessor", "val": "validation split"}
+    return [
+        k for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)
+    ] + [
+        names.get(k, k)
+        for k in ("seed", "val", "inputs")
+        if saved.get(k) != lineage.get(k)
+    ]
+
+
 def resume_phase(
     partial: pathlib.Path,
     encoder: torch.nn.Module,
@@ -147,10 +174,12 @@ def resume_phase(
     """
     if not partial.exists():
         return 0
-    if train.saved_extra(str(partial)).get("lineage") != lineage:
+    saved = train.saved_extra(str(partial)).get("lineage") or {}
+    differs = lineage_differences(saved, lineage)
+    if differs:
         raise ValueError(
-            f"{partial} was written by another run (other settings, seed, "
-            "split or predecessor); delete it to start the phase afresh"
+            f"{partial} was written by another run (other "
+            f"{', '.join(differs)}); delete it to start the phase afresh"
         )
     start = state.step
     train.load(str(partial), encoder, head, state)
@@ -255,6 +284,23 @@ def main() -> None:
         type=pathlib.Path,
         help="with --backbone levjepa: a step_<N>.pt of pretrain_levjepa.py",
     )
+    ap.add_argument(
+        "--batch-size",
+        type=int,
+        default=train.TrainConfig.batch_size,
+        help="tracks per forward pass; lower it where memory is short and "
+        "raise --accumulate to match. With --loss weighted the class "
+        "weights are averaged per forward pass, so another batch size is "
+        "another recipe and every phase must keep it",
+    )
+    ap.add_argument(
+        "--accumulate",
+        type=int,
+        default=train.TrainConfig.accumulate,
+        help="forward passes per optimiser step. Learning rates are not "
+        "rescaled, and every phase of a run must keep the same --batch-size "
+        "times --accumulate (32 in the published runs)",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument(
         "--save-every",
@@ -272,6 +318,20 @@ def main() -> None:
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
+    if args.batch_size < 1 or args.accumulate < 1:
+        ap.error("--batch-size and --accumulate must be 1 or more")
+    args.tracks_per_step = args.batch_size * args.accumulate
+    args.weighted_batch = (
+        args.batch_size
+        if args.loss == "weighted"
+        else dict(RECORDED_SETTINGS)["weighted_batch"]
+    )
+    if args.tracks_per_step != dict(RECORDED_SETTINGS)["tracks_per_step"]:
+        print(
+            f"note: {args.tracks_per_step} tracks per optimiser step, not "
+            "the published 32; learning rates are not rescaled",
+            file=sys.stderr,
+        )
     if args.backbone == "levjepa":
         if args.backbone_checkpoint is None:
             ap.error("--backbone levjepa needs --backbone-checkpoint")
@@ -306,6 +366,8 @@ def main() -> None:
         layer_decay=args.layer_decay,
         train_stem=args.train_stem,
         planned_epochs=args.planned_epochs,
+        batch_size=args.batch_size,
+        accumulate=args.accumulate,
     )
     geometry = augment.GEOMETRIES[args.inputs]
     try:
@@ -528,6 +590,8 @@ def main() -> None:
             backbone=args.backbone,
             backbone_checkpoint=args.backbone_checkpoint,
             source=args.source,
+            tracks_per_step=args.tracks_per_step,
+            weighted_batch=args.weighted_batch,
         )
         partial.unlink(missing_ok=True)
         result = {

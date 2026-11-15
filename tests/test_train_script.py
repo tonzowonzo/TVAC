@@ -153,6 +153,20 @@ def test_a_phase_refuses_another_pretrained_encoder(tmp_path):
     assert script.changed_flags(a, args, "lp1") == []
 
 
+def test_a_phase_refuses_another_number_of_tracks_per_step(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "small.npz", tracks_per_step=8)
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    small, old = np.load(tmp_path / "small.npz"), np.load(tmp_path / "old.npz")
+    flag = "--batch-size times --accumulate"
+    assert script.changed_flags(small, args, "lp1") == [flag]
+    assert script.changed_flags(old, args, "lp1") == []
+    args.tracks_per_step = 8
+    assert script.changed_flags(small, args, "lp1") == []
+    assert script.changed_flags(old, args, "lp1") == [flag]
+
+
 def _refused(monkeypatch, capsys, *argv) -> str:
     monkeypatch.setattr("sys.argv", ["train.py", *argv])
     with pytest.raises(SystemExit) as e:
@@ -195,3 +209,54 @@ def test_levjepa_flags_are_checked(tmp_path, monkeypatch, capsys):
         monkeypatch, capsys, *base, "--backbone-checkpoint", str(snapshot)
     )
     assert "is for --backbone levjepa" in err
+
+
+def test_batch_flags_are_checked(tmp_path, monkeypatch, capsys):
+    base = ["--run", str(tmp_path), "--phase", "lp1", "--val", "none"]
+    for flag in ("--batch-size", "--accumulate"):
+        for value in ("0", "-4"):
+            err = _refused(monkeypatch, capsys, *base, flag, value)
+            assert "must be 1 or more" in err
+
+
+def test_the_weighted_loss_keeps_its_batch_size(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    np.savez(tmp_path / "small.npz", weighted_batch=4, tracks_per_step=32)
+    old, small = np.load(tmp_path / "old.npz"), np.load(tmp_path / "small.npz")
+    assert script.changed_flags(old, args, "ft1") == []
+    assert script.changed_flags(small, args, "ft1") == [
+        "--batch-size (the weighted loss is averaged per forward pass)"
+    ]
+    args.weighted_batch = 4
+    assert script.changed_flags(small, args, "ft1") == []
+
+
+def test_lineages_compare_by_setting_with_defaults_for_older_ones(tmp_path):
+    script = _script()
+    args = argparse.Namespace(
+        **dict(script.RECORDED_SETTINGS), seed=0, val="none"
+    )
+    (tmp_path / "ft1.pt").write_bytes(b"ft1")
+    lineage = script.run_lineage(args, [tmp_path / "ft1.pt"])
+    older = {
+        **lineage,
+        "settings": {
+            k: v
+            for k, v in lineage["settings"].items()
+            if k not in ("tracks_per_step", "weighted_batch")
+        },
+    }
+    assert script.lineage_differences(older, lineage) == []
+    small = argparse.Namespace(
+        **{**vars(args), "tracks_per_step": 8, "seed": 1}
+    )
+    assert script.lineage_differences(
+        lineage, script.run_lineage(small, [tmp_path / "ft1.pt"])
+    ) == ["tracks_per_step", "seed"]
+    assert script.lineage_differences({}, lineage) == [
+        "seed",
+        "validation split",
+        "predecessor",
+    ]
