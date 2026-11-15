@@ -7,6 +7,10 @@ track in both splits can get two different calls. `--score-dev` and
 halves ("cacophony-dev" for choosing settings, "cacophony-heldout" for
 reporting once they are fixed).
 
+Each mean recall comes with a 95% interval from resampling camera units
+(`tvac.evaluation.cameras`: sites, with location 0 cut into clip-id batches)
+300 times; `scripts/compare.py` gives the paired interval between two runs.
+
 Usage:
   python scripts/evaluate.py --run runs/b --checkpoint ft2
   python scripts/evaluate.py --run runs/v2 --checkpoint ft3 --our-split
@@ -23,7 +27,9 @@ import pandas as pd
 from tvac.data import classes
 from tvac.data import metadata
 from tvac.data import splits
+from tvac.evaluation import cameras
 from tvac.evaluation import metrics
+from tvac.evaluation import protocol
 from tvac.features import physics
 from tvac.fusion import fuse
 
@@ -292,8 +298,6 @@ def main() -> None:
         phys_test = model.predict_proba(x.iloc[test["rows"]], n_classes)
         w_grid = fuse.W_GRID
     prior = fuse.log_prior(y_train[train_rows], n_classes)
-    caco = [classes.CLASSES.index(c) for c in metrics.CACOPHONY_RECALL]
-    insect = classes.CLASSES.index("insect")
     if donor_params is not None:
         params = donor_params
     else:
@@ -320,7 +324,10 @@ def main() -> None:
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
             demoted=demoted,
             **(
-                dict(classes=caco, insect_class=insect)
+                dict(
+                    classes=list(protocol.CACOPHONY),
+                    insect_class=protocol.INSECT,
+                )
                 if args.tune_on == "dev"
                 else {}
             ),
@@ -348,7 +355,13 @@ def main() -> None:
         )
 
     rows = test["rows"]
-    scores, precision, f1 = {}, {}, {}
+    # Location 0's batches are those of the whole official test split.
+    unit = meta["site"].to_numpy().astype(np.int64)
+    official_test = splits.test_rows(tracks, "official")
+    unit[official_test] = cameras.camera_units(
+        unit[official_test], meta["clip"].to_numpy()[official_test]
+    )
+    scores, intervals, precision, f1 = {}, {}, {}, {}
     out = []
     for split in splits_to_score:
         name = split.replace("official", "cacophony")
@@ -371,18 +384,25 @@ def main() -> None:
                     "label": y[r],
                     "pred": pred,
                     "site": meta["site"].to_numpy()[r],
+                    "clip": meta["clip"].to_numpy()[r],
+                    "unit": unit[r],
                 }
             )
         )
-        m = y[r] >= 0
-        yt, pt = y[r][m], pred[m]
-        on_caco = name.startswith("cacophony")
-        if on_caco:
-            pt = metrics.fold_insect(pt, insect, fp)
-        cls = caco if on_caco else np.unique(yt)
+        yt, pt, cls, m = protocol.scored_calls(y[r], pred, name)
         scores[name] = 100 * metrics.mean_recall(yt, pt, classes=cls)
+        resamples = metrics.site_bootstrap(unit[r][m])
+        intervals[name] = [
+            100 * v
+            for v in metrics.interval(
+                lambda i, yt=yt, pt=pt, cls=cls: metrics.mean_recall(
+                    yt[i], pt[i], classes=cls
+                ),
+                resamples,
+            )
+        ]
         # Insect tracks are left out of Cacophony's 16-class table.
-        ys, ps = (yt[yt != insect], pt[yt != insect]) if on_caco else (yt, pt)
+        ys, ps = protocol.without_insect_tracks(yt, pt, name)
         p_macro, _, f1_macro = metrics.macro_scores(ys, ps, classes=cls)
         precision[name], f1[name] = 100 * p_macro, 100 * f1_macro
         per_class = {
@@ -395,10 +415,12 @@ def main() -> None:
             for c in cls
             if (yt == c).any()
         }
+        lo, hi = intervals[name]
         print(
-            f"{name}: mean recall {scores[name]:.1f}, macro precision "
-            f"{precision[name]:.1f}, macro F1 {f1[name]:.1f} over "
-            f"{m.sum()} tracks"
+            f"{name}: mean recall {scores[name]:.1f} [{lo:.1f}, {hi:.1f}], "
+            f"macro precision {precision[name]:.1f}, macro F1 "
+            f"{f1[name]:.1f} over {m.sum()} tracks at "
+            f"{len(np.unique(unit[r][m]))} camera units"
         )
         print(
             "  recall    "
@@ -421,6 +443,7 @@ def main() -> None:
             dict(
                 params=dataclasses.asdict(params),
                 scores=scores,
+                intervals=intervals,
                 macro_precision=precision,
                 macro_f1=f1,
                 conventions=dict(

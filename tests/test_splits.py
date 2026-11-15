@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tvac.data import metadata
 from tvac.data import splits
 
 RARE = ("kiwi", "deer")
@@ -108,17 +107,6 @@ def test_assign_splits_rejects_unknown_sites():
 @pytest.mark.parametrize(("model", "n"), [("v2", 13279), ("b", 29546)])
 def test_frozen_val_tracks(model, n):
     assert len(splits.frozen_val_tracks(model)) == n
-
-
-@pytest.fixture(scope="module")
-def track_table(data_dir):
-    t = metadata.track_table(data_dir / "full" / "individual-metadata")
-    official = splits.official_split(
-        data_dir
-        / "splits_official"
-        / "new-zealand-wildlife-thermal-imaging-splits.json"
-    )
-    return splits.assign_splits(t, official)
 
 
 def test_track_table_reproduces_published_counts(track_table):

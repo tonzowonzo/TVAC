@@ -154,6 +154,28 @@ def test_metadata_labels_score_every_track(tmp_path):
     assert out["conventions"]["labels"] == "metadata"
 
 
+def test_scores_come_with_camera_unit_intervals(tmp_path):
+    run = _run(tmp_path)
+    out = _evaluate(run, "--no-physics")
+    lo, hi = out["intervals"]["cacophony"]
+    assert 0 <= lo < out["scores"]["cacophony"] < hi <= 100
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    assert (preds["unit"] == preds["site"]).all()
+
+    tracks = pd.read_parquet(run / "tracks.parquet")
+    official = tracks["official"] == "test"
+    tracks.loc[official, "site"] = 0
+    tracks.loc[official, "clip"] = 4000 * np.arange(official.sum())
+    tracks.to_parquet(run / "tracks.parquet")
+    out = _evaluate(run, "--no-physics")
+    preds = pd.read_parquet(run / "ft1_preds.parquet")
+    assert (preds["site"] == 0).all()
+    assert sorted(preds["unit"]) == sorted(-1 - np.arange(official.sum()))
+    assert (preds["clip"] == 4000 * (-1 - preds["unit"])).all()
+    lo, hi = out["intervals"]["cacophony"]
+    assert 0 <= lo < out["scores"]["cacophony"] < hi <= 100
+
+
 def test_insect_tracks_are_left_out_of_cacophony_precision(tmp_path):
     out = _evaluate(_run(tmp_path, insects=4), "--no-physics")
     assert out["scores"]["cacophony"] == pytest.approx(
