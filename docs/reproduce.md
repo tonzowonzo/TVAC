@@ -101,7 +101,14 @@ per-class recall on Cacophony's test split next to their published 71.1 (75.5
 best case), with macro precision and F1 (a class never called has precision 0;
 on the Cacophony split insect tracks are left out, as in the 16-class mean)
 and each class's recall and precision; `<checkpoint>_scores.json` keeps them as
-`scores`, `macro_precision` and `macro_f1`. It tunes and scores on the label
+`scores`, `macro_precision` and `macro_f1`. Each mean recall has a 95% interval (`intervals`) from resampling camera
+units 300 times: named sites, and location 0 cut into batches of consecutive clip ids (`tvac.evaluation.cameras`; the
+Cacophony split's 76 batches are frozen in `split_files/official_test_camera_batches.csv.gz`). The batches stand in
+for location 0's cameras and make the interval up to 15% too narrow, and a resample that misses a rare class averages
+over fewer classes ([results.md](results.md#intervals-on-the-cacophony-split)). To compare two runs, use the paired
+interval of `scripts/compare.py <run a>/<checkpoint>_preds.parquet <run b>/<checkpoint>_preds.parquet`, which
+resamples the same units for both, on the labelled tracks both scored (`--resamples` for more than 300). It tunes and
+scores on the label
 column chosen with `--labels`
 (default: the labels the model trained on, which `train.py` records; unlabelled
 validation tracks are left out of tuning, unlabelled test tracks take part in
