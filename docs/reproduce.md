@@ -174,8 +174,10 @@ token left out the tracker and temperature features. On an RTX 3090 the linear p
 fine-tuning epoch over the whole training split about 4.3 hours.
 
 Where memory is short (Apple's MPS swaps at the default 16 tracks per forward pass when fine-tuning), pass a smaller
-`--batch-size` and a larger `--accumulate`, e.g. `--batch-size 4 --accumulate 8`. Every phase of a run must keep their
-product, the 32 tracks per optimiser step of the published runs; the split between the two can differ between phases.
+`--batch-size` and a larger `--accumulate`, e.g. `--batch-size 4 --accumulate 8`. Every phase of a run must keep the
+same product (32 tracks per optimiser step in the published runs). With `--loss logit-adjusted` the split between the
+two can differ between phases. With `--loss weighted` the class weights are averaged per forward pass, so another
+batch size is another recipe, and every phase must keep the batch size too.
 
 ## 6. Label ledger
 
