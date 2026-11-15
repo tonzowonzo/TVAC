@@ -191,6 +191,28 @@ def test_scores_come_with_camera_unit_intervals(tmp_path, capsys):
     assert "outside the official test split's frozen camera batches" in err
 
 
+def test_clips_and_visits_are_scored(tmp_path):
+    run = _run(tmp_path)
+    out = _evaluate(run, "--no-physics")
+    for level in ("clip_scores", "visit_scores"):
+        s = out[level]["cacophony"]
+        assert (s["groups"], s["empty"]) == (43, 10)
+        assert s["recall"] == pytest.approx(100 * (0.5 + 10 / 13 + 1) / 3)
+        assert s["precision"] == pytest.approx(100 * (1 + 1 + 10 / 13) / 3)
+        assert s["empty_reported_empty"] == pytest.approx(100.0)
+        assert s["exactly_right"] == pytest.approx(100 * 35 / 43)
+
+    feats = pd.read_parquet(run / "physics.parquet")
+    feats["t"] = np.nan
+    feats.to_parquet(run / "physics.parquet")
+    out = _evaluate(run, "--no-physics", "--labels", "hdf5")
+    assert out["visit_scores"] == {}
+    s = out["clip_scores"]["cacophony"]
+    assert (s["groups"], s["empty"]) == (40, 10)
+    assert (s["recall"], s["precision"], s["f1"]) == (100.0, 100.0, 100.0)
+    assert s["exactly_right"] == 100.0
+
+
 def test_compare_reproduces_evaluates_scores(tmp_path):
     spec = importlib.util.spec_from_file_location(
         "compare_script", SCRIPT.parent / "compare.py"
