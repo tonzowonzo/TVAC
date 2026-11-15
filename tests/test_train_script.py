@@ -153,6 +153,20 @@ def test_a_phase_refuses_another_pretrained_encoder(tmp_path):
     assert script.changed_flags(a, args, "lp1") == []
 
 
+def test_a_phase_refuses_another_number_of_tracks_per_step(tmp_path):
+    script = _script()
+    args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
+    np.savez(tmp_path / "small.npz", tracks_per_step=8)
+    np.savez(tmp_path / "old.npz", labels="metadata")
+    small, old = np.load(tmp_path / "small.npz"), np.load(tmp_path / "old.npz")
+    flag = "--batch-size × --accumulate"
+    assert script.changed_flags(small, args, "lp1") == [flag]
+    assert script.changed_flags(old, args, "lp1") == []
+    args.tracks_per_step = 8
+    assert script.changed_flags(small, args, "lp1") == []
+    assert script.changed_flags(old, args, "lp1") == [flag]
+
+
 def _refused(monkeypatch, capsys, *argv) -> str:
     monkeypatch.setattr("sys.argv", ["train.py", *argv])
     with pytest.raises(SystemExit) as e:
@@ -195,3 +209,10 @@ def test_levjepa_flags_are_checked(tmp_path, monkeypatch, capsys):
         monkeypatch, capsys, *base, "--backbone-checkpoint", str(snapshot)
     )
     assert "is for --backbone levjepa" in err
+
+
+def test_batch_flags_are_checked(tmp_path, monkeypatch, capsys):
+    base = ["--run", str(tmp_path), "--phase", "lp1", "--val", "none"]
+    for flag in ("--batch-size", "--accumulate"):
+        err = _refused(monkeypatch, capsys, *base, flag, "0")
+        assert "must be 1 or more" in err

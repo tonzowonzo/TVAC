@@ -69,7 +69,16 @@ RECORDED_SETTINGS = (
     ("backbone", "vjepa2.1"),
     ("backbone_checkpoint", ""),
     ("source", "hdf5"),
+    (
+        "tracks_per_step",
+        train.TrainConfig.batch_size * train.TrainConfig.accumulate,
+    ),
 )
+# How a recorded setting is named when a phase is refused over it.
+FLAG_NAMES = {
+    "source": "prepare.py --source",
+    "tracks_per_step": "--batch-size × --accumulate",
+}
 
 
 def changed_flags(
@@ -82,11 +91,7 @@ def changed_flags(
             continue  # the linear probe has no schedule
         used = record[key].item() if key in record else default
         if str(used) != str(getattr(args, key)):
-            flags.append(
-                "prepare.py --source"
-                if key == "source"
-                else "--" + key.replace("_", "-")
-            )
+            flags.append(FLAG_NAMES.get(key, "--" + key.replace("_", "-")))
     return flags
 
 
@@ -255,6 +260,21 @@ def main() -> None:
         type=pathlib.Path,
         help="with --backbone levjepa: a step_<N>.pt of pretrain_levjepa.py",
     )
+    ap.add_argument(
+        "--batch-size",
+        type=int,
+        default=train.TrainConfig.batch_size,
+        help="tracks per forward pass; lower it where memory is short and "
+        "raise --accumulate to match",
+    )
+    ap.add_argument(
+        "--accumulate",
+        type=int,
+        default=train.TrainConfig.accumulate,
+        help="forward passes per optimiser step. Learning rates are not "
+        "rescaled, and every phase of a run must keep --batch-size × "
+        "--accumulate (32 as published)",
+    )
     ap.add_argument("--max-steps", type=int, help="cap steps (smoke)")
     ap.add_argument(
         "--save-every",
@@ -272,6 +292,9 @@ def main() -> None:
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
+    if args.batch_size < 1 or args.accumulate < 1:
+        ap.error("--batch-size and --accumulate must be 1 or more")
+    args.tracks_per_step = args.batch_size * args.accumulate
     if args.backbone == "levjepa":
         if args.backbone_checkpoint is None:
             ap.error("--backbone levjepa needs --backbone-checkpoint")
@@ -306,6 +329,8 @@ def main() -> None:
         layer_decay=args.layer_decay,
         train_stem=args.train_stem,
         planned_epochs=args.planned_epochs,
+        batch_size=args.batch_size,
+        accumulate=args.accumulate,
     )
     geometry = augment.GEOMETRIES[args.inputs]
     try:
@@ -528,6 +553,7 @@ def main() -> None:
             backbone=args.backbone,
             backbone_checkpoint=args.backbone_checkpoint,
             source=args.source,
+            tracks_per_step=args.tracks_per_step,
         )
         partial.unlink(missing_ok=True)
         result = {
