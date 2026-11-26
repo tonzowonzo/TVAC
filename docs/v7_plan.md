@@ -52,7 +52,7 @@ Paired 95% camera-unit CIs:
 - MP4-free physics token: −0.5 [−2.1, +3.1] recall, −1.5 [−3.2, +2.2] F1 vs. `mini_v7_lp1` (good news for MP4-less new Cacophony data).
 - `--pool foveated` alone: **+5.4 [+3.1, +7.0] recall**, **+6.4 [+3.4, +8.0] F1** (wins 12/16 classes; +6.5 recall on 12–24 px boxes).
 - `--min-window 32` on top of foveated: **+2.0 [+0.3, +4.7] recall**, **+2.0 [+0.4, +4.0] F1** (+3.9 [+0.8, +6.7] F1 on small-4; +2.9 recall on ≤ 12 px boxes).
-- In `ft1` (`--keep-tokens 0.5`, 300-step warmup), `mini_v7_lp1` (`foveated`, `w48`) reached **55.2 recall / 52.3 F1** vs. `mini_ft_k050` (`grid`, 30-step warmup) at **53.2 / 51.1** (+1.9 [−1.4, +4.8] recall).
+- In `ft1` (`--keep-tokens 0.5`, 300-step warmup), `mini_v7_lp1` (`foveated`, `w48`) reached **55.2 recall / 52.3 F1** and `mini_v7_w32` (`foveated`, `w32`) reached **57.2 recall / 56.4 macro P / 54.9 F1 / 53.8 small-4**, beating `mini_ft_k050` (`grid`, `w48`, 30-step warmup: **53.2 / 52.3 / 51.1 / 47.0**) by **+4.0 [+0.7, +6.8] recall**, **+3.8 [+0.8, +5.9] F1**, and **+6.8 [+2.6, +11.6] small-4 recall** — and beating `mini_v7_lp1` (`foveated`, `w48`) by **+2.0 [+0.7, +3.7] recall / +2.6 [+1.1, +3.9] F1**, and even beating `mini_ft_k100` (100% tokens, 30-step warmup: **54.6 / 53.5 / 52.5**) by +2.6 recall / +2.4 F1.
 
 ## Protocol
 
