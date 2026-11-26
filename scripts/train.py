@@ -350,6 +350,11 @@ def main() -> None:
         default=device_lib.default(),
         help="torch device (default: cuda, else mps, else cpu)",
     )
+    ap.add_argument(
+        "--compile",
+        action="store_true",
+        help="torch.compile the encoder and head for faster GPU steps",
+    )
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
@@ -553,6 +558,8 @@ def main() -> None:
     loss_fn = train.make_loss(
         cfg, labels[tr], len(classes.CLASSES), weights
     ).to(device)
+    run_encoder = torch.compile(encoder) if args.compile else encoder
+    run_head = torch.compile(head) if args.compile else head
     with open(args.run / f"{args.phase}.log", "a") as log:
         if done:
             print(
@@ -575,8 +582,8 @@ def main() -> None:
                 )
 
         train.train_steps(
-            encoder,
-            head,
+            run_encoder,
+            run_head,
             loader,
             state,
             cfg,
@@ -602,8 +609,8 @@ def main() -> None:
                 )
                 parts.append(
                     infer.predict_proba(
-                        encoder,
-                        head,
+                        run_encoder,
+                        run_head,
                         views,
                         res=cfg.res,
                         physics=None if phys is None else phys[chunk],

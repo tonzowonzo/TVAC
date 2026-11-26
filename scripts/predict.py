@@ -37,6 +37,11 @@ def main() -> None:
         default=device_lib.default(),
         help="torch device (default: cuda, else mps, else cpu)",
     )
+    ap.add_argument(
+        "--compile",
+        action="store_true",
+        help="torch.compile the encoder and head for faster GPU inference",
+    )
     args = ap.parse_args()
 
     device = args.device
@@ -92,6 +97,9 @@ def main() -> None:
         str(args.run / f"{args.checkpoint}.pt"), encoder, head
     )
     encoder, head = encoder.to(device), head.to(device)
+    if args.compile:
+        encoder = torch.compile(encoder)
+        head = torch.compile(head)
     p = np.concatenate(
         [
             infer.predict_proba(
