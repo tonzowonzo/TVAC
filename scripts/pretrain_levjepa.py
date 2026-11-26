@@ -301,14 +301,17 @@ def main(argv: list[str] | None = None) -> None:
         pathlib.Path(str(last) + ".tmp").replace(last)
 
     def save_snapshot() -> None:
+        dst = args.out / f"step_{step}.pt"
+        tmp = dst.with_suffix(".pt.tmp")
         torch.save(
             {
                 "ema_encoder": ema_state(encoder, ema),
                 "step": step,
                 "config": cfg,
             },
-            args.out / f"step_{step}.pt",
+            tmp,
         )
+        tmp.replace(dst)
 
     encoder.train()
     projector.train()

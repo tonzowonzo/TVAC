@@ -177,7 +177,10 @@ def clip_rows(
     labels = meta.get("labels") or []
     animals = {classes.map_tag(t) for t in labels} & classes.ANIMALS
     n_frames = len(clip.thermals)
-    in_clip = [o.regions[o.regions[:, 4] < n_frames] for o in old]
+    in_clip = [
+        o.regions[(o.regions[:, 4] >= 0) & (o.regions[:, 4] < n_frames)]
+        for o in old
+    ]
     piece_animalness = [
         animalness.piece_animalness(
             int(p.regions[0, 4]),

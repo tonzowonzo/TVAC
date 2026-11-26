@@ -42,3 +42,9 @@ def test_summarise_needs_three_blobs():
     assert blobs.summarise([None, (1.0,) * 9, None], 9) == {
         "blob_found_frac": pytest.approx(1 / 3)
     }
+
+
+def test_track_blob_features_ignores_negative_frames():
+    frames = np.stack([_frame() for _ in range(3)])
+    pts = [(75, 53, -1), (75, 53, 0), (75, 53, 1)]
+    assert blobs.track_blob_features(frames, frames, pts, 9.0) == {}

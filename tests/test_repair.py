@@ -63,3 +63,13 @@ def test_flags_cold_duplicate_beside_a_hot_track():
 def test_drops_tracks_with_too_few_boxes():
     th, regions = scene(10, [[(0, 40, 40, 5.0), (1, 40, 40, 5.0)]])
     assert repair.repair_clip(regions, th, 100.0) == []
+
+
+def test_drops_negative_frame_boxes():
+    track = [(f, 40, 40, 5.0) for f in range(5)]
+    th, regions = scene(10, [track])
+    bad = regions[0].copy()
+    bad[0, 4] = -1
+    pieces = repair.repair_clip([bad], th, 100.0)
+    assert len(pieces) == 1 and len(pieces[0].regions) == 4
+    assert (pieces[0].regions[:, 4] >= 0).all()

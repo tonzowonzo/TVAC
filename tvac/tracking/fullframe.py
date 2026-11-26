@@ -150,10 +150,10 @@ def load_trajectories(
 
     Rows with non-finite features are dropped.
     """
-    z = np.load(path)
     out = {}
-    for k, m in json.loads(str(z["meta"])).items():
-        feats = z[f"t{k}_feat"]
-        ok = np.isfinite(feats.astype(np.float32)).all(1)
-        out[int(k)] = (z[f"t{k}_tub"][ok], feats[ok], m["label"])
+    with np.load(path) as z:
+        for k, m in json.loads(str(z["meta"])).items():
+            feats = z[f"t{k}_feat"]
+            ok = np.isfinite(feats.astype(np.float32)).all(1)
+            out[int(k)] = (z[f"t{k}_tub"][ok], feats[ok], m["label"])
     return out

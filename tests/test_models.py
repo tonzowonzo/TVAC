@@ -322,6 +322,21 @@ def test_skipped_sampler_continues_the_seeded_draw():
     assert draw == list(_seeded_sampler(20))
     skipped = train.SkippedSampler(_seeded_sampler(20), 6)
     assert len(skipped) == 14 and list(skipped) == draw[6:]
+    exhausted = train.SkippedSampler(_seeded_sampler(20), 25)
+    assert len(exhausted) == 0 and list(exhausted) == []
+
+
+def test_tube_dataset_caches_rng_per_worker():
+    tubes, lengths, labels = _tubes(4)
+    torch.manual_seed(123)
+    ds1 = train.TubeDataset(tubes, lengths, labels, np.arange(4), True)
+    v1 = ds1[0][0]
+    rng1 = ds1.rng
+    _ = ds1[1]
+    assert ds1.rng is rng1
+    torch.manual_seed(123)
+    ds2 = train.TubeDataset(tubes, lengths, labels, np.arange(4), True)
+    assert torch.equal(v1, ds2[0][0])
 
 
 @pytest.mark.parametrize("keep_tokens", [1.0, 0.5])

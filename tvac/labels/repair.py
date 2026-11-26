@@ -84,7 +84,7 @@ def frame_heat(
     """
     h = np.zeros(len(regions))
     for i, (x1, y1, x2, y2, frame) in enumerate(regions[:, :5]):
-        if frame >= thermals.shape[0]:
+        if not 0 <= frame < thermals.shape[0]:
             h[i] = np.nan
             continue
         box = crops.box_pixels(thermals[frame], x1, y1, x2, y2)
@@ -222,7 +222,7 @@ def repair_clip(
     )
     raw = []
     for i, r in enumerate(old_regions):
-        r = r[r[:, 4] < len(thermals)].astype(np.int64)
+        r = r[(r[:, 4] >= 0) & (r[:, 4] < len(thermals))].astype(np.int64)
         if len(r) < MIN_TRACK_BOXES:
             continue
         heat = frame_heat(r, thermals, scale, medians)
