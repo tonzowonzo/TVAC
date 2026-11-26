@@ -136,8 +136,10 @@ def main() -> None:
     feats = pd.read_parquet(args.run / "physics.parquet")
     meta = tracks[["clip", "track", "site"]].assign(t=feats["t"].to_numpy())
     demoted_names = () if args.no_demote else fuse.DEMOTED
-    val = np.load(args.run / f"{args.checkpoint}_val_probs.npz")
-    test = np.load(args.run / f"{args.checkpoint}_test_probs.npz")
+    with np.load(args.run / f"{args.checkpoint}_val_probs.npz") as z:
+        val = dict(z)
+    with np.load(args.run / f"{args.checkpoint}_test_probs.npz") as z:
+        test = dict(z)
     if (
         "physics_token" in val
         and bool(val["physics_token"])

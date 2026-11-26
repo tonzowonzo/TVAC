@@ -166,6 +166,7 @@ class TubeDataset(MemmapByPath, torch.utils.data.Dataset):
         self.tubes, self.lengths, self.labels = tubes, lengths, labels
         self.index, self.train, self.geometry = index, train, geometry
         self.physics = physics
+        self.rng: np.random.Generator | None = None
 
     def __len__(self) -> int:
         """Returns the number of tracks."""
@@ -177,9 +178,9 @@ class TubeDataset(MemmapByPath, torch.utils.data.Dataset):
         n = int(self.lengths[i])
         tube = np.asarray(self.tubes[i, :n])
         if self.train:
-            view = augment.train_view(
-                tube, n, np.random.default_rng(), self.geometry
-            )
+            if self.rng is None:
+                self.rng = np.random.default_rng(torch.initial_seed())
+            view = augment.train_view(tube, n, self.rng, self.geometry)
         else:
             view = augment.eval_view(tube, n, self.geometry)
         if self.physics is not None:
@@ -204,7 +205,7 @@ class SkippedSampler(torch.utils.data.Sampler[int]):
 
     def __len__(self) -> int:
         """Returns the indices left after the skip."""
-        return len(self.sampler) - self.skip
+        return max(0, len(self.sampler) - self.skip)
 
 
 def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:

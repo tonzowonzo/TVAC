@@ -148,7 +148,7 @@ def track_blob_features(
         inside both videos.
     """
     n = min(len(filtered), len(raw))
-    pts = [p for p in points if int(p[2]) < n]
+    pts = [p for p in points if 0 <= int(p[2]) < n]
     if len(pts) < 3:
         return {}
     span = (pts[-1][2] - pts[0][2] + 1) / fps

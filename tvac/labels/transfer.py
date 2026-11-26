@@ -185,7 +185,7 @@ def hotness(regions: np.ndarray, thermals: np.ndarray, scale: float) -> float:
     idx = np.linspace(0, len(regions) - 1, n).round().astype(int)
     v = []
     for x1, y1, x2, y2, frame in regions[idx, :5]:
-        if frame >= thermals.shape[0]:
+        if not 0 <= frame < thermals.shape[0]:
             continue
         f = thermals[frame].astype(np.float32)
         box = crops.box_pixels(f, x1, y1, x2, y2)
