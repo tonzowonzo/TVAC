@@ -67,3 +67,51 @@ def test_non_finite_log_probabilities_are_rejected():
     logp[0, 0] = np.nan
     with pytest.raises(ValueError, match="non-finite"):
         pooling.clip_pool(logp, pd.DataFrame({"clip": [1, 1]}), 1.0, FP)
+
+
+def test_clip_pool_and_visit_smooth_match_reference_on_random_data():
+    rng = np.random.default_rng(7)
+    n_clips = 40
+    clip_sites = rng.integers(0, 3, n_clips)
+    clip_times = rng.choice([0.0, 100.0, 300.0, 400.0, 900.0, np.nan], n_clips)
+    clips = rng.integers(0, n_clips, 120)
+    tracks = pd.DataFrame(
+        {"clip": clips, "site": clip_sites[clips], "t": clip_times[clips]}
+    )
+    logp = pooling.log_softmax(rng.normal(size=(len(tracks), 5)))
+
+    # Brute-force clip_pool reference.
+    ref_clip = logp.copy()
+    pred = logp.argmax(1)
+    for idx in tracks.groupby("clip").indices.values():
+        if len(idx) < 2:
+            continue
+        for i in idx:
+            others = [j for j in idx if j != i and pred[j] != FP]
+            if others and pred[i] != FP:
+                ref_clip[i] = logp[i] + 0.7 * logp[others].mean(0)
+    np.testing.assert_allclose(
+        pooling.clip_pool(logp, tracks, 0.7, FP), pooling.log_softmax(ref_clip)
+    )
+
+    # Brute-force visit_smooth reference.
+    ref_visit = logp.copy()
+    timed = tracks.assign(i=np.arange(len(tracks))).dropna(subset=["t"])
+    by_clip = timed.groupby("clip")
+    clip_idx = {c: g["i"].to_numpy() for c, g in by_clip}
+    clip_mean = {c: logp[i].mean(0) for c, i in clip_idx.items()}
+    clip_info = by_clip[["t", "site"]].first()
+    for _, g in clip_info.groupby("site"):
+        cs, ts = g.index.to_numpy(), g["t"].to_numpy()
+        for c, t in zip(cs, ts, strict=True):
+            near = cs[(np.abs(ts - t) <= 300.0) & (cs != c)]
+            if not len(near):
+                continue
+            m = np.mean([clip_mean[n] for n in near], 0)
+            for i in clip_idx[c]:
+                if pred[i] != FP:
+                    ref_visit[i] = logp[i] + 0.5 * m
+    np.testing.assert_allclose(
+        pooling.visit_smooth(logp, tracks, 0.5, FP, window_s=300.0),
+        pooling.log_softmax(ref_visit),
+    )

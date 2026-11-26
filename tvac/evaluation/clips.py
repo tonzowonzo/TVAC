@@ -55,11 +55,10 @@ def visit_ids(
 
 
 def _sets(
-    groups: np.ndarray, classes_of: np.ndarray, n_classes: int
+    index: np.ndarray, n_groups: int, classes_of: np.ndarray, n_classes: int
 ) -> np.ndarray:
     """Whether each group has a track of each class: bool (groups, classes)."""
-    _, index = np.unique(groups, return_inverse=True)
-    out = np.zeros((index.max() + 1 if len(index) else 0, n_classes), bool)
+    out = np.zeros((n_groups, n_classes), bool)
     out[index, classes_of] = True
     return out
 
@@ -97,8 +96,10 @@ def set_scores(
     for name, values in (("labels", labels), ("calls", pred)):
         if len(values) and not (0 <= values.min() <= values.max() < n_classes):
             raise ValueError(f"{name} outside the {n_classes} classes")
-    truth = _sets(groups, labels, n_classes)
-    called = _sets(groups, pred, n_classes)
+    _, index = np.unique(groups, return_inverse=True)
+    n_groups = int(index.max()) + 1 if len(index) else 0
+    truth = _sets(index, n_groups, labels, n_classes)
+    called = _sets(index, n_groups, pred, n_classes)
     truth[:, list(ignored)] = False
     called[:, list(ignored)] = False
     present = truth.any(0)

@@ -64,3 +64,13 @@ def test_interval_is_the_central_95_percent_ignoring_nan_resamples():
         lambda i: float("nan") if i[0] > 50 else float(i[0]), resamples
     )
     assert (lo, hi) == pytest.approx((1.25, 48.75))
+
+
+def test_metrics_handle_empty_and_negative_predictions():
+    empty = np.array([], dtype=int)
+    assert np.isnan(metrics.mean_recall(empty, empty))
+    assert all(np.isnan(v) for v in metrics.macro_scores(empty, empty))
+    y = np.array([0, 0, 1, 1])
+    p = np.array([-1, 0, -1, 1])
+    assert metrics.mean_recall(y, p) == pytest.approx(0.5)
+    assert metrics.macro_scores(y, p) == pytest.approx((1.0, 0.5, 2 / 3))

@@ -45,6 +45,23 @@ def mean_recall(
     Returns:
         Mean recall in [0, 1], or NaN if no class qualifies.
     """
+    if not len(labels):
+        return float("nan")
+    if labels.min() >= 0:
+        n_classes = int(labels.max()) + 1
+        n_true = np.bincount(labels, minlength=n_classes)
+        hit = np.bincount(labels[pred == labels], minlength=n_classes)
+        if classes is None:
+            keep = np.flatnonzero(n_true >= min_n)
+        else:
+            cls = np.asarray(classes, dtype=int)
+            keep = cls[(cls >= 0) & (cls < n_classes)]
+            keep = keep[n_true[keep] > 0]
+        return (
+            float((hit[keep] / n_true[keep]).mean())
+            if len(keep)
+            else float("nan")
+        )
     if classes is None:
         found, counts = np.unique(labels, return_counts=True)
         classes = found[counts >= min_n]
@@ -68,6 +85,31 @@ def macro_scores(
     Returns:
         (precision, recall, F1) in [0, 1], or NaNs if no class qualifies.
     """
+    if not len(labels):
+        return float("nan"), float("nan"), float("nan")
+    if labels.min() >= 0:
+        n_classes = int(max(labels.max(), pred.max())) + 1
+        n_true = np.bincount(labels, minlength=n_classes)
+        hit = np.bincount(labels[pred == labels], minlength=n_classes)
+        n_pred = np.bincount(pred[pred >= 0], minlength=n_classes)
+        if classes is None:
+            keep = np.flatnonzero(n_true >= min_n)
+        else:
+            cls = np.asarray(classes, dtype=int)
+            keep = cls[(cls >= 0) & (cls < n_classes)]
+            keep = keep[n_true[keep] > 0]
+        if not len(keep):
+            return float("nan"), float("nan"), float("nan")
+        h = hit[keep]
+        p = np.divide(
+            h, n_pred[keep], out=np.zeros(len(keep)), where=n_pred[keep] > 0
+        )
+        r = h / n_true[keep]
+        total = p + r
+        f1 = np.divide(
+            2 * p * r, total, out=np.zeros(len(keep)), where=total > 0
+        )
+        return float(p.mean()), float(r.mean()), float(f1.mean())
     if classes is None:
         found, counts = np.unique(labels, return_counts=True)
         classes = found[counts >= min_n]
@@ -139,8 +181,10 @@ def site_bootstrap(
     Returns:
         Row-index arrays, one per resample.
     """
-    unique = np.unique(sites)
-    rows = {s: np.where(sites == s)[0] for s in unique}
+    order = np.argsort(sites, kind="stable")
+    unique, starts = np.unique(sites[order], return_index=True)
+    groups = np.split(order, starts[1:]) if len(unique) else []
+    rows = dict(zip(unique.tolist(), groups, strict=True))
     rng = np.random.default_rng(seed)
     return [
         np.concatenate([rows[s] for s in rng.choice(unique, len(unique))])
