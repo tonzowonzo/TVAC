@@ -209,9 +209,9 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 ## Open threads
 
 - Check the ported camera-unit intervals and clip/visit scores (`tvac.evaluation.cameras`, `tvac.evaluation.clips`,
-  both printed by `evaluate.py`) against the research scripts' numbers in [results.md](results.md) on the saved
-  predictions, then give the clip and visit scores intervals and a paired comparison (`scripts/compare.py` pairs
-  track-level scores only).
+  both printed by `evaluate.py`; `scripts/compare.py --clips` pairs two runs at the clip and visit levels too)
+  against the research scripts' numbers in [results.md](results.md) on the saved predictions, and add single-run
+  intervals for the clip and visit scores in `evaluate.py`.
 - Per-class decision biases in `fuse`, fitted on validation (on the dev half for v6, which has no validation set).
 - A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
   against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused
@@ -223,3 +223,6 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
   for training too.
 - Pretrain a ViT-B with LeVJEPA on TVAC's own thermal tubes and fine-tune it with the v6 recipe; pre-registered in
   [levjepa_plan.md](levjepa_plan.md).
+- Train TVAC v7 (`--pool foveated`, `prepare.py --min-window 32`, and a 3-seed log-prob ensemble via
+  `scripts/ensemble.py`) on the full training split and score on `cacophony-heldout`; pre-registered with mini-split
+  screening results in [v7_plan.md](v7_plan.md).
