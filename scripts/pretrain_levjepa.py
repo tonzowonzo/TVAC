@@ -121,10 +121,7 @@ def param_groups(modules: list[torch.nn.Module], weight_decay: float) -> list:
 def ema_state(encoder: torch.nn.Module, ema: ema_lib.Ema) -> dict:
     """The encoder's state dict with the EMA weights."""
     names = {id(p): n for n, p in encoder.named_parameters()}
-    return {
-        names[id(p)]: s.detach().cpu()
-        for p, s in zip(ema.params, ema.shadow, strict=True)
-    }
+    return ema.state_dict(names)
 
 
 def holdout_clips(
@@ -136,12 +133,12 @@ def holdout_clips(
     kept, since the SIGReg statistic depends on the batch size.
     """
     keep = len(index) // batch_size * batch_size or len(index)
-    clips = []
-    for i in index[:keep]:
-        n = int(lengths[i])
-        pos = np.linspace(0, n - 1, augment.N_FRAMES).round().astype(int)
-        clips.append(pretrain.centre(np.asarray(tubes[i, :n])[pos]))
-    return torch.from_numpy(np.stack(clips))
+    return torch.stack(
+        [
+            augment.eval_view(tubes[i], int(lengths[i]), augment.V3)
+            for i in index[:keep]
+        ]
+    )
 
 
 @torch.no_grad()
@@ -250,9 +247,7 @@ def main(argv: list[str] | None = None) -> None:
         projector.load_state_dict(state["projector"])
         opt.load_state_dict(state["optimizer"])
         names = {id(p): n for n, p in encoder.named_parameters()}
-        with torch.no_grad():
-            for p, s in zip(ema.params, ema.shadow, strict=True):
-                s.copy_(state["ema_encoder"][names[id(p)]])
+        ema.load_state_dict(state["ema_encoder"], names)
         step = state["step"]
         print(f"resumed at step {step}")
     if step >= args.steps:

@@ -89,3 +89,25 @@ def test_fine_tuning_levjepa_trains_blocks_stem_and_norm_only():
     frozen = train.param_groups(enc, head, cfg, fine_tune=False)
     assert len(frozen) == 1
     assert not any(p.requires_grad for p in enc.parameters())
+
+
+def test_from_checkpoint_detects_backbone_and_rejects_unknown_width():
+    ckpt = {
+        "encoder": {},
+        "head": {"inp.0.weight": torch.zeros(768)},
+    }
+    enc = backbone.from_checkpoint(ckpt)
+    assert not levjepa.is_levjepa(enc) and enc.embed_dim == 768
+    bad = {"encoder": {}, "head": {"inp.0.weight": torch.zeros(123)}}
+    with pytest.raises(ValueError, match="123 wide"):
+        backbone.from_checkpoint(bad)
+
+
+@needs_levjepa
+def test_from_checkpoint_builds_levjepa_when_readout_present():
+    ckpt = {
+        "encoder": {"readout": torch.zeros(1, 1, 192)},
+        "head": {"inp.0.weight": torch.zeros(192)},
+    }
+    enc = backbone.from_checkpoint(ckpt)
+    assert levjepa.is_levjepa(enc) and enc.embed_dim == 192

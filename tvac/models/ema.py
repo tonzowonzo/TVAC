@@ -3,6 +3,7 @@
 import contextlib
 from collections.abc import Iterable
 from collections.abc import Iterator
+from collections.abc import Mapping
 
 import torch
 
@@ -54,3 +55,18 @@ class Ema:
             yield
         finally:
             self.swap()
+
+    def state_dict(self, names: Mapping[int, str]) -> dict[str, torch.Tensor]:
+        """Shadow weights on the CPU, keyed by `names[id(param)]`."""
+        return {
+            names[id(p)]: s.detach().cpu()
+            for p, s in zip(self.params, self.shadow, strict=True)
+        }
+
+    @torch.no_grad()
+    def load_state_dict(
+        self, state: Mapping[str, torch.Tensor], names: Mapping[int, str]
+    ) -> None:
+        """Restores shadow weights written by `state_dict`."""
+        for p, s in zip(self.params, self.shadow, strict=True):
+            s.copy_(state[names[id(p)]])

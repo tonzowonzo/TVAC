@@ -482,10 +482,7 @@ def save(
         {
             "encoder": encoder.state_dict(),
             "head": head.state_dict(),
-            "ema": {
-                names[id(p)]: s.cpu()
-                for p, s in zip(state.ema.params, state.ema.shadow, strict=True)
-            },
+            "ema": state.ema.state_dict(names),
             "optimizer": state.optimizer.state_dict(),
             "fine_tune": state.fine_tune,
             "step": state.step,
@@ -516,10 +513,7 @@ def load(
     encoder.load_state_dict(ckpt["encoder"])
     head.load_state_dict(ckpt["head"])
     state.optimizer.load_state_dict(ckpt["optimizer"])
-    names = _names(encoder, head)
-    with torch.no_grad():
-        for p, s in zip(state.ema.params, state.ema.shadow, strict=True):
-            s.copy_(ckpt["ema"][names[id(p)]])
+    state.ema.load_state_dict(ckpt["ema"], _names(encoder, head))
     state.step = ckpt["step"]
 
 

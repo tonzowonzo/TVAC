@@ -44,7 +44,7 @@ from tvac.data import thermal
 from tvac.features import physics
 from tvac.models import augment
 
-N_CROP_FRAMES, CROP_SIDE = 32, 48
+N_CROP_FRAMES, CROP_SIDE = augment.N_FRAMES, augment.CROP
 
 
 @dataclasses.dataclass(frozen=True)

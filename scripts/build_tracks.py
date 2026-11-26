@@ -22,7 +22,6 @@ import pathlib
 from tvac.data import metadata
 from tvac.data import splits
 
-OFFICIAL = "splits_official/new-zealand-wildlife-thermal-imaging-splits.json"
 METADATA = "full/individual-metadata"
 
 
@@ -53,7 +52,7 @@ def main() -> None:
         ap.error(f"no tag file at {args.tag_file}")
     tracks = metadata.track_table(args.data / METADATA)
     tracks = splits.assign_splits(
-        tracks, splits.official_split(args.data / OFFICIAL)
+        tracks, splits.official_split(args.data / splits.OFFICIAL_SPLIT_PATH)
     )
     if args.hdf5_labels:
         tags, errors = metadata.hdf5_tags(

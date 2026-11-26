@@ -25,7 +25,6 @@ from tvac.data import splits
 from tvac.tracking import animalness
 from tvac.tracking import fullframe
 
-OFFICIAL = "splits_official/new-zealand-wildlife-thermal-imaging-splits.json"
 CHUNK = 200_000
 
 
@@ -43,7 +42,7 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path, required=True)
     args = ap.parse_args()
 
-    official = splits.official_split(args.data / OFFICIAL)
+    official = splits.official_split(args.data / splits.OFFICIAL_SPLIT_PATH)
     ours = splits.our_split_sites()
     md_dir = args.data / "full" / "individual-metadata"
     keys, feats, targets, groups, in_train = [], [], [], [], []
