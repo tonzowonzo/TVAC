@@ -423,7 +423,7 @@ def train_steps(
         scale = lr_scale(state.step, cfg, total_steps)
         for g in state.optimizer.param_groups:
             g["lr"] = g["base_lr"] * scale
-        total = 0.0
+        total = torch.zeros((), device=device)
         for part in range(cfg.accumulate):
             batch = next(batches)
             x, y = batch[0], batch[-1]
@@ -447,14 +447,14 @@ def train_steps(
                 )
                 loss = loss_fn(logits.float(), y.to(device))
             (loss / cfg.accumulate).backward()
-            total += loss.item() / cfg.accumulate
+            total = total + loss.detach()
         torch.nn.utils.clip_grad_norm_(params, cfg.grad_clip)
         state.optimizer.step()
         state.optimizer.zero_grad(set_to_none=True)
         state.ema.update(state.step)
         state.step += 1
         if on_step is not None:
-            on_step(state.step, total)
+            on_step(state.step, (total / cfg.accumulate).item())
 
 
 def _names(encoder: nn.Module, head: nn.Module) -> dict[int, str]:

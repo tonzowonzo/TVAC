@@ -142,4 +142,4 @@ class TokenHead(nn.Module):
             h = torch.cat([h, self._physics_token(physics, len(h))], 1)
         h = self.enc(h)
         query = self.q.expand(len(h), -1, -1)
-        return self.head(self.attn(query, h, h)[0][:, 0])
+        return self.head(self.attn(query, h, h, need_weights=False)[0][:, 0])

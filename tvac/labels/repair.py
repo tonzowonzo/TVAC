@@ -105,19 +105,27 @@ def split(
 ) -> list[tuple[np.ndarray, np.ndarray, frozenset[int]]]:
     """Recursively splits a track at its strongest heat change-point."""
     n = len(heat)
-    if n < 2 * p.min_seg:
+    if n < 2 * p.min_seg + 1:
         return [(regions, heat, src)]
-    best, cut = 0.0, None
-    for k in range(p.min_seg, n - p.min_seg):
-        a, b = heat[:k], heat[k:]
-        diff = abs(a.mean() - b.mean())
-        if diff < p.split_drop_k or max(a.mean(), b.mean()) < p.cold_k:
-            continue
-        sd = np.sqrt((a.var() * len(a) + b.var() * len(b)) / n) + SD_FLOOR_K
-        if diff / sd > best:
-            best, cut = diff / sd, k
-    if cut is None or best < p.split_stat:
+    ks = np.arange(p.min_seg, n - p.min_seg)
+    c1 = np.cumsum(heat)
+    c2 = np.cumsum(heat * heat)
+    n_a = ks
+    n_b = n - ks
+    mean_a = c1[ks - 1] / n_a
+    mean_b = (c1[-1] - c1[ks - 1]) / n_b
+    diff = np.abs(mean_a - mean_b)
+    valid = (diff >= p.split_drop_k) & (np.maximum(mean_a, mean_b) >= p.cold_k)
+    if not valid.any():
         return [(regions, heat, src)]
+    ss_a = np.maximum(0.0, c2[ks - 1] - n_a * mean_a * mean_a)
+    ss_b = np.maximum(0.0, (c2[-1] - c2[ks - 1]) - n_b * mean_b * mean_b)
+    sd = np.sqrt((ss_a + ss_b) / n) + SD_FLOOR_K
+    stat = np.where(valid, diff / sd, 0.0)
+    j = int(np.argmax(stat))
+    if stat[j] < p.split_stat or stat[j] == 0.0:
+        return [(regions, heat, src)]
+    cut = int(ks[j])
     return split(regions[:cut], heat[:cut], src, p) + split(
         regions[cut:], heat[cut:], src, p
     )
