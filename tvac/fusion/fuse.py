@@ -11,7 +11,6 @@ probability reaches `trust` keeps its own call instead. w, b1, b2, τ and
 """
 
 import dataclasses
-import itertools
 from collections.abc import Sequence
 
 import numpy as np
@@ -75,6 +74,19 @@ def fuse(w: float, p_vjepa: np.ndarray, p_physics: np.ndarray) -> np.ndarray:
     )
 
 
+def _pool(
+    logp: np.ndarray,
+    params: FusionParams,
+    tracks: pd.DataFrame,
+    fp_class: int,
+) -> np.ndarray:
+    if params.clip_beta > 0:
+        logp = pooling.clip_pool(logp, tracks, params.clip_beta, fp_class)
+    if params.visit_beta > 0:
+        logp = pooling.visit_smooth(logp, tracks, params.visit_beta, fp_class)
+    return logp
+
+
 def pooled_logp(
     params: FusionParams,
     p_vjepa: np.ndarray,
@@ -83,12 +95,7 @@ def pooled_logp(
     fp_class: int,
 ) -> np.ndarray:
     """Fused and pooled log-probabilities (no prior correction)."""
-    logp = fuse(params.w, p_vjepa, p_physics)
-    if params.clip_beta > 0:
-        logp = pooling.clip_pool(logp, tracks, params.clip_beta, fp_class)
-    if params.visit_beta > 0:
-        logp = pooling.visit_smooth(logp, tracks, params.visit_beta, fp_class)
-    return logp
+    return _pool(fuse(params.w, p_vjepa, p_physics), params, tracks, fp_class)
 
 
 def predict(
@@ -111,8 +118,9 @@ def predict(
         fp_class: Index of false-positive.
         demoted: Class indices `params.demote` applies to.
     """
-    own = np.exp(fuse(params.w, p_vjepa, p_physics))
-    logp = pooled_logp(params, p_vjepa, p_physics, tracks, fp_class)
+    base = fuse(params.w, p_vjepa, p_physics)
+    own = np.exp(base)
+    logp = _pool(base, params, tracks, fp_class)
     pred = _gate((logp - params.tau * prior).argmax(1), own, params.trust)
     return _demote(pred, own, params.demote, demoted)
 
@@ -202,14 +210,25 @@ def tune(
     best_score = -1.0
     best_logp = best_own = np.empty(0)
     for w in w_grid:
-        own = np.exp(fuse(float(w), p_vjepa, p_physics))
-        for b1, b2 in itertools.product(CLIP_GRID, visit_grid):
-            p = FusionParams(float(w), b1, b2)
-            logp = pooled_logp(p, p_vjepa, p_physics, tracks, fp_class)
-            pooled = logp.argmax(1)
-            s = max(score(_gate(pooled, own, float(t))) for t in trust_grid)
-            if s >= 0 and s >= best_score:
-                best, best_score, best_logp, best_own = p, s, logp, own
+        base = fuse(float(w), p_vjepa, p_physics)
+        own = np.exp(base)
+        for b1 in CLIP_GRID:
+            clipped = (
+                pooling.clip_pool(base, tracks, b1, fp_class)
+                if b1 > 0
+                else base
+            )
+            for b2 in visit_grid:
+                p = FusionParams(float(w), b1, b2)
+                logp = (
+                    pooling.visit_smooth(clipped, tracks, b2, fp_class)
+                    if b2 > 0
+                    else clipped
+                )
+                pooled = logp.argmax(1)
+                s = max(score(_gate(pooled, own, float(t))) for t in trust_grid)
+                if s >= 0 and s >= best_score:
+                    best, best_score, best_logp, best_own = p, s, logp, own
     if best is None:
         raise ValueError(f"no tuning class has at least {min_tracks} tracks")
     tau, trust, joint = TAU_GRID[0], trust_grid[0], -1.0

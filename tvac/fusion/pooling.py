@@ -41,14 +41,17 @@ def clip_pool(
     """
     _check_finite(logp)
     out = logp.copy()
-    pred = logp.argmax(1)
+    is_animal = logp.argmax(1) != fp_class
     for idx in tracks.groupby("clip").indices.values():
         if len(idx) < 2:
             continue
-        for i in idx:
-            others = [j for j in idx if j != i and pred[j] != fp_class]
-            if others and pred[i] != fp_class:
-                out[i] = logp[i] + beta * logp[others].mean(0)
+        animals = idx[is_animal[idx]]
+        if len(animals) < 2:
+            continue
+        total = logp[animals].sum(0)
+        out[animals] = logp[animals] + beta * (
+            (total - logp[animals]) / (len(animals) - 1)
+        )
     return log_softmax(out)
 
 
@@ -78,20 +81,32 @@ def visit_smooth(
     """
     _check_finite(logp)
     out = logp.copy()
-    pred = logp.argmax(1)
+    is_animal = logp.argmax(1) != fp_class
     timed = tracks.assign(i=np.arange(len(tracks))).dropna(subset=["t"])
     by_clip = timed.groupby("clip")
     clip_idx = {c: g["i"].to_numpy() for c, g in by_clip}
     clip_mean = {c: logp[i].mean(0) for c, i in clip_idx.items()}
     clip_info = by_clip[["t", "site"]].first()
     for _, g in clip_info.groupby("site"):
-        clips, starts = g.index.to_numpy(), g["t"].to_numpy()
-        for c, t in zip(clips, starts, strict=True):
-            near = clips[(np.abs(starts - t) <= window_s) & (clips != c)]
-            if not len(near):
+        if len(g) < 2:
+            continue
+        order = np.argsort(g["t"].to_numpy(), kind="stable")
+        clips = g.index.to_numpy()[order]
+        starts = g["t"].to_numpy()[order]
+        means = np.stack([clip_mean[c] for c in clips])
+        prefix = np.zeros((len(clips) + 1, logp.shape[1]), dtype=np.float64)
+        np.cumsum(means, axis=0, out=prefix[1:])
+        lo = np.searchsorted(starts, starts - window_s, side="left")
+        hi = np.searchsorted(starts, starts + window_s, side="right")
+        counts = hi - lo - 1
+        for k, c in enumerate(clips):
+            count = int(counts[k])
+            if count <= 0:
                 continue
-            m = np.mean([clip_mean[n] for n in near], 0)
-            for i in clip_idx[c]:
-                if pred[i] != fp_class:
-                    out[i] = logp[i] + beta * m
+            idx = clip_idx[c]
+            animals = idx[is_animal[idx]]
+            if not len(animals):
+                continue
+            m = (prefix[hi[k]] - prefix[lo[k]] - means[k]) / count
+            out[animals] = logp[animals] + beta * m
     return log_softmax(out)

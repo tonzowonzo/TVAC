@@ -109,7 +109,8 @@ def assign_halves(
     total[total == 0] = 1
     w = np.array([weights.get(c, 1.0) for c in counts.columns])
     size = v.sum(1)
-    forced = [k for k, g in enumerate(counts.index) if g in set(forced_dev)]
+    forced_set = set(forced_dev)
+    forced = [k for k, g in enumerate(counts.index) if g in forced_set]
     best_side, best_err = None, np.inf
     for seed in range(n_seeds):
         rng = np.random.default_rng(seed)
