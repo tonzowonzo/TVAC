@@ -413,7 +413,6 @@ def main() -> None:
                     "pred": pred,
                     "site": meta["site"].to_numpy()[r],
                     "clip": meta["clip"].to_numpy()[r],
-                    "t": meta["t"].to_numpy()[r],
                     "unit": unit[r],
                     "tuned_on": tuned_on,
                 }

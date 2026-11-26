@@ -63,66 +63,6 @@ def _sets(
     return out
 
 
-def group_sets(
-    groups: np.ndarray,
-    labels: np.ndarray,
-    pred: np.ndarray,
-    n_classes: int,
-    ignored: Sequence[int],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Per-group boolean truth and call matrices, with `ignored` cleared.
-
-    Returns:
-        `(unique_groups, truth, called)`, where `truth` and `called` are
-        bool arrays of shape `(len(unique_groups), n_classes)`.
-
-    Raises:
-        ValueError: If a label or call is not a class index.
-    """
-    for name, values in (("labels", labels), ("calls", pred)):
-        if len(values) and not (0 <= values.min() <= values.max() < n_classes):
-            raise ValueError(f"{name} outside the {n_classes} classes")
-    unique, index = np.unique(groups, return_inverse=True)
-    n_groups = len(unique)
-    truth = _sets(index, n_groups, labels, n_classes)
-    called = _sets(index, n_groups, pred, n_classes)
-    truth[:, list(ignored)] = False
-    called[:, list(ignored)] = False
-    return unique, truth, called
-
-
-def scores_from_sets(
-    truth: np.ndarray, called: np.ndarray
-) -> dict[str, float | int]:
-    """Computes `set_scores` from pre-built `(groups, classes)` bool arrays."""
-    present = truth.any(0)
-    hit = (truth & called).sum(0)[present]
-    n_true = truth.sum(0)[present]
-    n_called = called.sum(0)[present]
-    recall = hit / n_true
-    precision = np.divide(
-        hit, n_called, out=np.zeros(len(hit)), where=n_called > 0
-    )
-    total = precision + recall
-    f1 = np.divide(
-        2 * precision * recall, total, out=np.zeros(len(hit)), where=total > 0
-    )
-    empty = ~truth.any(1)
-
-    def percent(values: np.ndarray) -> float:
-        return 100 * float(values.mean()) if len(values) else float("nan")
-
-    return {
-        "recall": percent(recall),
-        "precision": percent(precision),
-        "f1": percent(f1),
-        "empty_reported_empty": percent(~called[empty].any(1)),
-        "exactly_right": percent((truth == called).all(1)),
-        "groups": len(truth),
-        "empty": int(empty.sum()),
-    }
-
-
 def set_scores(
     groups: np.ndarray,
     labels: np.ndarray,
@@ -153,5 +93,38 @@ def set_scores(
             track, or a system's abstention, must be left out or mapped
             to an ignored class first).
     """
-    _, truth, called = group_sets(groups, labels, pred, n_classes, ignored)
-    return scores_from_sets(truth, called)
+    for name, values in (("labels", labels), ("calls", pred)):
+        if len(values) and not (0 <= values.min() <= values.max() < n_classes):
+            raise ValueError(f"{name} outside the {n_classes} classes")
+    _, index = np.unique(groups, return_inverse=True)
+    n_groups = int(index.max()) + 1 if len(index) else 0
+    truth = _sets(index, n_groups, labels, n_classes)
+    called = _sets(index, n_groups, pred, n_classes)
+    truth[:, list(ignored)] = False
+    called[:, list(ignored)] = False
+    present = truth.any(0)
+    hit = (truth & called).sum(0)[present]
+    n_true = truth.sum(0)[present]
+    n_called = called.sum(0)[present]
+    recall = hit / n_true
+    precision = np.divide(
+        hit, n_called, out=np.zeros(len(hit)), where=n_called > 0
+    )
+    total = precision + recall
+    f1 = np.divide(
+        2 * precision * recall, total, out=np.zeros(len(hit)), where=total > 0
+    )
+    empty = ~truth.any(1)
+
+    def percent(values: np.ndarray) -> float:
+        return 100 * float(values.mean()) if len(values) else float("nan")
+
+    return {
+        "recall": percent(recall),
+        "precision": percent(precision),
+        "f1": percent(f1),
+        "empty_reported_empty": percent(~called[empty].any(1)),
+        "exactly_right": percent((truth == called).all(1)),
+        "groups": len(truth),
+        "empty": int(empty.sum()),
+    }

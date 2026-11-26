@@ -145,39 +145,3 @@ def test_main_prints_every_shared_split(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         _script().main()
     assert "re-run evaluate.py" in capsys.readouterr().err
-
-
-def test_compare_with_clips_and_visits(tmp_path, monkeypatch, capsys):
-    script = _script()
-    truth = np.tile([BIRD, CAT], 10)
-    worse = truth.copy()
-    worse[[0, 2, 4, 6]] = CAT
-    a = _preds(worse).assign(t=np.repeat(np.arange(10) * 1000.0, 2))
-    b = _preds(truth).assign(t=np.repeat(np.arange(10) * 1000.0, 2))
-    r = script.compare(a, b, HELD, with_clips=True)
-    assert r["clips"]["groups"] == 20 and r["visits"]["groups"] == 10
-    assert r["clips"]["recall"] == pytest.approx((80.0, 100.0))
-    d, lo, hi = r["clips"]["recall_delta"]
-    assert d == pytest.approx(20.0) and 0 < lo <= d <= hi
-    assert r["visits"]["f1_delta"][0] > 0
-
-    no_time = _preds(worse)
-    r_notime = script.compare(no_time, _preds(truth), HELD, with_clips=True)
-    assert "clips" in r_notime and "visits" not in r_notime
-
-    a.to_parquet(tmp_path / "a.parquet")
-    b.to_parquet(tmp_path / "b.parquet")
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "compare.py",
-            str(tmp_path / "a.parquet"),
-            str(tmp_path / "b.parquet"),
-            "--clips",
-        ],
-    )
-    script.main()
-    out = capsys.readouterr().out
-    assert "clips (20; 0 empty):" in out
-    assert "visits (10; 0 empty):" in out
-    assert "class set right:" in out
