@@ -56,6 +56,76 @@ def test_kept_cells_are_the_whole_grids_tokens_when_all_are_kept(
     assert not torch.allclose(half, kept[:, : N_TOKENS // 2], atol=1e-3)
 
 
+def test_foveated_pooling_counts_and_masked_parity(tiny):
+    assert vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "foveated") == 1216
+    n_fov = vjepa.n_cells(augment.N_FRAMES, RES, "foveated")
+    assert n_fov == augment.N_FRAMES // 2 * 7
+    x = torch.randint(0, 256, (2, augment.N_FRAMES, 48, 48), dtype=torch.uint8)
+    whole = vjepa.pooled_tokens(tiny, x, RES, pool="foveated")
+    assert whole.shape == (2, n_fov, 192)
+    all_cells = vjepa.random_cells(
+        2, augment.N_FRAMES, RES, 1.0, "cpu", pool="foveated"
+    )
+    kept = vjepa.pooled_tokens(tiny, x, RES, all_cells, pool="foveated")
+    torch.testing.assert_close(kept, whole, atol=1e-5, rtol=0)
+    # Permuted order across outer and inner cells still matches gathered whole.
+    order = torch.stack([torch.randperm(n_fov) for _ in range(2)])
+    perm = vjepa.pooled_tokens(tiny, x, RES, order, pool="foveated")
+    index = order[..., None].expand(-1, -1, whole.shape[-1])
+    torch.testing.assert_close(perm, whole.gather(1, index), atol=1e-5, rtol=0)
+    # Token dropping works with foveated pooling in training steps.
+    tubes, lengths, labels = _tubes(4)
+    cfg = train.TrainConfig(
+        res=RES,
+        accumulate=1,
+        warmup_steps=1,
+        pool="foveated",
+        decay_1d=False,
+        keep_tokens=0.5,
+    )
+    torch.manual_seed(0)
+    enc = vjepa.build_encoder("tiny", trainable=True)
+    h = head_lib.TokenHead(3, n_fov, 192)
+    state = train.make_state(enc, h, cfg, fine_tune=True)
+    losses = []
+    _steps(
+        enc,
+        h,
+        _loader(tubes, lengths, labels),
+        state,
+        cfg,
+        1,
+        on_step=lambda _, loss: losses.append(loss),
+    )
+    assert np.isfinite(losses[0]) and state.step == 1
+
+
+def test_no_decay_1d_excludes_biases_norms_and_head_tokens(tiny):
+    h = head_lib.TokenHead(3, N_TOKENS, 192, n_physics=5)
+    cfg = train.TrainConfig(decay_1d=False)
+    groups = train.param_groups(tiny, h, cfg, fine_tune=True)
+    no_decay = {
+        id(p)
+        for g in groups
+        if g.get("weight_decay") == 0.0
+        for p in g["params"]
+    }
+    decay = {
+        id(p)
+        for g in groups
+        if g.get("weight_decay") != 0.0
+        for p in g["params"]
+    }
+    for token in (h.pos, h.q, h.phys_type, h.phys_missing):
+        assert id(token) in no_decay
+    for p in h.parameters():
+        if p.ndim < 2:
+            assert id(p) in no_decay
+    assert id(h.head[2].weight) in decay
+    assert id(tiny.blocks[11].mlp.fc1.weight) in decay
+    assert id(tiny.blocks[11].mlp.fc1.bias) in no_decay
+
+
 def test_random_cells_keeps_a_fraction_without_repeats():
     assert vjepa.n_cells(augment.N_FRAMES, RES) == N_TOKENS
     cells = vjepa.random_cells(4, augment.N_FRAMES, RES, 0.25, "cpu")

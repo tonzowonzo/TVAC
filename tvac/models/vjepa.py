@@ -26,6 +26,7 @@ PATCH = 16
 TUBELET = 2
 INPUT_RES = 224
 POOL = 2
+POOLING = ("grid", "foveated")
 
 
 def _vit() -> ModuleType:
@@ -147,6 +148,40 @@ def input_clips(
     return (x.clamp(0, 1).view(b, n_frames, 3, res, res) - mean) / std
 
 
+def _fovea_bounds(side: int) -> tuple[int, int]:
+    """Coarse-grid `[lo, hi)` rows and columns kept at 1×1 patch resolution."""
+    f = side - 4 if side >= 5 else max(1, side - 2)
+    lo = (side - f) // 2
+    return lo, lo + f
+
+
+def _fovea_counts(grid: int) -> tuple[int, int]:
+    """(outer 2×2 cells, inner 1×1 patches) per tubelet for `grid`."""
+    side = grid // POOL
+    lo, hi = _fovea_bounds(side)
+    f = hi - lo
+    return side * side - f * f, (f * POOL) ** 2
+
+
+@functools.cache
+def _fovea_tables(
+    grid: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Precomputed (outer_mask, outer_patches, inner_patches) on CPU."""
+    side = grid // POOL
+    lo, hi = _fovea_bounds(side)
+    outer_mask = torch.ones((side, side), dtype=torch.bool)
+    outer_mask[lo:hi, lo:hi] = False
+    outer_rc = outer_mask.nonzero(as_tuple=False)
+    offsets = torch.arange(POOL)
+    rows = outer_rc[:, 0:1] * POOL + offsets
+    cols = outer_rc[:, 1:2] * POOL + offsets
+    outer_p = (rows[:, :, None] * grid + cols[:, None, :]).reshape(-1, POOL**2)
+    inner_r = torch.arange(lo * POOL, hi * POOL)
+    inner_p = (inner_r[:, None] * grid + inner_r[None, :]).reshape(-1)
+    return outer_mask, outer_p, inner_p
+
+
 def pool_grid(t: torch.Tensor) -> torch.Tensor:
     """Average-pools (batch, tubelets, grid, grid, dim) tokens 2×2.
 
@@ -160,9 +195,50 @@ def pool_grid(t: torch.Tensor) -> torch.Tensor:
     return t.permute(0, 1, 3, 4, 2).reshape(b, -1, t.shape[2])
 
 
-def n_cells(n_frames: int, res: int = INPUT_RES) -> int:
-    """Pooled tokens per track: tubelets × (res / 32)² cells."""
-    return n_frames // TUBELET * (res // PATCH // POOL) ** 2
+def pool_foveated(t: torch.Tensor) -> torch.Tensor:
+    """2×2-pools the outer border and keeps the centre patches unpooled (1×1).
+
+    For a 14×14 patch grid (224 px), the centre 6×6 patches (36 tokens) stay
+    at full resolution and the surrounding 2-cell border is pooled 2×2 (40
+    tokens), giving 76 tokens per tubelet: all outer cells first (by tubelet,
+    row, column), then all inner patches (by tubelet, row, column).
+
+    Returns:
+        float32 (batch, tubelets · (n_outer + n_inner), dim).
+    """
+    b, n, grid, _, dim = t.shape
+    side = grid // POOL
+    lo, hi = _fovea_bounds(side)
+    outer_mask, _, _ = _fovea_tables(grid)
+    tf = t.float()
+    coarse = F.avg_pool2d(tf.permute(0, 1, 4, 2, 3).flatten(0, 1), POOL)
+    coarse = coarse.view(b, n, dim, side, side).permute(0, 1, 3, 4, 2)
+    outer = coarse[:, :, outer_mask.to(t.device), :].reshape(b, -1, dim)
+    inner = tf[:, :, lo * POOL : hi * POOL, lo * POOL : hi * POOL, :].reshape(
+        b, -1, dim
+    )
+    return torch.cat([outer, inner], dim=1)
+
+
+def pool_tokens(t: torch.Tensor, pool: str = "grid") -> torch.Tensor:
+    """Pools (batch, tubelets, grid, grid, dim) tokens with `pool`."""
+    if pool == "grid":
+        return pool_grid(t)
+    if pool == "foveated":
+        return pool_foveated(t)
+    raise ValueError(f"unknown pool {pool!r}; use one of {POOLING}")
+
+
+def n_cells(n_frames: int, res: int = INPUT_RES, pool: str = "grid") -> int:
+    """Pooled tokens per track for `pool` ("grid" or "foveated")."""
+    tubelets = n_frames // TUBELET
+    grid = res // PATCH
+    if pool == "grid":
+        return tubelets * (grid // POOL) ** 2
+    if pool == "foveated":
+        n_outer, n_inner = _fovea_counts(grid)
+        return tubelets * (n_outer + n_inner)
+    raise ValueError(f"unknown pool {pool!r}; use one of {POOLING}")
 
 
 def random_cells(
@@ -172,6 +248,7 @@ def random_cells(
     keep: float,
     device: torch.device | str,
     generator: torch.Generator | None = None,
+    pool: str = "grid",
 ) -> torch.Tensor:
     """Draws the pooled cells each track keeps, uniformly.
 
@@ -182,20 +259,43 @@ def random_cells(
         keep: Fraction of the track's cells to keep, in (0, 1].
         device: Where to put the result.
         generator: CPU generator to draw from (default: the global one).
+        pool: Token pooling layout ("grid" or "foveated").
 
     Returns:
         int64 (batch, k) cell indices in `pooled_tokens`'s order, ascending,
         with k = round(keep × cells), at least 1.
 
     Raises:
-        ValueError: If `keep` is not in (0, 1].
+        ValueError: If `keep` is not in (0, 1] or `pool` is unknown.
     """
     if not 0 < keep <= 1:
         raise ValueError(f"keep must be in (0, 1], got {keep}")
-    n = n_cells(n_frames, res)
-    k = max(1, round(keep * n))
-    draw = torch.rand(batch, n, generator=generator).argsort(1)[:, :k]
-    return draw.sort(1).values.to(device)
+    if pool == "grid":
+        n = n_cells(n_frames, res, pool)
+        k = max(1, round(keep * n))
+        draw = torch.rand(batch, n, generator=generator).argsort(1)[:, :k]
+        return draw.sort(1).values.to(device)
+    if pool == "foveated":
+        tubelets = n_frames // TUBELET
+        n_outer, n_inner = _fovea_counts(res // PATCH)
+        tot_o, tot_i = tubelets * n_outer, tubelets * n_inner
+        ko = max(1, round(keep * tot_o))
+        ki = max(1, round(keep * tot_i))
+        outer = (
+            torch.rand(batch, tot_o, generator=generator)
+            .argsort(1)[:, :ko]
+            .sort(1)
+            .values
+        )
+        inner = (
+            torch.rand(batch, tot_i, generator=generator)
+            .argsort(1)[:, :ki]
+            .sort(1)
+            .values
+            + tot_o
+        )
+        return torch.cat([outer, inner], dim=1).to(device)
+    raise ValueError(f"unknown pool {pool!r}; use one of {POOLING}")
 
 
 def cell_patches(cells: torch.Tensor, grid: int) -> torch.Tensor:
@@ -221,13 +321,56 @@ def cell_patches(cells: torch.Tensor, grid: int) -> torch.Tensor:
     return patches.flatten(1)
 
 
+def _encode_foveated_cells(
+    encoder: nn.Module,
+    x: torch.Tensor,
+    cells: torch.Tensor,
+    n_tubelets: int,
+    grid: int,
+) -> torch.Tensor:
+    b = len(x)
+    n_outer, n_inner = _fovea_counts(grid)
+    tot_o = n_tubelets * n_outer
+    is_outer = cells < tot_o
+    k_outer = int(is_outer[0].sum().item())
+    if not (is_outer.sum(1) == k_outer).all():
+        raise ValueError(
+            "each track in a batch must keep the same number of outer cells"
+        )
+    _, outer_tbl, inner_tbl = _fovea_tables(grid)
+    outer_tbl = outer_tbl.to(cells.device)
+    inner_tbl = inner_tbl.to(cells.device)
+    outer_c = cells[is_outer].view(b, k_outer)
+    inner_c = cells[~is_outer].view(b, cells.shape[1] - k_outer) - tot_o
+    outer_p = (
+        (outer_c // n_outer)[..., None] * (grid * grid)
+        + outer_tbl[outer_c % n_outer]
+    ).flatten(1)
+    inner_p = (inner_c // n_inner) * (grid * grid) + inner_tbl[
+        inner_c % n_inner
+    ]
+    t = encoder(x, masks=torch.cat([outer_p, inner_p], dim=1)).float()
+    n_op = k_outer * POOL * POOL
+    t_outer = t[:, :n_op].view(b, k_outer, POOL * POOL, -1).mean(2)
+    t_inner = t[:, n_op:]
+    if is_outer[:, :k_outer].all():
+        return torch.cat([t_outer, t_inner], dim=1)
+    out = torch.empty(
+        (b, cells.shape[1], t.shape[-1]), dtype=t.dtype, device=t.device
+    )
+    out[is_outer] = t_outer.reshape(-1, t.shape[-1])
+    out[~is_outer] = t_inner.reshape(-1, t.shape[-1])
+    return out
+
+
 def pooled_tokens(
     encoder: nn.Module,
     clips: torch.Tensor,
     res: int = INPUT_RES,
     cells: torch.Tensor | None = None,
+    pool: str = "grid",
 ) -> torch.Tensor:
-    """Encodes clips and average-pools the patch grid 2×2.
+    """Encodes clips and pools the patch grid according to `pool`.
 
     Args:
         encoder: V-JEPA encoder.
@@ -235,11 +378,12 @@ def pooled_tokens(
         res: Square input resolution; crops are resized bicubically.
         cells: int64 (batch, k) pooled cells to keep, as from
             `random_cells`; the encoder then only sees their patches.
+        pool: "grid" (uniform 2×2 average pool) or "foveated" (centre
+            patches kept unpooled, outer border pooled 2×2).
 
     Returns:
-        float32 (batch, frames / 2 · (res / 32)², dim) tokens, ordered by
-        tubelet, then row, then column; with `cells`, (batch, k, dim) in
-        the order of `cells`.
+        float32 (batch, n_cells(frames, res, pool), dim) tokens; with
+        `cells`, (batch, k, dim) in the order of `cells`.
     """
     device = next(encoder.parameters()).device
     b, n_frames = clips.shape[:2]
@@ -247,6 +391,13 @@ def pooled_tokens(
     x = input_clips(clips, res, device).transpose(1, 2)
     if cells is None:
         t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
-        return pool_grid(t)
-    t = encoder(x, masks=cell_patches(cells.to(device), grid)).float()
+        return pool_tokens(t, pool)
+    cells = cells.to(device)
+    if pool == "foveated":
+        return _encode_foveated_cells(
+            encoder, x, cells, n_frames // TUBELET, grid
+        )
+    if pool != "grid":
+        raise ValueError(f"unknown pool {pool!r}; use one of {POOLING}")
+    t = encoder(x, masks=cell_patches(cells, grid)).float()
     return t.view(b, cells.shape[1], POOL * POOL, -1).mean(2)

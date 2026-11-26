@@ -130,21 +130,25 @@ def size_for_width(dim: int) -> str:
 
 
 def pooled_tokens(
-    encoder: nn.Module, clips: torch.Tensor, res: int = vjepa.INPUT_RES
+    encoder: nn.Module,
+    clips: torch.Tensor,
+    res: int = vjepa.INPUT_RES,
+    pool: str = "grid",
 ) -> torch.Tensor:
     """Encodes clips into the tokens `vjepa.pooled_tokens` gives its head.
 
     Frames are encoded one token per patch; tokens are averaged over
-    frame pairs (V-JEPA 2.1's tubelets) and pooled 2×2 in space, so the
+    frame pairs (V-JEPA 2.1's tubelets) and pooled with `pool`, so the
     head sees the same token count and order with either encoder.
 
     Args:
         encoder: LeVJEPA encoder.
         clips: uint8 crops, as for `vjepa.input_clips`.
         res: Square input resolution; crops are resized bicubically.
+        pool: Token pooling layout ("grid" or "foveated").
 
     Returns:
-        float32 (batch, frames / 2 · (res / 32)², dim) tokens.
+        float32 (batch, n_cells(frames, res, pool), dim) tokens.
     """
     device = next(encoder.parameters()).device
     b, n_frames = clips.shape[:2]
@@ -153,7 +157,7 @@ def pooled_tokens(
     t = patches.float().view(
         b, n_frames // vjepa.TUBELET, vjepa.TUBELET, grid, grid, -1
     )
-    return vjepa.pool_grid(t.mean(2))
+    return vjepa.pool_tokens(t.mean(2), pool)
 
 
 def load_pretrained(encoder: nn.Module, path: str | pathlib.Path) -> None:
