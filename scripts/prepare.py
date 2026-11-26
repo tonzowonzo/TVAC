@@ -59,6 +59,7 @@ class Job:
     inputs: str = "grey"
     physics: bool = True
     source: str = "hdf5"
+    min_window: int = crops.V3_MIN_WINDOW
 
 
 @dataclasses.dataclass(frozen=True)
@@ -79,10 +80,13 @@ def _v3(
     background: np.ndarray,
     want_crop: bool,
     want_tube: bool,
+    min_window: int = crops.V3_MIN_WINDOW,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """The v3 inference crop and training tube of one track, as asked."""
     n = min(augment.V3.tube_frames, len(usable))
-    full = crops.track_tube_v3(frames, usable, scale, background, n)
+    full = crops.track_tube_v3(
+        frames, usable, scale, background, n, min_window=min_window
+    )
     crop = augment.eval_view(full, n, augment.V3).numpy() if want_crop else None
     return crop, full if want_tube else None
 
@@ -136,6 +140,7 @@ def _mp4_inputs(job: Job) -> tuple[list[Result], str | None]:
                     background,
                     want_crop,
                     i in job.pool_rows,
+                    job.min_window,
                 )
         out.append(Result(i, crop, tube, feats.get(k, {}), np.nan))
     return out, error
@@ -200,6 +205,7 @@ def _inputs(job: Job) -> tuple[list[Result], str | None]:
                         background,
                         want_crop,
                         i in job.pool_rows,
+                        job.min_window,
                     )
             elif len(usable):
                 crop = crops.track_crops(
@@ -257,6 +263,13 @@ def main() -> None:
         help="mp4: cut v3 crops and tubes from the LILA MP4s, without HDF5",
     )
     ap.add_argument(
+        "--min-window",
+        type=int,
+        default=crops.V3_MIN_WINDOW,
+        help="minimum v3 view side in frame pixels (default 48; lower values "
+        "zoom in on small/far animals)",
+    )
+    ap.add_argument(
         "--max-error-frac",
         type=float,
         default=0.01,
@@ -265,6 +278,10 @@ def main() -> None:
     args = ap.parse_args()
     if args.source == "mp4" and args.inputs != "v3":
         ap.error("--source mp4 needs --inputs v3")
+    if args.min_window < 16:
+        ap.error("--min-window must be at least 16")
+    if args.min_window != crops.V3_MIN_WINDOW and args.inputs != "v3":
+        ap.error("--min-window is for --inputs v3")
     subs = ["full/individual-metadata", "full/videos"]
     if args.source == "hdf5":
         subs.append("hdf")
@@ -316,6 +333,7 @@ def main() -> None:
             args.inputs,
             not args.no_physics,
             args.source,
+            args.min_window,
         )
         for c, g in tracks.groupby("clip")
     ]
@@ -344,6 +362,7 @@ def main() -> None:
                 "crop_rows": args.crop_rows,
                 "inputs": args.inputs,
                 "source": args.source,
+                "min_window": args.min_window,
             }
         )
     )

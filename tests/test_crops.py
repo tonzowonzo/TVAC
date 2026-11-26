@@ -152,3 +152,17 @@ def test_v3_motion_channel_ignores_whole_frame_drift():
     tube = crops.track_tube_v3(thermals, regions, 100.0, background, 6)
     assert tube[4, 2, 26:30, 26:30].max() == 255
     assert tube[4, 2, :8, :8].max() < 10
+
+
+def test_v3_min_window_zooms_in_on_small_boxes():
+    thermals = np.full((2, 120, 160), 29500, np.uint16)
+    thermals[:, 56:64, 76:84] += 1000
+    background = np.full((120, 160), 29500, np.float32)
+    regions = _box_regions(range(2), 80, 60, 4)
+    w48 = crops.track_tube_v3(thermals, regions, 100.0, background, 2)
+    w32 = crops.track_tube_v3(
+        thermals, regions, 100.0, background, 2, min_window=32
+    )
+    hot48 = (w48[0, 0] > 100).sum()
+    hot32 = (w32[0, 0] > 100).sum()
+    assert hot32 > 1.8 * hot48
