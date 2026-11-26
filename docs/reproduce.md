@@ -107,7 +107,8 @@ Cacophony split's 76 batches are frozen in `split_files/official_test_camera_bat
 for location 0's cameras and make the interval up to 15% too narrow, and a resample that misses a rare class averages
 over fewer classes ([results.md](results.md#intervals-on-the-cacophony-split)). To compare two runs, use the paired
 interval of `scripts/compare.py <run a>/<checkpoint>_preds.parquet <run b>/<checkpoint>_preds.parquet`, which
-resamples the same units for both, on the labelled tracks both scored (`--resamples` for more than 300). Each split
+resamples the same units for both, on the labelled tracks both scored (`--resamples` for more than 300; `--clips`
+also pairs clip-level scores, and visit-level ones when both files carry start times `t`). Each split
 also gets clip-level scores, and visit-level ones when every clip has a start time (`clip_scores`, `visit_scores`):
 the set of classes other than false-positive and insect called on a clip's or visit's labelled tracks against the set
 among their labels, as recall, precision and F1 per class averaged over the classes that occur, the share of empty
@@ -196,6 +197,9 @@ validation score is on more tokens than it trained on. Phases may differ in it, 
 train ft2 on all of them; each phase records the fractions so far, and `evaluate.py` lists them in its conventions
 and refuses `--params-from` a run with others. It is not part of any published recipe.
 
+`--compile` on `train.py` and `predict.py` wraps the encoder and head with `torch.compile` for faster GPU throughput
+without changing checkpoint weights or conventions.
+
 ## 6. Label ledger
 
 ```bash
@@ -236,3 +240,17 @@ To fine-tune from a snapshot, add `--backbone levjepa --backbone-checkpoint runs
 phase of the v6 command line (the checkpoint sets the encoder size; `--size` stays V-JEPA 2.1's). The encoder's tokens
 are averaged over frame pairs, so the head sees the same 784 tokens as with V-JEPA 2.1. `predict.py` recognises the
 encoder from the checkpoint, and `evaluate.py` records it and refuses `--params-from` a run with the other one.
+
+## 8. TVAC v7 (experiment)
+
+Pre-registered in [v7_plan.md](v7_plan.md) (not yet run on the full split). Three additions to the v6 pipeline:
+
+- `prepare.py --inputs v3 --min-window W` (at least 16; default 48) lowers the minimum v3 crop side in frame pixels
+  so small or distant animals occupy more of the 224 px input (`min_window` is recorded in `crop_rows.json`).
+- `train.py --pool foveated` keeps the centre 6×6 patches of each tubelet unpooled and 2×2-pools only the outer
+  2-cell border (1,216 tokens across 16 tubelets instead of 784 under `--pool grid`). Every phase of a run must use
+  the same `--pool` (and `--no-decay-1d`, if set); `predict.py` infers the pooling layout from the head's positional
+  embeddings, and `evaluate.py` records both settings and refuses `--params-from` a run that differs in either.
+- `scripts/ensemble.py --runs <run 0> <run 1> ... --checkpoint <phase> --out <ens run>` averages two or more runs'
+  `<phase>_{val,test}_probs.npz` in log-probability space (renormalised geometric mean) and symlinks the shared
+  track and feature files so `evaluate.py` and `compare.py` score the ensemble directly.

@@ -6,6 +6,8 @@
 [![Backbone](https://img.shields.io/badge/backbone-V--JEPA%202.1-6a4c93)](https://github.com/facebookresearch/vjepa2)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab)](#setup)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
+[![Lint](https://github.com/tonzowonzo/TVAC/actions/workflows/lint.yml/badge.svg)](https://github.com/tonzowonzo/TVAC/actions/workflows/lint.yml)
+[![Test](https://github.com/tonzowonzo/TVAC/actions/workflows/test.yml/badge.svg)](https://github.com/tonzowonzo/TVAC/actions/workflows/test.yml)
 
 **Thermal Video Animal Classifier**: species classification of New Zealand thermal wildlife video with a fine-tuned
 [V-JEPA 2.1](https://github.com/facebookresearch/vjepa2) video encoder.
@@ -16,8 +18,8 @@ published on LILA as
 (121k clips, 160×120 px, 9 fps, ~470 sites). It also audits and repairs the dataset's track labels, with a ledger
 that records every label change and the reason for it.
 
-The project page, `docs/index.html` (open it in a browser; GitHub shows its source), has the headline results and
-animated examples of what the model sees.
+The [project page](https://tonzowonzo.github.io/TVAC/) ([docs/index.html](docs/index.html)) has the headline results
+and animated examples of what the model sees.
 
 ## Results
 
