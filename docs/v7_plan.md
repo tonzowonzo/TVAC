@@ -23,13 +23,27 @@ current LILA dataset:
    surrounding 2-cell border (40 tokens), giving 76 tokens per tubelet
    (1,216 total vs. 784 in v6) — 4× spatial resolution right on the animal
    with no change to the V-JEPA 2.1 encoder or `crops.npy`.
-2. **Clean weight decay (`--no-decay-1d`):** excludes 1D parameters (biases,
-   LayerNorm weights) and learned head tokens (`pos`, `q`, `phys_type`,
-   `phys_missing`) from weight decay, matching `pretrain_levjepa.py`.
-3. **3-seed log-prob ensemble (`scripts/ensemble.py`):** averages predicted
+2. **3-seed log-prob ensemble (`scripts/ensemble.py`):** averages predicted
    log-probabilities across seeds 0, 1, 2 before `fuse.predict`, trained with
    `--compile` and `--keep-tokens 0.5` on `ft1` (full tokens on `ft2`) to keep
    wall-clock manageable on a single 3090.
+
+### Mini-dataset `lp1` screening (8,806 train / 1,292 test tracks, 56 camera units)
+
+Before committing 3090 time, we ran a controlled `lp1` (frozen V-JEPA 2.1,
+275 steps, seed 0) ablation on the local mini subset:
+
+| run (`lp1`, raw argmax) | mean recall | macro P | macro F1 | small-4 recall |
+|---|---:|---:|---:|---:|
+| `mini_vjepa` (`grid`, default WD) | 44.9 | 42.0 | 41.8 | 39.8 |
+| `mini_v7_wd_only` (`grid`, `--no-decay-1d`) | 44.9 | 41.4 | 41.2 | 39.8 |
+| `mini_v7_lp1` (`foveated` + `--no-decay-1d`) | **50.3** | **48.2** | **47.6** | **45.1** |
+
+Paired 95% camera-unit CIs: `--no-decay-1d` alone gave +0.0 [−1.3, +1.1]
+recall / −0.6 [−1.7, +0.8] F1 (dropped from the default v7 recipe; kept as an
+opt-in flag); `--pool foveated` alone gave **+5.4 [+3.1, +7.0] recall** and
+**+6.4 [+3.4, +8.0] macro F1** (wins 12/16 classes, +6.5 recall on 12–24 px
+boxes).
 
 ## Protocol
 
@@ -44,7 +58,7 @@ Train seed 0 of v7 on the existing `runs/v6` inputs (symlinked or copied into
 ```bash
 COMMON="--run runs/v7_s0 --val none --labels hdf5 --inputs v3 \
   --loss logit-adjusted --trainable-blocks 12 --train-stem \
-  --physics-token --pool foveated --no-decay-1d --compile --seed 0"
+  --physics-token --pool foveated --compile --seed 0"
 
 uv run python scripts/train.py $COMMON --phase lp1
 uv run python scripts/train.py $COMMON --phase ft1 --keep-tokens 0.5
@@ -59,7 +73,7 @@ uv run python scripts/compare.py runs/v6/ft2_preds.parquet runs/v7_s0/ft2_preds.
 **Gate:** keep `--pool foveated` for Stage 2 if `cacophony-dev` mean recall or
 macro-F1 improves (or small-animal recall on `rodent`, `hedgehog`, `bird`,
 `mustelid` improves without hurting overall dev recall); otherwise fall back
-to `--pool grid --no-decay-1d` for Stage 2.
+to `--pool grid` for Stage 2.
 
 ### Stage 2 — 3-seed ensemble → `cacophony-heldout`
 
