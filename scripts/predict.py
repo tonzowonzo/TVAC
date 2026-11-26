@@ -73,7 +73,17 @@ def main() -> None:
         encoder = backbone.from_checkpoint(ckpt)
     except ValueError as e:
         ap.error(f"{args.checkpoint}: {e}")
-    n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res)
+    n_tokens = ckpt_head["pos"].shape[1]
+    pools = [
+        p
+        for p in vjepa.POOLING
+        if vjepa.n_cells(augment.N_FRAMES, cfg.res, p) == n_tokens
+    ]
+    if not pools:
+        ap.error(
+            f"{args.checkpoint} has {n_tokens} tokens; no pooling layout fits"
+        )
+    pool = pools[0]
     phys = None
     if "phys_center" in ckpt_head:
         feats = pd.read_parquet(args.run / "physics.parquet")
@@ -108,6 +118,7 @@ def main() -> None:
                 crops[chunk],
                 res=cfg.res,
                 physics=None if phys is None else phys[chunk],
+                pool=pool,
             )
             for chunk in np.array_split(rows, max(1, len(rows) // CHUNK))
         ]

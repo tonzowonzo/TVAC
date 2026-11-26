@@ -57,14 +57,20 @@ class TrainConfig:
     planned_epochs: int = 4
     grad_clip: float = 1.0
     res: int = vjepa.INPUT_RES
+    pool: str = "grid"
+    decay_1d: bool = True
     keep_tokens: float = 1.0
     keep_seed: int = 0
 
     def __post_init__(self) -> None:
-        """Checks `keep_tokens`."""
+        """Checks `keep_tokens` and `pool`."""
         if not 0 < self.keep_tokens <= 1:
             raise ValueError(
                 f"keep_tokens must be in (0, 1], got {self.keep_tokens}"
+            )
+        if self.pool not in vjepa.POOLING:
+            raise ValueError(
+                f"unknown pool {self.pool!r}; use one of {vjepa.POOLING}"
             )
 
 
@@ -308,6 +314,30 @@ def make_loss(
     raise ValueError(f"unknown loss {cfg.loss!r}")
 
 
+_NO_DECAY_TOKENS = frozenset({"pos", "q", "phys_type", "phys_missing"})
+
+
+def _append_group(
+    groups: list[dict[str, Any]],
+    module: nn.Module,
+    lr: float,
+    decay_1d: bool,
+) -> None:
+    if decay_1d:
+        groups.append({"params": list(module.parameters()), "lr": lr})
+        return
+    decay, no_decay = [], []
+    for name, param in module.named_parameters():
+        if param.ndim < 2 or name.rsplit(".", 1)[-1] in _NO_DECAY_TOKENS:
+            no_decay.append(param)
+        else:
+            decay.append(param)
+    if decay:
+        groups.append({"params": decay, "lr": lr})
+    if no_decay:
+        groups.append({"params": no_decay, "lr": lr, "weight_decay": 0.0})
+
+
 def param_groups(
     encoder: nn.Module, head: nn.Module, cfg: TrainConfig, fine_tune: bool
 ) -> list[dict[str, Any]]:
@@ -316,7 +346,9 @@ def param_groups(
     Args:
         encoder: V-JEPA 2.1 or LeVJEPA encoder.
         head: Classification head.
-        cfg: Training config.
+        cfg: Training config. With `cfg.decay_1d=False`, 1D parameters
+            (biases, norms) and learned head tokens (`pos`, `q`, `phys_*`)
+            get `weight_decay=0.0`.
         fine_tune: Also train the top `cfg.trainable_blocks` blocks (with
             layer-wise LR decay) and the final norms, and with
             `cfg.train_stem` the patch embedding (one decay step below the
@@ -325,7 +357,8 @@ def param_groups(
     Returns:
         Groups with `params`, `lr` and `base_lr`.
     """
-    groups = [{"params": list(head.parameters()), "lr": cfg.head_lr}]
+    groups: list[dict[str, Any]] = []
+    _append_group(groups, head, cfg.head_lr, cfg.decay_1d)
     encoder.requires_grad_(False)
     if fine_tune:
         depth = len(encoder.blocks)
@@ -333,14 +366,14 @@ def param_groups(
             if i >= depth - cfg.trainable_blocks:
                 block.requires_grad_(True)
                 lr = cfg.encoder_lr * cfg.layer_decay ** (depth - 1 - i)
-                groups.append({"params": list(block.parameters()), "lr": lr})
+                _append_group(groups, block, lr, cfg.decay_1d)
         if cfg.train_stem:
             encoder.patch_embed.requires_grad_(True)
-            groups.append(
-                {
-                    "params": list(encoder.patch_embed.parameters()),
-                    "lr": cfg.encoder_lr * cfg.layer_decay**depth,
-                }
+            _append_group(
+                groups,
+                encoder.patch_embed,
+                cfg.encoder_lr * cfg.layer_decay**depth,
+                cfg.decay_1d,
             )
         norms = (
             encoder.norms_block
@@ -348,9 +381,7 @@ def param_groups(
             else encoder.norm
         )
         norms.requires_grad_(True)
-        groups.append(
-            {"params": list(norms.parameters()), "lr": cfg.encoder_lr}
-        )
+        _append_group(groups, norms, cfg.encoder_lr, cfg.decay_1d)
     for g in groups:
         g["base_lr"] = g["lr"]
     return groups
@@ -438,10 +469,13 @@ def train_steps(
                     cfg.keep_tokens,
                     device,
                     torch.Generator().manual_seed(zlib.crc32(draw)),
+                    pool=cfg.pool,
                 )
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
-                    tok = backbone.pooled_tokens(encoder, x, cfg.res, cells)
+                    tok = backbone.pooled_tokens(
+                        encoder, x, cfg.res, cells, pool=cfg.pool
+                    )
                 logits = head(
                     tok, None if phys is None else phys.to(device), cells
                 )

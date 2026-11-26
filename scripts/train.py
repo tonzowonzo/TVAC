@@ -72,6 +72,8 @@ RECORDED_SETTINGS = (
     ("source", "hdf5"),
     ("tracks_per_step", 32),
     ("weighted_batch", 16),
+    ("pool", "grid"),
+    ("no_decay_1d", False),
 )
 # How a recorded setting is named when a phase is refused over it.
 FLAG_NAMES = {
@@ -290,6 +292,19 @@ def main() -> None:
         help="feed the track's physics features (physics.TOKEN_COLUMNS of "
         "physics.parquet) to the head as one more token",
     )
+    ap.add_argument(
+        "--pool",
+        choices=vjepa.POOLING,
+        default="grid",
+        help="grid: uniform 2×2 spatial pooling (784 tokens); foveated: "
+        "centre 6×6 patches unpooled, outer border pooled 2×2 (1,216 tokens)",
+    )
+    ap.add_argument(
+        "--no-decay-1d",
+        action="store_true",
+        help="exclude 1D parameters (biases, norms) and learned head tokens "
+        "from weight decay",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument(
         "--size",
@@ -417,6 +432,8 @@ def main() -> None:
         planned_epochs=args.planned_epochs,
         batch_size=args.batch_size,
         accumulate=args.accumulate,
+        pool=args.pool,
+        decay_1d=not args.no_decay_1d,
         keep_tokens=args.keep_tokens,
         keep_seed=train.phase_seed(args.seed, args.phase),
     )
@@ -486,7 +503,7 @@ def main() -> None:
     else:
         encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
-    n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res)
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res, cfg.pool)
     phys = None
     if args.physics_token:
         feats = pd.read_parquet(args.run / "physics.parquet")
@@ -614,6 +631,7 @@ def main() -> None:
                         views,
                         res=cfg.res,
                         physics=None if phys is None else phys[chunk],
+                        pool=cfg.pool,
                     )
                 )
         p = (
@@ -650,6 +668,8 @@ def main() -> None:
             source=args.source,
             tracks_per_step=args.tracks_per_step,
             weighted_batch=args.weighted_batch,
+            pool=args.pool,
+            no_decay_1d=args.no_decay_1d,
             keep_tokens_phases=np.array(kept, dtype=float),
         )
         partial.unlink(missing_ok=True)

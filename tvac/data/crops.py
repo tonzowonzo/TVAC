@@ -117,16 +117,15 @@ def clip_background(
     return np.median(thermals[pick].astype(np.float32), axis=0)
 
 
-def track_window(regions: np.ndarray) -> float:
+def track_window(regions: np.ndarray, min_window: int = V3_MIN_WINDOW) -> float:
     """Side in frame pixels that the view covers for a track.
 
-    `V3_BOX_SCALE` times the track's median box side, at least
-    `V3_MIN_WINDOW`.
+    `V3_BOX_SCALE` times the track's median box side, at least `min_window`.
     """
     sides = np.maximum(
         regions[:, 2] - regions[:, 0], regions[:, 3] - regions[:, 1]
     )
-    return max(float(V3_MIN_WINDOW), V3_BOX_SCALE * float(np.median(sides)))
+    return max(float(min_window), V3_BOX_SCALE * float(np.median(sides)))
 
 
 def _cut(
@@ -151,12 +150,13 @@ def track_tube_v3(
     background: np.ndarray,
     n_out: int,
     side: int = V3_TUBE_SIDE,
+    min_window: int = V3_MIN_WINDOW,
 ) -> np.ndarray:
     """Three-channel tube around a track, for the v3 inputs.
 
-    The tube covers `track_window(regions)` x side / V3_VIEW frame pixels
-    around each box centre, padded (not shifted) past the frame edge, so its
-    centre `V3_VIEW` px is the view. Channels:
+    The tube covers `track_window(regions, min_window)` x side / V3_VIEW
+    frame pixels around each box centre, padded (not shifted) past the frame
+    edge, so its centre `V3_VIEW` px is the view. Channels:
 
     0. ΔT above the frame median on the fixed `thermal.delta_t` scale;
     1. the same ΔT stretched per track: median to 99.5th percentile over the
@@ -172,6 +172,8 @@ def track_tube_v3(
         background: Output of `clip_background`.
         n_out: Frames to sample along the track.
         side: Tube side in pixels.
+        min_window: Minimum view side in frame pixels (default
+            `V3_MIN_WINDOW`; lower values zoom in on small/far animals).
 
     Returns:
         uint8 (n_out, 3, side, side).
@@ -183,7 +185,9 @@ def track_tube_v3(
 
     if not len(regions):
         raise ValueError("track has no usable boxes")
-    span = max(side, int(round(track_window(regions) * side / V3_VIEW)))
+    span = max(
+        1, int(round(track_window(regions, min_window) * side / V3_VIEW))
+    )
     interp = cv2.INTER_AREA if span > side else cv2.INTER_LINEAR
     background = background - np.median(background)
     pick = np.linspace(0, len(regions) - 1, n_out).round().astype(int)
