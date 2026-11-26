@@ -39,7 +39,7 @@ from tvac.labels import repair
 from tvac.labels import transfer
 from tvac.models import augment
 
-N_CROP_FRAMES, CROP_SIDE = 32, 48
+N_CROP_FRAMES, CROP_SIDE = augment.N_FRAMES, augment.CROP
 MIN_FRAMES = 9
 
 

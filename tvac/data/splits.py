@@ -31,6 +31,9 @@ import numpy as np
 import pandas as pd
 
 ModelName = Literal["v2", "b"]
+OFFICIAL_SPLIT_PATH = (
+    "splits_official/new-zealand-wildlife-thermal-imaging-splits.json"
+)
 
 
 def _split_file(name: str) -> Traversable:

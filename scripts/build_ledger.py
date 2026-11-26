@@ -25,7 +25,6 @@ from tvac.labels import ledger
 from tvac.labels import repair
 from tvac.labels import transfer
 
-OFFICIAL = "splits_official/new-zealand-wildlife-thermal-imaging-splits.json"
 RULES = {"v1": transfer.RULES_V1, "v2": transfer.RULES_V2}
 
 
@@ -89,7 +88,7 @@ def main() -> None:
     if rules.min_animalness is None and args.animalness is not None:
         ap.error(f"--rules {args.rules} does not use --animalness")
 
-    official = splits.official_split(args.data / OFFICIAL)
+    official = splits.official_split(args.data / splits.OFFICIAL_SPLIT_PATH)
     md_dir = args.data / "full" / "individual-metadata"
     clip_ids = sorted(
         int(n.removesuffix("_metadata.json"))

@@ -15,9 +15,9 @@ from tvac.data import classes
 from tvac.data import splits
 from tvac.features import physics
 from tvac.models import augment
+from tvac.models import backbone
 from tvac.models import head as head_lib
 from tvac.models import infer
-from tvac.models import levjepa
 from tvac.models import train
 from tvac.models import vjepa
 
@@ -45,9 +45,11 @@ def main() -> None:
     matched = np.load(args.run / "matched.npy")
     crops = np.load(args.run / "crops.npy", mmap_mode="r")
     val_file = args.run / f"{args.checkpoint}_val_probs.npz"
+    recorded = ()
     if val_file.exists():
         with np.load(val_file) as z:
             inputs = str(z["inputs"]) if "inputs" in z else "grey"
+            recorded = physics.recorded_token_columns(z)
         if crops.ndim != (5 if inputs == "v3" else 4):
             ap.error(
                 f"crops.npy has shape {crops.shape}; {args.checkpoint} "
@@ -62,29 +64,15 @@ def main() -> None:
         mmap=True,
     )
     ckpt_head = ckpt["head"]
-    d_in = ckpt_head["inp.0.weight"].shape[0]
-    if "readout" in ckpt["encoder"]:
-        try:
-            encoder = levjepa.build_encoder(levjepa.size_for_width(d_in))
-        except ValueError as e:
-            ap.error(f"{args.checkpoint}: {e}")
-    else:
-        sizes = [s for s, d in vjepa.EMBED_DIMS.items() if d == d_in]
-        if not sizes:
-            ap.error(
-                f"{args.checkpoint} has a {d_in}-wide head; no encoder fits"
-            )
-        encoder = vjepa.build_encoder(sizes[0])
+    try:
+        encoder = backbone.from_checkpoint(ckpt)
+    except ValueError as e:
+        ap.error(f"{args.checkpoint}: {e}")
     n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res)
     phys = None
     if "phys_center" in ckpt_head:
         feats = pd.read_parquet(args.run / "physics.parquet")
         cols = list(physics.TOKEN_COLUMNS)
-        val_file = args.run / f"{args.checkpoint}_val_probs.npz"
-        recorded = ()
-        if val_file.exists():
-            with np.load(val_file) as z:
-                recorded = physics.recorded_token_columns(z)
         if recorded != physics.TOKEN_COLUMNS:
             ap.error(
                 f"{args.checkpoint} was trained on another physics token "

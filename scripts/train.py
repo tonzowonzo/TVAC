@@ -615,11 +615,8 @@ def main() -> None:
             else np.zeros((0, len(classes.CLASSES)), np.float32)
         )
         y = labels[va]
-        found, counts = np.unique(y, return_counts=True)
         score = (
-            metrics.mean_recall(
-                y, p.argmax(1), classes=found[counts >= MIN_VAL_TRACKS]
-            )
+            metrics.mean_recall(y, p.argmax(1), min_n=MIN_VAL_TRACKS)
             if len(va)
             else None
         )
