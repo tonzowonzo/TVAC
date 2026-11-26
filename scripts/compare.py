@@ -19,10 +19,56 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+from tvac.data import classes
+from tvac.evaluation import clips
 from tvac.evaluation import metrics
 from tvac.evaluation import protocol
 
 KEYS = ["row", "clip"]
+GROUP_METRICS = ("recall", "precision", "f1", "exactly_right")
+
+
+def _compare_groups(
+    groups: np.ndarray,
+    units: np.ndarray,
+    yt: np.ndarray,
+    pa: np.ndarray,
+    pb: np.ndarray,
+    resamples: int,
+    seed: int,
+) -> dict:
+    """Paired clip- or visit-level scores with camera-unit intervals."""
+    n_classes = len(classes.CLASSES)
+    ignored = (protocol.FALSE_POSITIVE, protocol.INSECT)
+    unique, truth, called_a = clips.group_sets(
+        groups, yt, pa, n_classes, ignored
+    )
+    _, _, called_b = clips.group_sets(groups, yt, pb, n_classes, ignored)
+    first = pd.Series(units).groupby(groups).first().loc[unique].to_numpy()
+    draws = (
+        metrics.site_bootstrap(first, resamples, seed)
+        if len(np.unique(first)) > 1
+        else []
+    )
+    sa = clips.scores_from_sets(truth, called_a)
+    sb = clips.scores_from_sets(truth, called_b)
+    out: dict = {"groups": sa["groups"], "empty": sa["empty"]}
+    for key in GROUP_METRICS:
+        out[key] = (sa[key], sb[key])
+        if draws:
+            lo, hi = metrics.paired_delta(
+                lambda i, key=key: clips.scores_from_sets(
+                    truth[i], called_b[i]
+                )[key],
+                lambda i, key=key: clips.scores_from_sets(
+                    truth[i], called_a[i]
+                )[key],
+                draws,
+            )
+        else:
+            lo = hi = float("nan")
+        out[f"{key}_delta"] = (sb[key] - sa[key], lo, hi)
+    return out
 
 
 def compare(
@@ -31,6 +77,7 @@ def compare(
     split: str,
     resamples: int = 300,
     seed: int = 1,
+    with_clips: bool = False,
 ) -> dict:
     """Scores of two runs on one split and the paired difference.
 
@@ -43,6 +90,8 @@ def compare(
         split: Split name both hold.
         resamples: Camera-unit resamples for the interval.
         seed: Their random seed.
+        with_clips: Also compute paired clip-level (and visit-level, when
+            start times `t` are present) scores and intervals.
 
     Returns:
         Mean recall and macro F1 of each (percent), `b − a` for both with
@@ -103,6 +152,18 @@ def compare(
             else (float("nan"), float("nan"))
         )
         out[f"{name}_delta"] = (stat(pb) - stat(pa), *bounds)
+    if with_clips:
+        clip_ids = both["clip"].to_numpy()
+        out["clips"] = _compare_groups(
+            clip_ids, units, yt, pa, pb, resamples, seed
+        )
+        if "t_a" in both and "t_b" in both:
+            starts = both["t_a"].to_numpy(dtype=float)
+            if np.isfinite(starts).all():
+                visit_ids = clips.visit_ids(units, clip_ids, starts)
+                out["visits"] = _compare_groups(
+                    visit_ids, units, yt, pa, pb, resamples, seed
+                )
     return out
 
 
@@ -126,6 +187,12 @@ def main() -> None:
         "the interval's ends)",
     )
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument(
+        "--clips",
+        action="store_true",
+        help="also print paired clip-level (and visit-level, when times are "
+        "present) scores",
+    )
     args = ap.parse_args()
     if args.resamples < 1:
         ap.error("--resamples must be 1 or more")
@@ -146,7 +213,7 @@ def main() -> None:
     )
     for split in shared:
         try:
-            r = compare(a, b, split, args.resamples, args.seed)
+            r = compare(a, b, split, args.resamples, args.seed, args.clips)
         except ValueError as e:
             ap.error(str(e))
         notes = []
@@ -171,6 +238,22 @@ def main() -> None:
                 f"  {label}: {r[name][0]:.1f} -> {r[name][1]:.1f}, "
                 f"{_signed(d)} [{_signed(lo)}, {_signed(hi)}]"
             )
+        for level in ("clips", "visits"):
+            if level not in r:
+                continue
+            g = r[level]
+            print(f"  {level} ({g['groups']}; {g['empty']} empty):")
+            for key, label in (
+                ("recall", "recall"),
+                ("precision", "precision"),
+                ("f1", "F1"),
+                ("exactly_right", "class set right"),
+            ):
+                d, lo, hi = g[f"{key}_delta"]
+                print(
+                    f"    {label}: {g[key][0]:.1f} -> {g[key][1]:.1f}, "
+                    f"{_signed(d)} [{_signed(lo)}, {_signed(hi)}]"
+                )
 
 
 if __name__ == "__main__":
