@@ -30,11 +30,12 @@ RULES = {"v1": transfer.RULES_V1, "v2": transfer.RULES_V2}
 
 
 def _clip(job: tuple) -> list[dict]:
-    data, clip_id, official, ours, rules, trajectories = job
+    data, clip_id, official, rules, trajectories = job
     try:
         meta = metadata.load_clip_metadata(
             data / "full" / "individual-metadata", clip_id
         )
+        ours = splits.our_split_sites().get(meta.get("location"), "train")
         return ledger.clip_rows(
             meta,
             data / "hdf" / f"{clip_id}.hdf5",
@@ -89,7 +90,6 @@ def main() -> None:
         ap.error(f"--rules {args.rules} does not use --animalness")
 
     official = splits.official_split(args.data / OFFICIAL)
-    ours = splits.our_split_sites()
     md_dir = args.data / "full" / "individual-metadata"
     clip_ids = sorted(
         int(n.removesuffix("_metadata.json"))
@@ -100,21 +100,16 @@ def main() -> None:
     if args.only_scored:
         clip_ids = [c for c in clip_ids if c in trajectories]
     clip_ids = clip_ids[: args.limit]
-    sites = {}
-    jobs = []
-    for c in clip_ids:
-        if c not in sites:
-            sites[c] = metadata.load_clip_metadata(md_dir, c).get("location")
-        jobs.append(
-            (
-                args.data,
-                c,
-                official.get(c, "none"),
-                ours.get(sites[c], "train"),
-                rules,
-                trajectories.get(c, {}),
-            )
+    jobs = [
+        (
+            args.data,
+            c,
+            official.get(c, "none"),
+            rules,
+            trajectories.get(c, {}),
         )
+        for c in clip_ids
+    ]
     rows = []
     with multiprocessing.Pool(args.workers) as pool:
         for done, result in enumerate(pool.imap_unordered(_clip, jobs, 32)):

@@ -18,6 +18,7 @@ MIN_THRESHOLD = 8
 PEAK_FRACTION = 0.35
 MAX_POINTS = 64
 MIN_GAIT_POINTS = 12
+_RING_KERNEL = np.ones((7, 7), np.uint8)
 STATS = (
     "area",
     "bw",
@@ -71,12 +72,7 @@ def blob_stats(
     )
     mask = labels == k
     rw = raw[y0:y1, x0:x1].astype(np.float32)
-    ring = (
-        cv2.dilate(mask.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(
-            bool
-        )
-        & ~mask
-    )
+    ring = cv2.dilate(mask.astype(np.uint8), _RING_KERNEL).astype(bool) & ~mask
     w = stats[k, cv2.CC_STAT_WIDTH]
     h = stats[k, cv2.CC_STAT_HEIGHT]
     area = stats[k, cv2.CC_STAT_AREA]

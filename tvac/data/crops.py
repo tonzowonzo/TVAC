@@ -56,13 +56,17 @@ def track_crops(
     height, width = thermals.shape[1:]
     pick = np.linspace(0, len(regions) - 1, n_out).round().astype(int)
     out = np.empty((n_out, size, size), np.uint8)
+    medians: dict[int, float] = {}
     for i, (x1, y1, x2, y2, frame) in enumerate(regions[pick, :5]):
+        frame = int(frame)
         f = thermals[frame]
+        if frame not in medians:
+            medians[frame] = float(np.median(f))
         cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
         xs = int(np.clip(round(cx) - size // 2, 0, width - size))
         ys = int(np.clip(round(cy) - size // 2, 0, height - size))
         patch = f[ys : ys + size, xs : xs + size]
-        out[i] = (thermal.delta_t(patch, np.median(f), scale) * 255).astype(
+        out[i] = (thermal.delta_t(patch, medians[frame], scale) * 255).astype(
             np.uint8
         )
     return out
@@ -185,11 +189,16 @@ def track_tube_v3(
     pick = np.linspace(0, len(regions) - 1, n_out).round().astype(int)
     dt = np.empty((n_out, side, side), np.float32)
     warm = np.empty((n_out, side, side), np.float32)
+    medians: dict[int, float] = {}
     for i, (x1, y1, x2, y2, frame) in enumerate(regions[pick, :5]):
+        frame = int(frame)
         f = thermals[frame].astype(np.float32)
+        if frame not in medians:
+            medians[frame] = float(np.median(f))
         cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-        d = (f - np.median(f)) / scale
-        m = (f - np.median(f) - background) / scale
+        centred = f - medians[frame]
+        d = centred / scale
+        m = (centred - background) / scale
         dt[i] = cv2.resize(
             _cut(d, cx, cy, span, 0.0), (side, side), interpolation=interp
         )

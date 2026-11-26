@@ -4,6 +4,7 @@ The model code comes from Meta's repository, pinned as the git submodule
 `third_party/vjepa2`.
 """
 
+import functools
 import pathlib
 import sys
 from types import ModuleType
@@ -111,6 +112,13 @@ def load_pretrained(encoder: nn.Module, path: str | pathlib.Path) -> None:
     )
 
 
+@functools.cache
+def _imagenet_norm(device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_STD, device=device).view(1, 1, 3, 1, 1)
+    return mean, std
+
+
 def input_clips(
     clips: torch.Tensor, res: int, device: torch.device
 ) -> torch.Tensor:
@@ -128,8 +136,7 @@ def input_clips(
     """
     b, n_frames = clips.shape[:2]
     x = clips.to(device, non_blocking=True).float().div(255)
-    mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 1, 3, 1, 1)
-    std = torch.tensor(IMAGENET_STD, device=device).view(1, 1, 3, 1, 1)
+    mean, std = _imagenet_norm(torch.device(device))
     if clips.ndim == 4:
         x = F.interpolate(
             x.flatten(0, 1)[:, None], size=(res, res), mode="bicubic"

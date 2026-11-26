@@ -29,11 +29,14 @@ class Ema:
     @torch.no_grad()
     def update(self, step: int) -> None:
         """Moves the shadow towards the current parameters."""
+        if not self.shadow:
+            return
         d = self.decay
         if self.warmup:
             d = min(d, (1 + step) / (10 + step))
-        for s, p in zip(self.shadow, self.params, strict=True):
-            s.lerp_(p.detach(), 1 - d)
+        torch._foreach_lerp_(
+            self.shadow, [p.detach() for p in self.params], 1 - d
+        )
 
     @torch.no_grad()
     def swap(self) -> None:

@@ -73,3 +73,43 @@ def test_drops_negative_frame_boxes():
     pieces = repair.repair_clip([bad], th, 100.0)
     assert len(pieces) == 1 and len(pieces[0].regions) == 4
     assert (pieces[0].regions[:, 4] >= 0).all()
+
+
+def test_vectorised_split_matches_reference():
+    import numpy as np
+
+    def ref_split(regions, heat, src, p):
+        n = len(heat)
+        if n < 2 * p.min_seg:
+            return [(regions, heat, src)]
+        best, cut = 0.0, None
+        for k in range(p.min_seg, n - p.min_seg):
+            a, b = heat[:k], heat[k:]
+            diff = abs(a.mean() - b.mean())
+            if diff < p.split_drop_k or max(a.mean(), b.mean()) < p.cold_k:
+                continue
+            sd = (
+                np.sqrt((a.var() * len(a) + b.var() * len(b)) / n)
+                + repair.SD_FLOOR_K
+            )
+            if diff / sd > best:
+                best, cut = diff / sd, k
+        if cut is None or best < p.split_stat:
+            return [(regions, heat, src)]
+        return ref_split(regions[:cut], heat[:cut], src, p) + ref_split(
+            regions[cut:], heat[cut:], src, p
+        )
+
+    rng = np.random.default_rng(42)
+    p = repair.DEFAULT_PARAMS
+    for n in (9, 10, 11, 25, 60):
+        for heat in (
+            np.full(n, 3.0),
+            rng.normal(2.0, 1.5, n),
+            np.concatenate([np.full(n // 2, 4.0), np.full(n - n // 2, 0.2)]),
+        ):
+            regions = np.zeros((n, 7), np.int64)
+            regions[:, 4] = np.arange(n)
+            got = [len(r) for r, _, _ in repair.split(regions, heat, {0}, p)]
+            want = [len(r) for r, _, _ in ref_split(regions, heat, {0}, p)]
+            assert got == want
