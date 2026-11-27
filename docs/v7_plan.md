@@ -65,18 +65,20 @@ Prepare `runs/v7_s0` with `--inputs v3 --min-window 32 --crop-rows official-test
 (reusing `tracks.parquet` and `physics.parquet` from `runs/v6`), then train seed 0:
 
 ```bash
+mkdir -p runs/v7_s0
+ln -sf ../v6/tracks.parquet runs/v7_s0/tracks.parquet
 uv run python scripts/prepare.py --data data --run runs/v7_s0 \
   --pool official-train --inputs v3 --min-window 32 \
   --crop-rows official-test --no-physics
 cp runs/v6/physics.parquet runs/v7_s0/physics.parquet
 
-COMMON="--run runs/v7_s0 --val none --labels hdf5 --inputs v3 \
-  --loss logit-adjusted --trainable-blocks 12 --train-stem \
-  --physics-token --pool foveated --compile --seed 0"
+COMMON="--val none --labels hdf5 --inputs v3 \
+  --loss logit-adjusted --trainable-blocks 12 --layer-decay 0.85 \
+  --train-stem --planned-epochs 2 --physics-token --pool foveated --compile"
 
-uv run python scripts/train.py $COMMON --phase lp1
-uv run python scripts/train.py $COMMON --phase ft1 --keep-tokens 0.5
-uv run python scripts/train.py $COMMON --phase ft2 --keep-tokens 1.0
+uv run python scripts/train.py --run runs/v7_s0 --seed 0 $COMMON --phase lp1
+uv run python scripts/train.py --run runs/v7_s0 --seed 0 $COMMON --phase ft1 --keep-tokens 0.5
+uv run python scripts/train.py --run runs/v7_s0 --seed 0 $COMMON --phase ft2 --keep-tokens 1.0
 uv run python scripts/predict.py --run runs/v7_s0 --checkpoint ft2 --split official --compile
 uv run python scripts/evaluate.py --run runs/v7_s0 --checkpoint ft2 --no-physics \
   --tune-on dev --score-dev
@@ -91,10 +93,22 @@ recall); otherwise fall back to `--pool grid` / `min-window 48` for Stage 2.
 
 ### Stage 2 — 3-seed ensemble → `cacophony-heldout`
 
-Train seeds 1 and 2 (`runs/v7_s1`, `runs/v7_s2`) with the Stage-1 winner, then
-ensemble and score once on `cacophony-heldout`:
+Symlink the prepared inputs from `runs/v7_s0`, train seeds 1 and 2
+(`runs/v7_s1`, `runs/v7_s2`) with the Stage-1 winner, then ensemble and score
+once on `cacophony-heldout`:
 
 ```bash
+for s in 1 2; do
+  mkdir -p runs/v7_s$s
+  for f in tracks.parquet physics.parquet crops.npy crop_rows.json matched.npy tubes.npy tube_len.npy tube_rows.npy; do
+    ln -sf ../v7_s0/$f runs/v7_s$s/$f
+  done
+  uv run python scripts/train.py --run runs/v7_s$s --seed $s $COMMON --phase lp1
+  uv run python scripts/train.py --run runs/v7_s$s --seed $s $COMMON --phase ft1 --keep-tokens 0.5
+  uv run python scripts/train.py --run runs/v7_s$s --seed $s $COMMON --phase ft2 --keep-tokens 1.0
+  uv run python scripts/predict.py --run runs/v7_s$s --checkpoint ft2 --split official --compile
+done
+
 uv run python scripts/ensemble.py \
   --runs runs/v7_s0 runs/v7_s1 runs/v7_s2 --checkpoint ft2 --out runs/v7_ens
 uv run python scripts/evaluate.py --run runs/v7_ens --checkpoint ft2 --no-physics \
