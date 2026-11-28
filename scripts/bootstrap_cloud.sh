@@ -57,7 +57,6 @@ if command -v apt-get >/dev/null 2>&1; then
   command -v unzip >/dev/null 2>&1 || need_pkg+=("unzip")
   command -v curl >/dev/null 2>&1 || need_pkg+=("curl")
   command -v aria2c >/dev/null 2>&1 || need_pkg+=("aria2")
-  command -v rclone >/dev/null 2>&1 || need_pkg+=("rclone")
   if command -v dpkg >/dev/null 2>&1 && ! dpkg -s libgomp1 >/dev/null 2>&1; then
     need_pkg+=("libgomp1")
   fi
@@ -70,6 +69,26 @@ if command -v apt-get >/dev/null 2>&1; then
     else
       echo "warning: cannot install packages without root or sudo: ${need_pkg[*]}" >&2
     fi
+  fi
+fi
+
+need_rclone=1
+if command -v rclone >/dev/null 2>&1; then
+  rc_ver="$(rclone --version 2>/dev/null | head -n 1 | sed -n 's/^rclone v\([0-9]*\)\.\([0-9]*\).*/\1.\2/p')"
+  rc_maj="${rc_ver%%.*}"
+  rc_min="${rc_ver#*.}"
+  if [ -n "$rc_maj" ] && [ -n "$rc_min" ] && { [ "$rc_maj" -gt 1 ] || [ "$rc_min" -ge 59 ]; }; then
+    need_rclone=0
+  fi
+fi
+if [ "$need_rclone" -eq 1 ]; then
+  echo "Installing current rclone (>= 1.59 for Cloudflare R2)..."
+  if [ "$(id -u)" -eq 0 ]; then
+    curl -fsSL https://rclone.org/install.sh | bash
+  elif command -v sudo >/dev/null 2>&1; then
+    curl -fsSL https://rclone.org/install.sh | sudo bash
+  else
+    echo "warning: cannot install rclone without root or sudo" >&2
   fi
 fi
 

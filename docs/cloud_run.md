@@ -64,29 +64,10 @@ into `.env.cloud` on the pod: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
    cd TVAC
    scripts/bootstrap_cloud.sh --cache-root /workspace
    ```
-3. **Configure Cloudflare R2 keys on the pod** (git-ignored by `.env.*`):
+3. **Run the interactive setup wizard** (upgrades `rclone` if needed, prompts you to paste your Cloudflare R2 and RunPod API keys without putting them in bash history, verifies both, and starts training in `tmux` or arms a shutdown watchdog if already running):
    ```bash
-   cat > .env.cloud <<'EOF'
-   R2_ACCOUNT_ID=your_cloudflare_account_id
-   R2_ACCESS_KEY_ID=your_r2_access_key_id
-   R2_SECRET_ACCESS_KEY=your_r2_secret_access_key
-   R2_BUCKET=tvac
-   EOF
-   chmod 600 .env.cloud
+   scripts/setup_cloud.sh
    ```
-4. **Launch inside `tmux`** so disconnects never interrupt training:
-   ```bash
-   tmux new -s tvac
-
-   # Single-model run: downloads LILA, prepares v3 --min-window 32 inputs,
-   # trains 1 v7 model, scores cacophony-dev + cacophony-heldout, renders all
-   # figures & showcase WebPs, verifies the upload in R2, then stops the pod:
-   scripts/run_cloud_v7.sh --download --stage single --sync-r2 --stop-pod
-   ```
-   *(If you later want the full 3-seed ensemble, pass `--stage all` on a
-   2× RTX 4090 pod, or `--terminate-pod` instead of `--stop-pod` to delete the
-   pod automatically once `r2_sync.sh verify-run` passes; on any failure,
-   `--terminate-pod` falls back to `--stop-pod` so local files aren't lost.)*
 
 ## 4. What gets rendered and backed up before shutdown
 
