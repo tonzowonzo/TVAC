@@ -254,3 +254,5 @@ Pre-registered in [v7_plan.md](v7_plan.md) (not yet run on the full split). Thre
 - `scripts/ensemble.py --runs <run 0> <run 1> ... --checkpoint <phase> --out <ens run>` averages two or more runs'
   `<phase>_{val,test}_probs.npz` in log-probability space (renormalised geometric mean) and symlinks the shared
   track and feature files so `evaluate.py` and `compare.py` score the ensemble directly.
+
+End-to-end scripts for running v7 on a rented GPU node with anonymous LILA downloads and optional S3/R2 artefact sync are in [cloud_run.md](cloud_run.md).
