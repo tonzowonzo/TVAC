@@ -163,10 +163,15 @@ export TORCH_HOME="$DATA/.cache/torch"
 export TORCHINDUCTOR_CACHE_DIR="$DATA/.cache/inductor"
 export UV_CACHE_DIR="$DATA/.cache/uv"
 
+if [ -z "${RUNPOD_POD_ID:-}" ] && [ -f /etc/rp_environment ]; then
+  RUNPOD_POD_ID="$(sed -n "s/^export RUNPOD_POD_ID=//p; s/^RUNPOD_POD_ID=//p" /etc/rp_environment | tail -n 1 | tr -d "\"'")"
+  export RUNPOD_POD_ID
+fi
+
 stop_pod() {
   if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
     echo "Stopping RunPod pod $RUNPOD_POD_ID..."
-    runpodctl stop pod "$RUNPOD_POD_ID" || true
+    env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" || true
   else
     echo "warning: --stop-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; stop the instance in your dashboard" >&2
   fi
@@ -175,7 +180,7 @@ stop_pod() {
 terminate_pod() {
   if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
     echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
-    runpodctl remove pod "$RUNPOD_POD_ID" || stop_pod
+    env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" || stop_pod
   else
     echo "warning: --terminate-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; delete the instance manually" >&2
   fi

@@ -13,6 +13,7 @@ SHELL_SCRIPTS = (
     "r2_sync.sh",
     "bootstrap_cloud.sh",
     "run_cloud_v7.sh",
+    "setup_cloud.sh",
 )
 
 
@@ -38,6 +39,9 @@ def _fake_rclone(tmp_path: pathlib.Path, remote_files: list[str]) -> tuple:
         f"#!{sys.executable}\n"
         "import json, os, pathlib, sys\n"
         f"out = pathlib.Path({str(capture)!r})\n"
+        "if sys.argv[1:] == ['--version']:\n"
+        "    print('rclone v1.76.0')\n"
+        "    raise SystemExit(0)\n"
         "env = {k: v for k, v in os.environ.items() "
         "if k.startswith('RCLONE_CONFIG_R2_')}\n"
         "out.write_text(json.dumps({'argv': sys.argv[1:], 'env': env}))\n"
@@ -76,6 +80,7 @@ def test_cloud_scripts_help_flags():
         "r2_sync.sh",
         "bootstrap_cloud.sh",
         "run_cloud_v7.sh",
+        "setup_cloud.sh",
     ):
         res = _run([str(SCRIPTS / name), "--help"])
         assert res.returncode == 0, f"{name} --help: {res.stderr}"
@@ -186,3 +191,67 @@ def test_r2_verify_run_modes_and_terminate_guard(tmp_path):
     res_help = _run([str(SCRIPTS / "run_cloud_v7.sh"), "--help"])
     assert res_help.returncode == 0
     assert "{single,1,2,all}" in res_help.stdout
+
+
+def test_setup_cloud_prompts_for_missing_keys(tmp_path):
+    fake_bin, _, base_env = _fake_rclone(tmp_path, [])
+    rp_state = tmp_path / "rp_key.txt"
+    rp_capture = tmp_path / "rp_calls.json"
+    fake_rp = fake_bin / "runpodctl"
+    fake_rp.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib, sys\n"
+        f"state = pathlib.Path({str(rp_state)!r})\n"
+        f"cap = pathlib.Path({str(rp_capture)!r})\n"
+        "calls = json.loads(cap.read_text()) if cap.is_file() else []\n"
+        "calls.append({'argv': sys.argv[1:], "
+        "'has_env_key': 'RUNPOD_API_KEY' in os.environ})\n"
+        "cap.write_text(json.dumps(calls))\n"
+        "args = sys.argv[1:]\n"
+        "if args[:2] == ['config', '--apiKey']:\n"
+        "    state.write_text(args[2])\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['get', 'pod']:\n"
+        "    ok = state.is_file() and state.read_text() == 'rpa_secret_123'\n"
+        "    raise SystemExit(0 if ok else 1)\n"
+    )
+    fake_rp.chmod(fake_rp.stat().st_mode | stat.S_IXUSR)
+
+    env_file = tmp_path / "fresh.env"
+    runs_dir = tmp_path / "runs"
+    env = {
+        "PATH": base_env["PATH"],
+        "R2_ENV_FILE": str(env_file),
+        "R2_SKIP_RCLONE_INSTALL": "1",
+        "RUNPOD_API_KEY": "restricted_env_token",
+        "RUNPOD_POD_ID": "pod123",
+    }
+    res = subprocess.run(
+        [
+            str(SCRIPTS / "setup_cloud.sh"),
+            "--no-launch",
+            "--runs",
+            str(runs_dir),
+        ],
+        cwd=ROOT,
+        env=env,
+        input="acct999\nkey999\nsec999\ntvac-bkt\nrpa_secret_123\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert env_file.is_file()
+    assert (env_file.stat().st_mode & 0o777) == 0o600
+    assert env_file.read_text() == (
+        "R2_ACCOUNT_ID=acct999\n"
+        "R2_ACCESS_KEY_ID=key999\n"
+        "R2_SECRET_ACCESS_KEY=sec999\n"
+        "R2_BUCKET=tvac-bkt\n"
+    )
+    calls = json.loads(rp_capture.read_text())
+    assert any(
+        c["argv"] == ["config", "--apiKey", "rpa_secret_123"]
+        and not c["has_env_key"]
+        for c in calls
+    )
