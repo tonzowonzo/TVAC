@@ -67,6 +67,7 @@ the faint-animal error analysis, section 9 there), and the insect fold and confi
 | **B** | Cacophony's training split (171,771 tracks, 29,546 of them held out for validation); metadata labels | Cacophony split only, because its training data includes sites from our test half |
 | **kiwi-fix** | B's training split and recipe, on the HDF5 tags | Cacophony split only |
 | **v6** | Cacophony's whole training split, B's validation tracks included; HDF5 tags | Cacophony split only |
+| **v7** | same split and recipe as v6, with a 32 px minimum crop window and foveated 1,216-token pooling; single seed `s0` | Cacophony split only |
 
 v2, B and kiwi-fix are V-JEPA 2.1 ViT-B with the top 8 of 12 blocks fine-tuned, a full-token attentive head,
 17 classes and
@@ -80,9 +81,17 @@ background), all 12 blocks and the patch embedding fine-tuned with layer-wise LR
 with uniform label smoothing 0.1, and the track's physics features as one more head token (`physics.TOKEN_COLUMNS`, 71
 features) instead of the LightGBM fusion. It trained a linear probe and then two fine-tuning epochs on one cosine
 schedule, with no validation set; mean recall on the dev half was 78.6 (lp1), 85.4 (ft1) and 85.8 (ft2), so ft2 is the
-v6 model, and its post-processing is tuned on dev. "v3" below is the same recipe with B's 29,546 validation tracks
+v6 model, and its post-processing is tuned on dev. v6, which was trained with `--val none`, uses ft2, and its post-processing is tuned on dev. "v3" below is the same recipe with B's 29,546 validation tracks
 held out and a 79-feature token (before the tracker and temperature features were dropped); its ft1 was chosen on
 validation, and its post-processing is re-tuned on dev here so that it compares with v6 like for like.
+
+v7 keeps v6's training split, loss, 71-feature physics token and 1+2-epoch cosine schedule, and makes two changes
+aimed at small and distant tracks: `prepare.py --min-window 32` zooms 1.5× closer on small boxes instead of stopping at
+48 px, and `--pool foveated` leaves the centre 6×6 patch tokens unpooled (1,216 video tokens across 16 tubelets
+instead of 784), fine-tuned with `--keep-tokens 0.5` in `ft1` and `1.0` in `ft2` under `--compile`. The single seed `s0`
+(`runs/v7_s0`) scored 85.6 mean recall on `cacophony-dev` under `evaluate.py`'s default settings (`w=1, clip_beta=2,
+visit_beta=1, tau=0.4, trust=0.8, demote=0.8`; `87.1` with `--no-demote`), and Stage 2's additional seeds (`s1`, `s2`)
+for the 3-seed ensemble in [v7_plan.md](v7_plan.md) remain to be run.
 
 v2 and B trained on the metadata labels, where 1,167 of the 1,519 kiwi tracks in Cacophony's training split are tagged
 bird, so on the HDF5 tags they are scored on kiwi they were mostly taught to call bird. The history table below gives
@@ -148,8 +157,9 @@ that have held-out tracks), 300 times.
 |---|---|---|---|
 | kiwi-fix | 81.3 [78.8, 87.1] | 82.6 [79.3, 88.4] | 83.6 [79.3, 87.0] |
 | v3 ft1 | 81.9 [79.0, 87.8] | 82.6 [80.1, 88.3] | 82.6 [77.6, 86.3] |
-| v6 ft1 | **84.7** [82.6, 88.6] | 85.8 [82.6, 89.5] | 83.6 [79.9, 87.4] |
-| **v6** (ft2) | 83.8 [81.4, 88.8] | 84.1 [79.2, 87.3] | **85.5** [80.7, 89.0] |
+| v6 ft1 | **84.7** [82.6, 88.6] | **85.8** [82.6, 89.5] | 83.6 [79.9, 87.4] |
+| v6 (ft2) | 83.8 [81.4, 88.8] | 84.1 [79.2, 87.3] | 85.5 [80.7, 89.0] |
+| **v7** (ft2, no demote) | 84.5 [82.5, 91.7] | 85.4 [81.8, 89.5] | **86.1** [82.5, 92.0] |
 | server-v1.2 | 63.1 [56.8, 68.3] | 79.9 [74.1, 82.6] | 49.9 [46.0, 52.7] |
 | server-v1.2, argmax | 71.6 [65.1, 76.4] | **86.9** [80.4, 88.9] | 58.5 [54.8, 61.4] |
 | v6 − kiwi-fix | +2.4 [+0.3, +3.6] | +1.5 [−4.3, +3.5] | +1.8 [−0.2, +4.1] |
@@ -159,20 +169,26 @@ that have held-out tracks), 300 times.
 
 - **ft2 stays the v6 model.** ft1 is 0.9 higher on held-out ([−1.1, +1.5]) and 0.4 lower on dev; switching on
   held-out would select on the half that is reported.
+- **v7 in the tables above uses `--no-demote`** so every row keeps the same protocol; with `evaluate.py`'s default
+  dev-tuned rare-class demotion (`demote 0.8`, see Precision and F1 below), v7 reaches **85.0** `[82.7, 92.2]` overall
+  (`84.2` `[81.6, 89.8]` Lepton 3.5, `87.8` `[83.7, 93.5]` Lepton 3).
 - **v6 − kiwi-fix is not quite like for like**: v6's post-processing is tuned on dev, whose class mix is held-out's by
   construction, and kiwi-fix's on validation. Without post-processing the gap is +1.7 [+0.2, +2.8] (81.8 against
-  80.0 for the models alone). v6 − v3 ft1 is like for like.
-- **v6 scores 85.0 on the whole split**, but that includes the dev tracks its post-processing was tuned on, so it is
-  not set against the 82.6 above.
+  80.0 for the models alone); v7 alone scores 83.4 recall (80.3 F1) on held-out without post-processing. v6 − v3 ft1 is like for like.
+- **On the whole split**, v6 scores 85.0 and v7 scores 86.1 (86.3 with demotion), but that includes the dev tracks
+  their post-processing was tuned on, so it is not set against the 82.6 above.
 - **Where server-v1.2's argmax leads on Lepton 3.5.** The two Lepton 3.5 subsets hold different classes: every
   held-out Lepton 3.5 deer, dog, hedgehog, sheep, vehicle and wallaby track is at location 0, and every penguin at a
   named site. On the 9 classes with at least 10 Lepton 3.5 tracks in both, server-v1.2's argmax ties v6 at location 0
-  (87.7 against 87.5) and trails it at named sites (85.6 against 91.2); at location 0 it is ahead on bird, rodent and
+  (87.7 against 87.5; v7 87.2 without demotion, 88.1 with) and trails at named sites (85.6 against 91.2 for v6, 91.7
+  for v7 without demotion and 92.0 with); at location 0 it is ahead on bird, rodent and
   cat, and at named sites it is not. Its overall Lepton 3.5 lead comes from location-0-only classes: deer (81.6
-  against 36.8, 38 tracks, about 3 points of the mean on its own), hedgehog (87.0 against 79.4) and dog. TVAC's
+  against 36.8 for v6 and 44.7 for v7 on 38 tracks, about 3 points of the mean on its own), hedgehog (87.0 against 79.4
+  for v6 and 79.0 for v7) and dog. TVAC's
   training split has 2,502 location-0 tracks, 92% of them wallaby; why server-v1.2 does better there is not known,
   and the contamination check [below](#cacophonys-current-model-on-these-tracks) was not split by location.
-- **Deer and sheep remain weak:** v6 has 37 on both (38 and 54 held-out tracks).
+- **Deer and sheep remain weak:** v6 has 37 on both (38 and 54 held-out tracks); v7 moves deer to 45 and sits at 35
+  (37 with demotion) on sheep.
 
 **Precision and F1.** Mean recall does not count false calls: a model that calls many birds penguin loses bird
 recall, but the false penguins cost nothing. Macro precision and F1 on the same classes and camera resamples, without
@@ -181,7 +197,8 @@ the insect tracks (left out of the 16-class table, so 14,739 tracks); a class ne
 | precision / recall / F1 | all | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
 | kiwi-fix | 74.5 / 81.3 / 76.8 | 77.5 / 82.6 / 79.4 | 77.6 / 83.6 / 79.1 |
-| **v6** (ft2) | 78.3 / 83.8 / **80.0** | 81.5 / 84.1 / 80.5 | 84.6 / 85.5 / **83.8** |
+| **v6** (ft2, no demote) | 78.3 / 83.8 / **80.0** | 81.5 / 84.1 / 80.5 | 84.6 / 85.5 / 83.8 |
+| **v7** (ft2, no demote) | 76.7 / 84.5 / 78.9 | 77.5 / 85.4 / 79.4 | 85.0 / 86.1 / **84.5** |
 | server-v1.2 | 84.9 / 63.1 / 69.0 | 93.4 / 79.9 / 85.7 | 69.9 / 49.9 / 52.7 |
 | server-v1.2, argmax | 77.9 / 71.6 / 71.5 | 87.8 / 86.9 / **87.2** | 66.5 / 58.5 / 56.0 |
 
@@ -211,8 +228,18 @@ threshold is the only part tuned on dev: the demoted set comes from the held-out
 was left out of it by choice (its recall matters more than its precision; demoting it too would have cost 11 points
 of kiwi recall), so the interval covers the threshold, not that choice. And with the threshold at or above the gate
 (`trust` 0.8), a wallaby or penguin call survives only when the track's own probability for it is at least 0.8, so
-pooling and the prior correction can no longer produce those two classes. The tables above keep the published
-protocol (`test_parity` pins them so). A per-camera re-estimation of the class mix (Saerens EM over a camera's own
+pooling and the prior correction can no longer produce those two classes. On **v7 (`ft2`)**, dev also picks
+`demote 0.8` (its headline numbers: **80.1 P / 85.0 R / 82.0 F1** overall, **80.3 / 84.2 / 81.8** on Lepton 3.5 and
+**86.0 / 87.8 / 86.2** on Lepton 3), lifting wallaby precision from 58 to 84 (93 recall) and penguin precision from 36
+to 74 (97 recall):
+
+| with `demote 0.8` (P / R / F1) | all | Lepton 3.5 | Lepton 3 |
+|---|---|---|---|
+| v6 (ft2) | 80.6 / 83.9 / 81.8 | — / — / 82.1 | — / — / 84.8 |
+| **v7** (ft2, single seed `s0`) | 80.1 / **85.0** / **82.0** | 80.3 / 84.2 / 81.8 | **86.0** / **87.8** / **86.2** |
+
+The `--no-demote` tables above keep the pre-demotion
+protocol (`test_parity` pins v2 and B so). A per-camera re-estimation of the class mix (Saerens EM over a camera's own
 probabilities) was tried alongside and is not shipped: tuned on dev it picked a strength that cost 3.1 points of
 Lepton 3.5 recall for no established F1 gain.
 
@@ -226,8 +253,10 @@ in the column (10 classes, 5 on Lepton 3; false-positive included), and clip F1 
 |---|---:|---:|---:|---:|---:|
 | kiwi-fix | 86.2 | 89.7 | 80.2 | **92.0** | 80.6 |
 | v3 ft1 | 86.1 | 88.5 | 82.5 | 89.1 | 80.2 |
-| v6 ft1 | 88.3 | 90.2 | **89.0** | 90.6 | 85.2 |
-| **v6** (ft2) | **88.8** | **90.4** | 88.9 | 91.5 | **88.6** |
+| v6 ft1 | 88.3 | 90.2 | 89.0 | 90.6 | 85.2 |
+| v6 (ft2) | **88.8** | 90.4 | 88.9 | 91.5 | 88.6 |
+| v7 (ft2, no demote) | 88.6 | 90.9 | 90.6 | 90.7 | **92.3** |
+| **v7** (ft2, demote 0.8) | 88.7 | **91.2** | **90.7** | 91.4 | 84.0 |
 | server-v1.2 | 78.5 | 85.2 | 55.4 | 88.2 | 43.8 |
 | server-v1.2, argmax | 77.6 | 85.0 | 60.5 | 87.1 | 47.9 |
 
@@ -239,9 +268,10 @@ are wide because a resample that misses the sites with a rare class averages ove
 sites TVAC's models also match or beat server-v1.2 at clip level, unlike over the whole split; those sites have no
 held-out deer or sheep, the classes with TVAC's lowest clip precision, so this does not locate the whole-split gap.
 
-These numbers come from `heldout_ci.py`, `named_sites_heldout.py`, `review_checks.py` and `l35_shared.py` in the
+The v6 numbers come from `heldout_ci.py`, `named_sites_heldout.py`, `review_checks.py` and `l35_shared.py` in the
 thermalmap workspace (`runs/v6`), applied to the predictions of `evaluate.py --tune-on dev --score-dev`; v6's
-checkpoint is not published.
+checkpoint is not published. v7's numbers come from `runs/v7_s0` (`evaluate.py --no-physics --tune-on dev --score-dev
+--score-heldout`).
 
 ## Our split (unseen sites, 16 classes present: insect in, wallaby out)
 
@@ -416,18 +446,19 @@ Pi-v1.1 holds up better than server-v1.2 on Lepton 3 (+12.0 [+8.4, +15.2] on the
 [+5.1, +12.8] on Lepton 3.5). On the detector's coarse classes (its twelve animal and vehicle classes plus
 false-positive: kiwi and penguin as bird, dog as canid, wallaby as macropod, deer and sheep as ungulate; its insect
 class and our insect tags folded into false-positive; no matching detection as false-positive) yolo-v1.0 scores 62.2
-on the held-out half (81.7 on Lepton 3.5, 49.6 on Lepton 3) against 88.7 for v6 mapped the same way (+26.5 [+18.1,
-+34.6]; Lepton 3.5 +5.5 [+1.5, +14.5]): a quarter of the tracks get no matching detection, and it almost never calls
-macropod (recall 9) or mustelid (11). It is a detector built for their tracker, scored here as a classifier only to
-complete the comparison.
+on the held-out half (81.7 on Lepton 3.5, 49.6 on Lepton 3) against 90.2 for v7 (`89.7` without demotion; `86.9` on
+Lepton 3.5, `90.6` on Lepton 3) and 88.7 for v6 mapped the same way (v6 vs yolo-v1.0: +26.5 [+18.1, +34.6]; Lepton
+3.5 +5.5 [+1.5, +14.5]): a quarter of the tracks get no matching detection, and it almost never calls macropod (recall
+9) or mustelid (11). It is a detector built for their tracker, scored here as a classifier only to complete the
+comparison.
 
 At clip level (species reported per clip, as in the clip table above, on the held-out half) the demotion of
-low-confidence wallaby and penguin calls raises v6's clip F1 from 78.2 to 80.8 (+2.6 [+0.3, +2.9]). On Lepton 3.5 the
-clip F1 with demotion is 80.5 (recall 82.0, precision 81.4) against 87.2 for server-v1.2 as deployed (83.3 / 92.0; F1
-−6.6 [−8.3, −0.8]) and 86.4 for its argmax, and ties pi-v1.1 as deployed (80.2; its argmax 76.5). The same two numbers,
-80.5 and 87.2, happen to be v6's and server-v1.2's track-level macro F1 on Lepton 3.5 in the README; that is a
-coincidence. Server-v1.2 remains the better Lepton 3.5 species reporter at clip level; on Lepton 3, v6 with demotion
-scores 83.8 (83.4 without) against its 51.9.
+low-confidence wallaby and penguin calls raises v6's clip F1 from 78.2 to 80.8 (+2.6 [+0.3, +2.9]), and raises v7's
+from 76.6 to 80.6 (recall 85.3, precision 78.5; visit F1 81.0 with recall 86.8 and precision 78.0). On Lepton 3.5 the
+v6 clip F1 with demotion is 80.5 (recall 82.0, precision 81.4; v7 71.8 with recall 85.0 and precision 68.3) against
+87.2 for server-v1.2 as deployed (83.3 / 92.0; F1 −6.6 [−8.3, −0.8] for v6) and 86.4 for its argmax, and v6 ties
+pi-v1.1 as deployed (80.2; its argmax 76.5). Server-v1.2 remains the better Lepton 3.5 species reporter at clip level;
+on Lepton 3, v7 with demotion reaches 85.5 clip F1 (83.8 without) and v6 reaches 83.8 (83.4 without) against its 51.9.
 
 ## How the headline numbers moved
 

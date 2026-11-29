@@ -206,6 +206,26 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
 |---|---|---|
 | `--augment strong` (gain 0.5–1.25, offset ±0.5 K, noise ≤ 0.25 K on the fixed-ΔT channel, blur ≤ 0.8 px; the profile and flag were added in #59 and removed in #61 after this result), lp1 then ft1 | model alone, held-out: probe −0.9 [−1.9, +0.3], ft1 −0.6 [−1.4, +0.7], ft1 on Lepton 3.5 −1.2 [−2.1, −0.3], on Lepton 3 ±0; dev probe +1.8 [−0.1, +4.5], dev ft1 +0.5 [−1.6, +1.9]. After post-processing, held-out ft1 −0.7 [−1.4, +1.4], Lepton 3.5 −2.0 [−3.7, +0.1], Lepton 3 +1.6 [−0.3, +2.4]. Per class, model alone, ft1: hedgehog on Lepton 3.5 (the target) 74.5 → 75.8 on 525 tracks, deer 58 → 42 on 38, mustelid 70 → 61 on 90, rodents and possum −1 to −2 on both sensors (thermalmap `runs/aug_strong/compare_{lp1,ft1}.out`, `per_class_ft1.out`) | no: no gain anywhere that clears the noise, and the one interval that does is a loss on Lepton 3.5 |
 
+## 11. Foveated pooling and tighter minimum crop window (v7)
+
+Same training split, loss, physics token (`71` columns), layer-wise decay (`0.85`), and 1+2 epoch cosine schedule as
+`v6`, adding `prepare.py --min-window 32` (zooming 1.5× closer on small animals ≤ 22 px), `--pool foveated` (`1,216`
+video tokens: centre `6×6` patches kept `1×1`, outer border `2×2`-pooled), `--keep-tokens 0.5` in `ft1` / `1.0` in `ft2`,
+and `--compile`. Single seed (`s0`, `runs/v7_s0` archived in Cloudflare R2):
+
+- **Training:** `5,367` optimiser steps per epoch on 171,771 pool tracks; loss `2.87 → 1.03` (`lp1`), `1.28 → 0.82`
+  (`ft1`), `0.77 → 0.70` (`ft2`).
+- **Model alone (argmax, no pooling or prior correction):** `cacophony-heldout` recall **83.4** (`78.9` P, `80.3` F1),
+  up `+1.6` over `v6`'s `81.8` (`cacophony-dev` `81.7`).
+- **After `evaluate.py --tune-on dev` (`w=1, clip_beta=2, visit_beta=1, tau=0.4, trust=0.8`):**
+  - Default protocol (`demote=0.8` on wallaby and penguin): `cacophony-heldout` **85.0** `[82.7, 92.2]` recall, `80.1` P,
+    **82.0** F1 (Lepton 3.5: `84.2` R / `80.3` P / `81.8` F1; Lepton 3: `87.8` R / `86.0` P / `86.2` F1; clips `85.3` R /
+    `78.5` P / `80.6` F1; visits `86.8` R / `78.0` P / `81.0` F1). On Lepton 3.5, `mustelid` recall rises from `67` to
+    `73` and `deer` overall from `37` to `45`.
+  - Without demotion (`--no-demote`, like-for-like with `v6`'s published table): `cacophony-heldout` `84.5` `[82.5, 91.7]`
+    recall, `76.7` P, `78.9` F1 (Lepton 3.5: `85.4` / `77.5` / `79.4`; Lepton 3: `86.1` / `85.0` / `84.5`; `cacophony-dev`
+    `87.1` R).
+
 ## Open threads
 
 - Check the ported camera-unit intervals and clip/visit scores (`tvac.evaluation.cameras`, `tvac.evaluation.clips`,
@@ -223,6 +243,6 @@ dev-tuned), so the pairs differ only in the training views. One seed: difference
   for training too.
 - Pretrain a ViT-B with LeVJEPA on TVAC's own thermal tubes and fine-tune it with the v6 recipe; pre-registered in
   [levjepa_plan.md](levjepa_plan.md).
-- Train TVAC v7 (`--pool foveated`, `prepare.py --min-window 32`, and a 3-seed log-prob ensemble via
-  `scripts/ensemble.py`) on the full training split and score on `cacophony-heldout`; pre-registered with mini-split
-  screening results in [v7_plan.md](v7_plan.md).
+- Run Stage 2 of TVAC v7: train seeds 1 and 2 (`runs/v7_s1`, `runs/v7_s2`) with the same `v7_s0` recipe and
+  combine them via `scripts/ensemble.py` into `runs/v7_ens` (single-seed `v7_s0` results are in section 11 and
+  [v7_plan.md](v7_plan.md)).

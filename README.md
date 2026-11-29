@@ -41,9 +41,9 @@ unseen in training), v2 scores 73.6. The first published numbers (77.2 and 81.7)
 308 test kiwi as bird; full numbers, intervals, the protocol history and caveats are in
 [docs/results.md](docs/results.md).
 
-**TVAC v6** (three-channel inputs, the whole encoder fine-tuned, the track's physics as a head token, trained on
-Cacophony's whole train split) is chosen and tuned on one half of the test split (halves assigned by camera group) and scored on the
-other:
+**TVAC v7** (32 px minimum crop window, foveated 1,216-token pooling, single seed `s0`; trained on the same split and
+three-channel inputs as v6) is tuned on one half of the test split (halves assigned by camera group) and scored on
+the other:
 
 | held-out half, mean recall | all (15,034 tracks) | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
@@ -52,25 +52,32 @@ other:
 | Cacophony pi-v1.1 (their camera model, run here) | 70.5 | 78.2 | 65.8 |
 | Cacophony pi-v1.1, argmax | 75.0 | 82.1 | 70.5 |
 | TVAC kiwi-fix | 81.3 | 82.6 | 83.6 |
-| **TVAC v6** | **83.8** | 84.1 | **85.5** |
+| TVAC v6 | 83.8 | 84.1 | 85.5 |
+| **TVAC v7** | **85.0** | 84.2 | **87.8** |
 
-The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. On Lepton 3.5, the sensor
-server-v1.2 is built for, its argmax leads v6 by 2.8 points (not established), mostly on deer, hedgehog and dog at
-location-less cameras; on the classes both Lepton 3.5 subsets share it ties v6 at location 0 and trails at named
-sites. On macro-F1, which also counts false calls, v6 leads server-v1.2's argmax overall (80.0 against 71.5) and on
-Lepton 3 (83.8 against 56.0) but trails it on Lepton 3.5 (80.5 against 87.2, not established): aiming at mean recall, v6
-over-calls rare classes such as wallaby, penguin and kiwi. Their camera model pi-v1.1 trails v6 on every sensor (on
-Lepton 3.5, +2.0 [+1.1, +8.6] against its argmax, +5.9 [+5.1, +12.8] as deployed), and their yolo-v1.0 tracking
-detector, scored as a classifier on its own coarse classes, is well behind overall (+26.5 for v6) and behind on Lepton
-3.5 (+5.5 [+1.5, +14.5]). The details, precision and intervals are in
+The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. TVAC v7 uses
+`evaluate.py`'s dev-tuned rare-class demotion (`demote 0.8` on wallaby and penguin); without demotion, v7 scores
+84.5 overall (85.4 on Lepton 3.5, 86.1 on Lepton 3), while v6 with `demote 0.8` scores 83.9 (81.8 macro-F1). On
+Lepton 3.5, the sensor server-v1.2 is built for, server-v1.2's argmax leads v7 by 2.7 points and v6 by 2.8 (neither
+established), mostly on deer, hedgehog and dog at location-less cameras; on the classes both Lepton 3.5 subsets
+share, TVAC leads at named sites. On macro-F1, which also counts false calls, v7 reaches **82.0** overall (81.8 on
+Lepton 3.5, **86.2** on Lepton 3; 78.9 / 79.4 / 84.5 without demotion), ahead of v6 (80.0 without demotion, 81.8
+with) and server-v1.2's argmax (71.5 overall, 56.0 on Lepton 3), though behind server-v1.2's argmax on Lepton 3.5
+(87.2, not established): aiming at mean recall, TVAC still over-calls kiwi and (before demotion) wallaby and
+penguin. Their camera model pi-v1.1 trails on every sensor (+2.0 [+1.1, +8.6] on Lepton 3.5 for v6 against its argmax,
++5.9 [+5.1, +12.8] as deployed; v7 is at 84.2), and their yolo-v1.0 tracking detector, scored as a classifier on its
+own coarse classes, is well behind overall (90.2 for v7 and 88.7 for v6 vs 62.2). The details, precision, protocol
+comparisons and intervals are in
 [docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split) and
 [its section on their other models](docs/results.md#cacophonys-other-released-models-pi-v11-and-yolo-v10).
 
 ## How it works
 
 This is the pipeline of v2, B and kiwi-fix. v6 changes the model: three-channel inputs, the whole encoder and patch
-embedding fine-tuned, a logit-adjusted loss, and the track's physics as a head token instead of the LightGBM model;
-post-processing is the same, tuned on the dev half ([docs/results.md](docs/results.md#models)).
+embedding fine-tuned, a logit-adjusted loss, and the track's physics as a head token instead of the LightGBM model.
+v7 keeps v6's recipe and lowers the minimum crop window from 48 px to 32 px for small or distant tracks while
+keeping the centre 6×6 patch tokens unpooled (1,216 foveated video tokens instead of 784); post-processing is tuned on
+the dev half ([docs/results.md](docs/results.md#models)).
 
 ```
 raw HDF5 clip (uint16 thermals + Cacophony's track boxes)
