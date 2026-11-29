@@ -128,7 +128,10 @@ and the clip's count of human-tagged tracks; the published tables used
 (`splits.official_test_dev_clips`, built by `scripts/make_dev_split.py`): `cacophony-dev`, for choosing
 checkpoints, recipes and post-processing, and `cacophony-heldout`, for reporting once those are fixed.
 Differences under about 3 points on a half are within camera-bootstrap noise. `--tune-on dev` tunes fusion and post-processing on the dev half instead of
-validation (then the whole and dev scores include the tuning tracks; report held-out). Clip pooling and
+validation (then the whole and dev scores include the tuning tracks; report held-out, or pass `--no-score-heldout`
+during dev-only screening). `--objective f1` (default: `recall`) tunes fusion, pooling and `τ ∈ [-1.5, 1.5]` for
+macro-F1 instead of mean recall, allowing negative `τ` to restore the training class prior on uncertain tracks
+(recommended with `--no-demote` on v7). Clip pooling and
 visit smoothing see only the test tracks of the split being scored, so
 `<checkpoint>_preds.parquet` has a `split` column ("cacophony", "ours",
 "cacophony-dev", "cacophony-heldout") and a track appears once per split
@@ -195,7 +198,7 @@ batch size is another recipe, and every phase must keep the batch size too.
 cells in every training step, which is faster; validation and `predict.py` always use all of them, so a phase's
 validation score is on more tokens than it trained on. Phases may differ in it, so a run can drop tokens in ft1 and
 train ft2 on all of them; each phase records the fractions so far, and `evaluate.py` lists them in its conventions
-and refuses `--params-from` a run with others. It is not part of any published recipe.
+and refuses `--params-from` a run with others. TVAC v7 uses `--keep-tokens 0.5` in `ft1` and `1.0` in `ft2`.
 
 `--compile` on `train.py` and `predict.py` wraps the encoder and head with `torch.compile` for faster GPU throughput
 without changing checkpoint weights or conventions.
@@ -241,9 +244,9 @@ phase of the v6 command line (the checkpoint sets the encoder size; `--size` sta
 are averaged over frame pairs, so the head sees the same 784 tokens as with V-JEPA 2.1. `predict.py` recognises the
 encoder from the checkpoint, and `evaluate.py` records it and refuses `--params-from` a run with the other one.
 
-## 8. TVAC v7 (experiment)
+## 8. TVAC v7
 
-Pre-registered in [v7_plan.md](v7_plan.md) (not yet run on the full split). Three additions to the v6 pipeline:
+Pre-registered in [v7_plan.md](v7_plan.md); single-seed `v7_s0` is published in [results.md](results.md) (Stage 2's 3-seed ensemble remains to be run). Three additions to the v6 pipeline:
 
 - `prepare.py --inputs v3 --min-window W` (at least 16; default 48) lowers the minimum v3 crop side in frame pixels
   so small or distant animals occupy more of the 224 px input (`min_window` is recorded in `crop_rows.json`).

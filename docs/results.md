@@ -81,7 +81,7 @@ background), all 12 blocks and the patch embedding fine-tuned with layer-wise LR
 with uniform label smoothing 0.1, and the track's physics features as one more head token (`physics.TOKEN_COLUMNS`, 71
 features) instead of the LightGBM fusion. It trained a linear probe and then two fine-tuning epochs on one cosine
 schedule, with no validation set; mean recall on the dev half was 78.6 (lp1), 85.4 (ft1) and 85.8 (ft2), so ft2 is the
-v6 model, and its post-processing is tuned on dev. v6, which was trained with `--val none`, uses ft2, and its post-processing is tuned on dev. "v3" below is the same recipe with B's 29,546 validation tracks
+v6 model, and its post-processing is tuned on dev. "v3" below is the same recipe with B's 29,546 validation tracks
 held out and a 79-feature token (before the tracker and temperature features were dropped); its ft1 was chosen on
 validation, and its post-processing is re-tuned on dev here so that it compares with v6 like for like.
 
@@ -157,7 +157,7 @@ that have held-out tracks), 300 times.
 |---|---|---|---|
 | kiwi-fix | 81.3 [78.8, 87.1] | 82.6 [79.3, 88.4] | 83.6 [79.3, 87.0] |
 | v3 ft1 | 81.9 [79.0, 87.8] | 82.6 [80.1, 88.3] | 82.6 [77.6, 86.3] |
-| v6 ft1 | **84.7** [82.6, 88.6] | **85.8** [82.6, 89.5] | 83.6 [79.9, 87.4] |
+| v6 ft1 | **84.7** [82.6, 88.6] | 85.8 [82.6, 89.5] | 83.6 [79.9, 87.4] |
 | v6 (ft2) | 83.8 [81.4, 88.8] | 84.1 [79.2, 87.3] | 85.5 [80.7, 89.0] |
 | **v7** (ft2, recall, no demote) | 84.5 [82.5, 91.7] | 85.4 [81.8, 89.5] | **86.1** [82.5, 92.0] |
 | **v7** (ft2, `--objective f1`) | 84.1 [81.7, 89.0] | 84.0 [79.7, 88.6] | **86.1** [82.2, 90.7] |
@@ -214,8 +214,8 @@ v6 over-calls three rare classes: wallaby (precision 53: 477 calls for 257 track
 (68: 236 for 165). Its logit-adjusted loss and the prior correction aim at mean recall, which rewards calling rare
 classes; server-v1.2's thresholds go the other way, trading recall for precision. Deer (42) and sheep (37) have the
 lowest precision but are not over-called (33 calls for 38 deer, 54 for 54 sheep): they are confused with each other.
-Tuning the post-processing for F1 instead moves precision and recall but not F1 ([experiments.md](experiments.md),
-section 8). These numbers come from `precision_f1.py` in the thermalmap workspace (`runs/v6`); `evaluate.py` prints
+On v6, tuning the post-processing for F1 moved precision and recall without raising F1 ([experiments.md](experiments.md),
+section 8), whereas on v7 it adds +1.9 macro-F1 (below, and section 12). These numbers come from `precision_f1.py` in the thermalmap workspace (`runs/v6`); `evaluate.py` prints
 the same macro precision and F1 for its splits (78.3 and 80.0 for v6 on the held-out half).
 
 The wrong wallaby and penguin calls are unsure ones: their median own probability is about 0.6, against 0.9 and above

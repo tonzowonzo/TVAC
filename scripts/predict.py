@@ -86,6 +86,11 @@ def main() -> None:
     pool = pools[0]
     phys = None
     if "phys_center" in ckpt_head:
+        if not val_file.exists():
+            ap.error(
+                f"{val_file.name} is required to verify physics token "
+                f"features for {args.checkpoint}"
+            )
         feats = pd.read_parquet(args.run / "physics.parquet")
         cols = list(physics.TOKEN_COLUMNS)
         if recorded != physics.TOKEN_COLUMNS:
@@ -110,19 +115,22 @@ def main() -> None:
     if args.compile:
         encoder = torch.compile(encoder)
         head = torch.compile(head)
-    p = np.concatenate(
-        [
-            infer.predict_proba(
-                encoder,
-                head,
-                crops[chunk],
-                res=cfg.res,
-                physics=None if phys is None else phys[chunk],
-                pool=pool,
-            )
-            for chunk in np.array_split(rows, max(1, len(rows) // CHUNK))
-        ]
-    )
+    if len(rows) == 0:
+        p = np.zeros((0, len(classes.CLASSES)), np.float32)
+    else:
+        p = np.concatenate(
+            [
+                infer.predict_proba(
+                    encoder,
+                    head,
+                    crops[chunk],
+                    res=cfg.res,
+                    physics=None if phys is None else phys[chunk],
+                    pool=pool,
+                )
+                for chunk in np.array_split(rows, max(1, len(rows) // CHUNK))
+            ]
+        )
     np.savez(args.run / f"{args.checkpoint}_test_probs.npz", P=p, rows=rows)
     print(f"{len(rows)} test tracks scored")
 

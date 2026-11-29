@@ -191,6 +191,11 @@ def test_r2_verify_run_modes_and_terminate_guard(tmp_path):
     res_help = _run([str(SCRIPTS / "run_cloud_v7.sh"), "--help"])
     assert res_help.returncode == 0
     assert "{single,1,2,all}" in res_help.stdout
+    assert "--objective" in res_help.stdout
+
+    res_check = _run([str(SCRIPTS / "r2_sync.sh"), "check"], ok_env)
+    assert res_check.returncode == 0, res_check.stderr
+    assert "verified R2 read/write" in res_check.stdout
 
 
 def test_setup_cloud_prompts_for_missing_keys(tmp_path):

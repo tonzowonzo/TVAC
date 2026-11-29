@@ -93,7 +93,7 @@ fi
 
 # 2. Cloudflare R2 credentials (.env.cloud).
 ENV_FILE="${R2_ENV_FILE:-$REPO_ROOT/.env.cloud}"
-if [ -f "$ENV_FILE" ] && "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS" >/dev/null 2>&1; then
+if [ -f "$ENV_FILE" ] && "$SCRIPT_DIR/r2_sync.sh" check >/dev/null 2>&1; then
   echo "[OK] Cloudflare R2 credentials already working ($ENV_FILE)."
 else
   echo "Configure Cloudflare R2 (R2 -> Manage R2 API Tokens -> Object Read & Write):"
@@ -118,14 +118,11 @@ EOF
     chmod 600 "$ENV_FILE"
 
     echo "Testing R2 read and write..."
-    echo "ok" > "$RUNS/.r2_check"
-    if "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS" && "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS"; then
-      rm -f "$RUNS/.r2_check"
+    if "$SCRIPT_DIR/r2_sync.sh" check; then
       verified_r2=1
       echo "[OK] Cloudflare R2 verified and saved to $ENV_FILE."
       break
     fi
-    rm -f "$RUNS/.r2_check"
     echo "error: R2 verification failed (attempt $attempt/3); please re-enter." >&2
   done
   [ "$verified_r2" -eq 1 ] || exit 1
@@ -171,18 +168,34 @@ if [ -n "$existing_pid" ]; then
         echo "error: RUNPOD_POD_ID is not set; cannot arm shutdown watchdog" >&2
         exit 1
       fi
+      existing_args="$(ps -p "$existing_pid" -o args= 2>/dev/null || true)"
+      watch_stage="$(printf '%s\n' "$existing_args" | sed -n 's/.*--stage[= ]*\([^ ]*\).*/\1/p')"
+      [ -n "$watch_stage" ] || watch_stage="single"
       pkill -f "tvac_shutdown_watchdog" >/dev/null 2>&1 || true
       nohup bash -c '
         # tvac_shutdown_watchdog
         set -uo pipefail
-        pid="$1"; repo="$2"; runs="$3"; pod="$4"
-        echo "[$(date -Is)] Watchdog waiting for run_cloud_v7.sh PID $pid (pod $pod)..."
+        pid="$1"; repo="$2"; runs="$3"; pod="$4"; stage="$5"
+        echo "[$(date -Is)] Watchdog waiting for run_cloud_v7.sh PID $pid (stage=$stage, pod=$pod)..."
         while kill -0 "$pid" 2>/dev/null; do sleep 30; done
         echo "[$(date -Is)] Training process finished; syncing and verifying R2..."
         cd "$repo"
         ok=0
-        if "$repo/scripts/r2_sync.sh" push-runs "$runs" && "$repo/scripts/r2_sync.sh" verify-run v7_s0 ft2; then
-          ok=1
+        if "$repo/scripts/r2_sync.sh" push-runs "$runs"; then
+          case "$stage" in
+            2|all)
+              if "$repo/scripts/r2_sync.sh" verify-run v7_s1 ft2 --weights-only \
+                && "$repo/scripts/r2_sync.sh" verify-run v7_s2 ft2 --weights-only \
+                && "$repo/scripts/r2_sync.sh" verify-run v7_ens ft2 --ensemble; then
+                ok=1
+              fi
+              ;;
+            *)
+              if "$repo/scripts/r2_sync.sh" verify-run v7_s0 ft2; then
+                ok=1
+              fi
+              ;;
+          esac
         fi
         if command -v runpodctl >/dev/null 2>&1; then
           if [ "$ok" -eq 1 ]; then
@@ -193,7 +206,7 @@ if [ -n "$existing_pid" ]; then
             env -u RUNPOD_API_KEY runpodctl stop pod "$pod" || true
           fi
         fi
-      ' _ "$existing_pid" "$REPO_ROOT" "$RUNS" "$POD_ID" >"$RUNS/shutdown_watchdog.log" 2>&1 < /dev/null &
+      ' _ "$existing_pid" "$REPO_ROOT" "$RUNS" "$POD_ID" "$watch_stage" >"$RUNS/shutdown_watchdog.log" 2>&1 < /dev/null &
       wd_pid=$!
       echo "[OK] Watchdog armed (PID $wd_pid, log: $RUNS/shutdown_watchdog.log). You can safely close your laptop."
       ;;
@@ -205,6 +218,10 @@ else
   read -rp "Start TVAC v7 single-model run in tmux session 'tvac' now? [Y/n]: " ans || exit 0
   case "${ans:-Y}" in
     [Yy]*|"")
+      if tmux has-session -t tvac 2>/dev/null; then
+        echo "error: tmux session 'tvac' already exists; attach with 'tmux attach -t tvac'" >&2
+        exit 1
+      fi
       tmux new-session -d -s tvac \
         "cd '$REPO_ROOT' && env -u RUNPOD_API_KEY RUNPOD_POD_ID='$POD_ID' '$SCRIPT_DIR/run_cloud_v7.sh' --data '$DATA' --runs '$RUNS' --download --stage single --sync-r2 --terminate-pod"
       echo "[OK] Started in tmux session 'tvac'. Inspect with 'tmux attach -t tvac', or close your laptop."

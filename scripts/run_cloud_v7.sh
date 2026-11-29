@@ -20,6 +20,7 @@ DATA="data"
 RUNS="runs"
 STAGE="single"
 POOL="foveated"
+OBJECTIVE="f1"
 MIN_WINDOW=32
 POOL_SPLIT="official-train"
 PREP_WORKERS=16
@@ -44,6 +45,7 @@ Options:
   --runs DIR               Runs output directory (default: runs)
   --stage {single,1,2,all} Stage to run (default: single)
   --pool {foveated,grid}   Token pooling layout (default: foveated)
+  --objective {f1,recall}  evaluate.py tuning objective (default: f1, with --no-demote)
   --min-window INT         prepare.py --min-window (default: 32)
   --pool-split SPLIT       official-train or both-train (default: official-train)
   --prep-workers INT       Workers for build_tracks/prepare (default: 16)
@@ -79,6 +81,11 @@ while [ "$#" -gt 0 ]; do
     --pool)
       [ "$#" -ge 2 ] || { echo "error: --pool needs a value" >&2; exit 2; }
       POOL="$2"
+      shift 2
+      ;;
+    --objective)
+      [ "$#" -ge 2 ] || { echo "error: --objective needs a value" >&2; exit 2; }
+      OBJECTIVE="$2"
       shift 2
       ;;
     --min-window)
@@ -145,6 +152,10 @@ case "$POOL" in
   foveated|grid) ;;
   *) echo "error: --pool must be foveated or grid" >&2; exit 2 ;;
 esac
+case "$OBJECTIVE" in
+  f1|recall) ;;
+  *) echo "error: --objective must be f1 or recall" >&2; exit 2 ;;
+esac
 case "$POOL_SPLIT" in
   official-train|both-train) ;;
   *) echo "error: --pool-split must be official-train or both-train" >&2; exit 2 ;;
@@ -156,12 +167,19 @@ fi
 
 cd "$REPO_ROOT"
 
-mkdir -p "$DATA/.tmp" "$DATA/.cache/torch" "$DATA/.cache/inductor" \
-  "$DATA/.cache/uv" "$RUNS"
-export TMPDIR="$DATA/.tmp"
-export TORCH_HOME="$DATA/.cache/torch"
-export TORCHINDUCTOR_CACHE_DIR="$DATA/.cache/inductor"
-export UV_CACHE_DIR="$DATA/.cache/uv"
+PARENT_DIR="$(cd "$REPO_ROOT/.." && pwd)"
+if [ -w "$PARENT_DIR" ]; then
+  CACHE_ROOT="${CACHE_ROOT:-$PARENT_DIR}"
+else
+  CACHE_ROOT="${CACHE_ROOT:-$DATA}"
+fi
+
+mkdir -p "$DATA/.tmp" "$CACHE_ROOT/.cache/torch" "$CACHE_ROOT/.cache/inductor" \
+  "$CACHE_ROOT/.cache/uv" "$RUNS"
+export TMPDIR="${TMPDIR:-$DATA/.tmp}"
+export TORCH_HOME="${TORCH_HOME:-$CACHE_ROOT/.cache/torch}"
+export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-$CACHE_ROOT/.cache/inductor}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$CACHE_ROOT/.cache/uv}"
 
 if [ -z "${RUNPOD_POD_ID:-}" ] && [ -f /etc/rp_environment ]; then
   RUNPOD_POD_ID="$(sed -n "s/^export RUNPOD_POD_ID=//p; s/^RUNPOD_POD_ID=//p" /etc/rp_environment | tail -n 1 | tr -d "\"'")"
@@ -204,7 +222,7 @@ cleanup() {
   exit "$rc"
 }
 
-if [ "$STOP_POD" -eq 1 ] || [ "$TERMINATE_POD" -eq 1 ]; then
+if [ "$SYNC_R2" -eq 1 ] || [ "$STOP_POD" -eq 1 ] || [ "$TERMINATE_POD" -eq 1 ]; then
   trap cleanup EXIT
 fi
 
@@ -279,8 +297,10 @@ run_seed() {
 
 is_prepared() {
   local d="$1"
-  [ -f "$d/crop_rows.json" ] && [ -f "$d/matched.npy" ] \
-    && [ -f "$d/tubes.npy" ] && [ -f "$d/physics.parquet" ]
+  [ -f "$d/crop_rows.json" ] && [ -f "$d/crops.npy" ] \
+    && [ -f "$d/matched.npy" ] && [ -f "$d/tubes.npy" ] \
+    && [ -f "$d/tube_len.npy" ] && [ -f "$d/tube_rows.npy" ] \
+    && [ -f "$d/physics.parquet" ]
 }
 
 if [ "$PULL_R2" -eq 1 ]; then
@@ -322,6 +342,11 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
     echo "[$S0] inputs already prepared; skipping prepare.py"
   fi
 
+  obj_args=(--objective "$OBJECTIVE")
+  if [ "$OBJECTIVE" = "f1" ]; then
+    obj_args+=(--no-demote)
+  fi
+
   if [ "$WITH_V6_BASELINE" -eq 1 ] && [ ! -f "$V6/ft2_preds.parquet" ]; then
     echo "Running 1-seed v6 baseline in $V6..."
     mkdir -p "$V6"
@@ -336,7 +361,7 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
     fi
     run_seed "$V6" 0 grid
     uv run python scripts/evaluate.py --run "$V6" --checkpoint ft2 \
-      --no-physics --tune-on dev --score-dev --score-heldout
+      --no-physics --tune-on dev --score-dev --score-heldout "${obj_args[@]}"
   fi
 
   echo "=== Stage 1: training seed 0 ($S0) ==="
@@ -347,6 +372,7 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
     --no-physics
     --tune-on dev
     --score-dev
+    "${obj_args[@]}"
   )
   fig_split="cacophony-dev"
   fig_label="v7-s0"
@@ -354,6 +380,8 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
     eval_args+=(--score-heldout)
     fig_split="cacophony-heldout"
     fig_label="v7"
+  else
+    eval_args+=(--no-score-heldout)
   fi
   uv run python scripts/evaluate.py "${eval_args[@]}"
   if [ -f "$V6/ft2_preds.parquet" ]; then
@@ -407,18 +435,26 @@ if [ "$STAGE" = "2" ] || [ "$STAGE" = "all" ]; then
     pid1=$!
     run_seed "$S2" 2 "$POOL" "cuda:1" >"$S2/cloud.log" 2>&1 &
     pid2=$!
-    wait "$pid1"
-    wait "$pid2"
+    rc1=0; wait "$pid1" || rc1=$?
+    rc2=0; wait "$pid2" || rc2=$?
+    if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
+      echo "error: parallel Stage 2 failed (seed 1 rc=$rc1, seed 2 rc=$rc2)" >&2
+      exit 1
+    fi
   else
     echo "Detected $N_GPUS CUDA GPU(s): running seeds 1 and 2 sequentially"
     run_seed "$S1" 1 "$POOL"
     run_seed "$S2" 2 "$POOL"
   fi
 
+  obj_args=(--objective "$OBJECTIVE")
+  if [ "$OBJECTIVE" = "f1" ]; then
+    obj_args+=(--no-demote)
+  fi
   uv run python scripts/ensemble.py \
     --runs "$S0" "$S1" "$S2" --checkpoint ft2 --out "$ENS"
   uv run python scripts/evaluate.py --run "$ENS" --checkpoint ft2 \
-    --no-physics --tune-on dev --score-dev --score-heldout
+    --no-physics --tune-on dev --score-dev --score-heldout "${obj_args[@]}"
   if [ -f "$V6/ft2_preds.parquet" ]; then
     uv run python scripts/compare.py \
       "$V6/ft2_preds.parquet" "$ENS/ft2_preds.parquet" \

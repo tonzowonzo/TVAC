@@ -36,6 +36,7 @@ def test_ensemble_script_writes_run_directory_and_checks_rows(tmp_path):
     ):
         r.mkdir()
         pd.DataFrame({"clip": [1, 2]}).to_parquet(r / "tracks.parquet")
+        np.save(r / "crops.npy", np.zeros((2, 1, 1, 1), np.uint8))
         np.save(r / "matched.npy", np.ones(2, bool))
         np.save(r / "tube_rows.npy", np.array([0]))
         np.savez(
@@ -50,10 +51,13 @@ def test_ensemble_script_writes_run_directory_and_checks_rows(tmp_path):
             P=p_test,
             rows=np.array([0, 1]),
         )
+    out.mkdir()
+    (out / "crops.npy").symlink_to(tmp_path / "missing_crops.npy")
     script.main(
         ["--runs", str(r1), str(r2), "--checkpoint", "ft2", "--out", str(out)]
     )
     assert (out / "tracks.parquet").is_symlink()
+    assert (out / "crops.npy").is_symlink() and (out / "crops.npy").exists()
     with np.load(out / "ft2_test_probs.npz") as z:
         np.testing.assert_allclose(z["P"][0], [0.5, 0.5], atol=1e-5)
         np.testing.assert_allclose(z["P"][1], [0.2, 0.8], atol=1e-5)
@@ -76,5 +80,30 @@ def test_ensemble_script_writes_run_directory_and_checks_rows(tmp_path):
                 "ft2",
                 "--out",
                 str(tmp_path / "bad"),
+            ]
+        )
+
+    np.savez(
+        r2 / "ft2_test_probs.npz",
+        P=np.array([[0.2, 0.8], [0.2, 0.8]], np.float32),
+        rows=np.array([0, 1]),
+    )
+    np.savez(
+        r2 / "ft2_val_probs.npz",
+        P=np.zeros((0, 2), np.float32),
+        rows=np.zeros(0, int),
+        val_rows=np.zeros(0, int),
+        pool="grid",
+    )
+    with pytest.raises(ValueError, match="different 'pool' metadata"):
+        script.main(
+            [
+                "--runs",
+                str(r1),
+                str(r2),
+                "--checkpoint",
+                "ft2",
+                "--out",
+                str(tmp_path / "bad_meta"),
             ]
         )

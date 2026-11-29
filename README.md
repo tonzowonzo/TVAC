@@ -100,7 +100,7 @@ track physics (speed, size, heat, gait) ──► LightGBM ───────
   transferred back onto the repaired tracks by rule. Ledger v2 only turns a hot Cacophony false-positive into an
   animal when full-frame V-JEPA agrees there is an animal in the box (869 relabels instead of 6,294; tuned and
   checked on 119 manually reviewed tracks). [docs/labels.md](docs/labels.md) describes the rules and the provenance ledger. The
-  models are trained on Cacophony's tags (v2 and B on the LILA metadata, kiwi-fix on the HDF5 tags), not the ledger.
+  models are trained on Cacophony's tags (v2 and B on the LILA metadata; kiwi-fix, v6 and v7 on the HDF5 tags), not the ledger.
 
 [docs/experiments.md](docs/experiments.md) is the log of what was tried and what did and didn't help.
 

@@ -109,7 +109,7 @@ def config(args: argparse.Namespace) -> dict:
     } | {"run": str(args.run.resolve())}
 
 
-def param_groups(modules: list[torch.nn.Module], weight_decay: float) -> list:
+def param_groups(modules: list[torch.nn.Module]) -> list:
     """AdamW groups: no weight decay on biases, norms and other vectors."""
     params = [p for m in modules for p in m.parameters()]
     return [
@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     sigreg = levjepa.build_sigreg().to(device)
     views = pretrain.ThermalViews(view_cfg).to(device)
     opt = torch.optim.AdamW(
-        param_groups([encoder, projector], args.weight_decay),
+        param_groups([encoder, projector]),
         lr=args.lr,
         weight_decay=args.weight_decay,
         betas=(0.9, 0.95),
@@ -345,7 +345,7 @@ def main(argv: list[str] | None = None) -> None:
                     "inv": parts.invariance.item(),
                     "sig": parts.sigreg.item(),
                     "lr": opt.param_groups[0]["lr"],
-                    "clips_per_s": seen / (now - tick),
+                    "clips_per_s": seen / max(now - tick, 1e-9),
                 }
                 tick, seen = now, 0
             evaluate = step % args.eval_every == 0 or step == args.steps
