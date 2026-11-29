@@ -106,9 +106,10 @@ def _sensor_mask(run_dir: pathlib.Path, rows: np.ndarray) -> np.ndarray | None:
     if not phys_path.is_file():
         return None
     phys = pd.read_parquet(phys_path)
-    if "hdf_model_35" not in phys:
-        return None
-    return phys["hdf_model_35"].to_numpy()[rows]
+    for col in ("hdf_radiometric", "hdf_model_35"):
+        if col in phys:
+            return phys[col].to_numpy()[rows]
+    return None
 
 
 def _subset_scores(
@@ -555,31 +556,42 @@ def _attention_to_patch_grid(
 
 
 def _upsample_heat_overlay(
-    crop: np.ndarray, heat: np.ndarray, *, sqrt_norm: bool
+    crop: np.ndarray,
+    heat: np.ndarray,
+    *,
+    sqrt_norm: bool,
+    out_size: int = 96,
 ) -> list[Image.Image]:
     if crop.ndim == 4:
         rgb = np.transpose(crop, (0, 2, 3, 1)).astype(np.float32) / 255.0
-        gray = rgb.mean(axis=3, keepdims=True)
+        gray = rgb.mean(axis=3)
     else:
-        gray = crop[..., None].astype(np.float32) / 255.0
-    n_frames, h, w = gray.shape[:3]
-    rep = max(1, n_frames // heat.shape[0])
-    heat_t = np.repeat(heat, rep, axis=0)[:n_frames]
+        gray = crop.astype(np.float32) / 255.0
+    n_frames = gray.shape[0]
+    n_tub = heat.shape[0]
     if sqrt_norm:
-        hi = float(np.percentile(heat_t, 99.5)) or float(heat_t.max()) or 1.0
-        heat_t = np.sqrt(np.clip(heat_t / hi, 0.0, 1.0))
+        hi = float(np.percentile(heat, 99.5)) or float(heat.max()) or 1.0
+        heat_n = np.sqrt(np.clip(heat / hi, 0.0, 1.0))
     else:
-        heat_t = np.clip(heat_t, 0.0, 1.0)
+        lo = float(np.percentile(heat, 10.0))
+        hi = max(float(np.percentile(heat, 99.5)), lo + 1e-3)
+        heat_n = np.clip((heat - lo) / (hi - lo), 0.0, 1.0)
     cmap = matplotlib.colormaps["viridis"]
+    step = max(1, n_frames // max(n_tub, 1))
     frames = []
-    for t in range(n_frames):
+    for t in range(n_tub):
+        f_idx = min(n_frames - 1, t * step + step // 2)
         hm = Image.fromarray(
-            np.clip(heat_t[t] * 255.0, 0, 255).astype(np.uint8), mode="L"
-        ).resize((w, h), resample=Image.Resampling.NEAREST)
+            np.clip(heat_n[t] * 255.0, 0, 255).astype(np.uint8), mode="L"
+        ).resize((out_size, out_size), resample=Image.Resampling.NEAREST)
+        gm = Image.fromarray(
+            np.clip(gray[f_idx] * 255.0, 0, 255).astype(np.uint8), mode="L"
+        ).resize((out_size, out_size), resample=Image.Resampling.NEAREST)
         hn = np.asarray(hm, dtype=np.float32) / 255.0
+        gn = np.asarray(gm, dtype=np.float32) / 255.0
         col = cmap(hn)[..., :3].astype(np.float32)
-        bg = np.repeat(gray[t], 3, axis=2) * 0.45
-        blend = np.clip((0.75 * col + bg) * 255.0, 0, 255).astype(np.uint8)
+        bg = np.repeat(gn[..., None], 3, axis=2) * 0.20
+        blend = np.clip((0.82 * col + bg) * 255.0, 0, 255).astype(np.uint8)
         frames.append(Image.fromarray(blend, mode="RGB"))
     return frames
 
@@ -800,13 +812,14 @@ def _render_showcase(
             Image.fromarray(inp_rgb[t], mode="RGB") for t in range(len(inp_rgb))
         ]
         _save_webp_anim(inp_frames, showcase_dir / f"{slug}_input.webp")
+        attn_frames = _upsample_heat_overlay(crop, attn_avg[k], sqrt_norm=True)
+        vsim_frames = _upsample_heat_overlay(crop, vsim_avg[k], sqrt_norm=False)
+        tub_ms = round(111 * len(inp_frames) / max(len(attn_frames), 1))
         _save_webp_anim(
-            _upsample_heat_overlay(crop, attn_avg[k], sqrt_norm=True),
-            showcase_dir / f"{slug}_attn.webp",
+            attn_frames, showcase_dir / f"{slug}_attn.webp", duration_ms=tub_ms
         )
         _save_webp_anim(
-            _upsample_heat_overlay(crop, vsim_avg[k], sqrt_norm=False),
-            showcase_dir / f"{slug}_vsim.webp",
+            vsim_frames, showcase_dir / f"{slug}_vsim.webp", duration_ms=tub_ms
         )
 
         has_clip = False

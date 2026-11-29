@@ -150,3 +150,23 @@ def test_make_figures_renders_plots_tables_and_showcase(tmp_path, monkeypatch):
         "_vsim_still.webp",
     ):
         assert (showcase / f"{slug}{suffix}").stat().st_size > 0
+
+
+def test_sensor_mask_prefers_hdf_radiometric(tmp_path):
+    rows = np.array([0, 2])
+    pd.DataFrame(
+        {
+            "hdf_radiometric": [1.0, 0.0, 1.0],
+            "hdf_model_35": [0.0, 0.0, 0.0],
+        }
+    ).to_parquet(tmp_path / "physics.parquet")
+    assert np.array_equal(
+        make_figures._sensor_mask(tmp_path, rows), np.array([1.0, 1.0])
+    )
+
+    pd.DataFrame({"hdf_model_35": [0.0, 1.0, 0.0]}).to_parquet(
+        tmp_path / "physics.parquet"
+    )
+    assert np.array_equal(
+        make_figures._sensor_mask(tmp_path, rows), np.array([0.0, 0.0])
+    )

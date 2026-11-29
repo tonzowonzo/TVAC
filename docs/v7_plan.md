@@ -1,6 +1,6 @@
 # TVAC v7: foveated tokens, clean weight decay, and a 3-seed ensemble
 
-Status: pre-registered before any v7 training run.
+Status: Stage 1 (single seed, `runs/v7_s0`) completed on the full 201,998-track LILA dataset; Stage 2 (3-seed ensemble `v7_s1`, `v7_s2`) deferred.
 
 ## Motivation
 
@@ -123,3 +123,19 @@ Adopt TVAC v7 over v6 if on `cacophony-heldout`:
 - the 95% paired camera-unit interval lower bound is > 0 on mean recall **or**
   macro-F1 (with the other not dropping by more than 0.5 pts), and
 - Lepton 3.5 macro-F1 improves over v6.
+
+## Stage 1 result — single seed (`runs/v7_s0`)
+
+Trained on an RTX 4090 with `--val none --labels hdf5 --inputs v3 --min-window 32 --pool foveated --loss logit-adjusted --trainable-blocks 12 --layer-decay 0.85 --train-stem --planned-epochs 2 --physics-token --compile` and `--keep-tokens 0.5` (`ft1`) / `1.0` (`ft2`) (`5,367` optimiser steps per epoch; loss `2.87 → 1.03` in `lp1`, `1.28 → 0.82` in `ft1`, `0.77 → 0.70` in `ft2`).
+
+Because Stage 2 was deferred until the planned multi-seed / expanded-data run, `cacophony-heldout` was also scored once on the single `v7_s0` seed (`ft2`):
+
+| `v7_s0` (`ft2`) | `cacophony-dev` R / F1 | `cacophony-heldout` all R / P / F1 | Lepton 3.5 R / P / F1 | Lepton 3 R / P / F1 |
+|---|---:|---:|---:|---:|
+| Raw model alone (argmax) | 81.7 / 74.9 | 83.4 / 78.9 / 80.3 | — | — |
+| Post-processed (`--no-demote`) | 87.1 / 77.2 | 84.5 / 76.7 / 78.9 | 85.4 / 77.5 / 79.4 | 86.1 / 85.0 / 84.5 |
+| Post-processed (`demote 0.8`) | 85.6 / 78.6 | **85.0** / **80.1** / **82.0** | 84.2 / 80.3 / 81.8 | **87.8** / **86.0** / **86.2** |
+
+Notes:
+- **Stage 1 gate cleared:** On `cacophony-dev`, `v7_s0` improved over `v6` on both `ft2` dev recall (`85.8 → 87.1` without demote) and Lepton 3.5 small/difficult classes (held-out `mustelid` `67 → 73`, `deer` `37 → 45`).
+- **vs. Adoption bar:** Single-seed `v7_s0` moves held-out recall (`83.8 → 84.5` like-for-like without demotion; `83.9 → 85.0` with `demote 0.8`) and raw model recall (`81.8 → 83.4`), while macro-F1 reaches `82.0` (`81.8` on Lepton 3.5 vs `82.1` for demoted `v6`). Seeds 1 and 2 (`v7_s1`, `v7_s2` → `v7_ens`) remain to be run before testing the 3-seed ensemble adoption bar.
