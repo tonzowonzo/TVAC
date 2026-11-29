@@ -33,6 +33,12 @@ def main() -> None:
         default=device_lib.default(),
         help="torch device (default: cuda, else mps, else cpu)",
     )
+    ap.add_argument(
+        "--max-error-frac",
+        type=float,
+        default=0.01,
+        help="exit non-zero if more clips than this fraction fail",
+    )
     args = ap.parse_args()
 
     device = args.device
@@ -77,6 +83,11 @@ def main() -> None:
                 flush=True,
             )
     print(f"DONE; failed {len(failed)}: {failed[:20]}")
+    if clip_ids and len(failed) / len(clip_ids) > args.max_error_frac:
+        raise SystemExit(
+            f"{len(failed)}/{len(clip_ids)} clips failed "
+            f"(exceeds --max-error-frac={args.max_error_frac})"
+        )
 
 
 if __name__ == "__main__":

@@ -282,7 +282,9 @@ def main() -> None:
         ap.error("--min-window must be at least 16")
     if args.min_window != crops.V3_MIN_WINDOW and args.inputs != "v3":
         ap.error("--min-window is for --inputs v3")
-    subs = ["full/individual-metadata", "full/videos"]
+    subs = ["full/individual-metadata"]
+    if args.source == "mp4" or not args.no_physics:
+        subs.append("full/videos")
     if args.source == "hdf5":
         subs.append("hdf")
     for sub in subs:

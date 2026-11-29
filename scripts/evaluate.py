@@ -85,9 +85,11 @@ def main() -> None:
     )
     ap.add_argument(
         "--score-heldout",
-        action="store_true",
-        help="also score the official test's held-out half (for reporting "
-        "only, once the settings are fixed)",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="also score the official test's held-out half (default: on "
+        "with --tune-on dev, off otherwise; pass --no-score-heldout for "
+        "dev-only Stage 1 checks)",
     )
     ap.add_argument(
         "--no-trust",
@@ -135,8 +137,8 @@ def main() -> None:
     args = ap.parse_args()
     if args.params_from and args.tune_on == "dev":
         ap.error("--params-from and --tune-on dev both set the settings")
-    if args.tune_on == "dev":
-        args.score_heldout = True
+    if args.score_heldout is None:
+        args.score_heldout = args.tune_on == "dev"
     if args.no_physics and args.physics_model != "published":
         ap.error("--physics-model has no effect with --no-physics")
 

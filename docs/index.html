@@ -130,7 +130,7 @@ end to end, reads together with the track's physics.</p>
   <div class="arrow">→</div>
   <div class="step"><b>Attentive head</b><span>1,216 foveated video tokens (centre 6×6 unpooled) plus one token of 71 physics features (speed, size, heat, gait)</span></div>
   <div class="arrow">→</div>
-  <div class="step"><b>Context</b><span>clip pooling, visit smoothing (±5 min), a prior knob and rare-class demotion, tuned on the dev half</span></div>
+  <div class="step"><b>Context</b><span>clip pooling, visit smoothing (±5 min), and a prior knob (plus optional rare-class demotion), tuned on the dev half</span></div>
 </div>
 <p>Training uses Cacophony's whole training split with their own human tags, read from the raw HDF5 files (LILA's
 metadata collapses <i>bird/kiwi</i> to <i>bird</i>), a logit-adjusted loss for the rare classes, and a linear probe
@@ -321,9 +321,9 @@ top class.</p>
   Cacophony's table has no insect class.</li>
   <li><b>Intervals.</b> 95% bootstrap over camera units, 300 resamples: the 44 named sites, and 69 location-less
   clip-ID batches standing in for cameras.</li>
-  <li><b>Cacophony's models.</b> server-v1.2, their current server classifier, and pi-v1.1, their camera model (the same recipe quantised for the device; "as deployed" means with their per-class confidence thresholds, "top class" without), both run with their own code through a small
+  <li><b>Cacophony's models.</b> server-v1.2, their current server classifier, and pi-v1.1, their camera model (the same recipe quantised for the device), both run with their own code through a small
   adapter that serves the HDF5 clips (it differs from their evaluator in four documented ways). "As deployed" applies
-  its per-class thresholds, so it can mark a track unidentified; "top class" ignores them. It may have been trained on
+  its per-class confidence thresholds, so it can mark a track unidentified; "top class" ignores them. It may have been trained on
   these test clips: its metadata does not record the split, and the check was inconclusive.</li>
   <li><b>Caveats.</b> About 80% of held-out tracks are location-less, and 58 of the 76 location-less clip-ID batches
   have tracks in both halves, so dev-tuned choices have seen some held-out cameras. Several of v6's design choices

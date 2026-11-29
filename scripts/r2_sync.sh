@@ -4,6 +4,7 @@
 # Does not touch ~/.config/rclone/rclone.conf or any GCP/AWS CLI config.
 #
 # Usage:
+#   scripts/r2_sync.sh check
 #   scripts/r2_sync.sh push-runs [local_runs] [remote_prefix]
 #   scripts/r2_sync.sh pull-runs [local_runs] [remote_prefix]
 #   scripts/r2_sync.sh verify-run <run_name> <checkpoint> [--weights-only|--ensemble] [remote_prefix]
@@ -22,6 +23,8 @@ Sync runs or dataset archives with a personal Cloudflare R2 (S3-compatible)
 bucket via ephemeral rclone environment variables (--config /dev/null).
 
 Subcommands:
+  check
+      Verify R2 read and write credentials without syncing runs.
   push-runs [local_runs] [remote_prefix]
       Upload checkpoints, predictions, probs, scores, logs, and parquet tables
       while skipping huge regenerable memmaps (tubes.npy, crops.npy).
@@ -62,7 +65,7 @@ CMD="$1"
 shift
 
 case "$CMD" in
-  push-runs|pull-runs|verify-run|push-data|pull-data) ;;
+  check|push-runs|pull-runs|verify-run|push-data|pull-data) ;;
   *)
     echo "error: unknown subcommand: $CMD" >&2
     usage >&2
@@ -109,6 +112,13 @@ export RCLONE_CONFIG_R2_ACL=private
 export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
 
 case "$CMD" in
+  check)
+    probe=".r2_check_$$"
+    rclone lsf --config /dev/null --max-depth 1 "r2:${R2_BUCKET}" >/dev/null
+    printf 'ok\n' | rclone rcat --config /dev/null "r2:${R2_BUCKET}/${probe}"
+    rclone deletefile --config /dev/null "r2:${R2_BUCKET}/${probe}"
+    echo "verified R2 read/write on r2:${R2_BUCKET}"
+    ;;
   push-runs)
     LOCAL_RUNS="${1:-runs}"
     REMOTE_PREFIX="${2:-runs}"

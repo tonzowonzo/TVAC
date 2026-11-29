@@ -78,9 +78,12 @@ export TMPDIR="$DATA/.tmp"
 
 if [ "$SKIP_SPACE_CHECK" -eq 0 ]; then
   avail_kb="$(df -Pk "$DATA" | awk 'NR==2 {print $4}')"
-  if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$MIN_FREE_KB" ]; then
+  used_kb="$(du -sk "$DATA" | awk '{print $1}')"
+  total_kb=$(( ${avail_kb:-0} + ${used_kb:-0} ))
+  if [ -n "$avail_kb" ] && [ "$total_kb" -lt "$MIN_FREE_KB" ]; then
     avail_gb=$((avail_kb / 1024 / 1024))
-    echo "error: ${DATA} has only ${avail_gb} GiB free; need >= 650 GiB" >&2
+    used_gb=$(( ${used_kb:-0} / 1024 / 1024 ))
+    echo "error: ${DATA} has only ${avail_gb} GiB free (+ ${used_gb} GiB already in ${DATA}); need >= 650 GiB total" >&2
     echo "hint: pass --skip-space-check to override" >&2
     exit 1
   fi

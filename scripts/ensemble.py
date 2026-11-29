@@ -23,9 +23,20 @@ from tvac.fusion import pooling
 SHARED_FILES = (
     "tracks.parquet",
     "physics.parquet",
+    "crops.npy",
     "tube_rows.npy",
     "matched.npy",
     "crop_rows.json",
+)
+
+CONSISTENT_META_KEYS = (
+    "labels",
+    "inputs",
+    "pool",
+    "backbone",
+    "size",
+    "physics_token",
+    "physics_columns",
 )
 
 
@@ -60,6 +71,13 @@ def _merge_npz(
             rec["val_rows"], records[0]["val_rows"]
         ):
             raise ValueError(f"{path} has different val_rows than {paths[0]}")
+        for key in CONSISTENT_META_KEYS:
+            if (key in records[0]) != (key in rec) or (
+                key in rec and not np.array_equal(rec[key], records[0][key])
+            ):
+                raise ValueError(
+                    f"{path} has different {key!r} metadata than {paths[0]}"
+                )
     merged = dict(records[0])
     merged["P"] = average_probs([r["P"] for r in records])
     merged["ensemble_members"] = np.array(
@@ -83,6 +101,8 @@ def main(argv: list[str] | None = None) -> None:
     for name in SHARED_FILES:
         src = first / name
         dst = args.out / name
+        if dst.is_symlink() and not dst.exists():
+            dst.unlink()
         if src.exists() and not dst.exists():
             dst.symlink_to(src)
     n_val = _merge_npz(

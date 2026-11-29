@@ -642,6 +642,16 @@ def test_tune_on_dev_tunes_on_the_labelled_dev_tracks(tmp_path, monkeypatch):
     assert seen["insect"] == C.index("insect")
     assert out["conventions"]["tuned_on"] == "dev"
     assert "cacophony-heldout" in out["scores"]
+    dev_only = _evaluate(
+        run,
+        "--no-physics",
+        "--tune-on",
+        "dev",
+        "--score-dev",
+        "--no-score-heldout",
+    )
+    assert "cacophony-dev" in dev_only["scores"]
+    assert "cacophony-heldout" not in dev_only["scores"]
     _evaluate(run)
     val = np.load(run / "ft1_val_probs.npz")
     np.testing.assert_array_equal(seen["labels"], y[val["rows"]])
@@ -780,3 +790,18 @@ def test_objective_f1_passes_through_and_params_from_checks_it(
         )["conventions"]["objective"]
         == "recall"
     )
+
+
+def test_tune_on_dev_respects_no_score_heldout(tmp_path, monkeypatch):
+    run = _run(tmp_path, "hdf5")
+    _with_dev(run, monkeypatch)
+    out = _evaluate(
+        run,
+        "--no-physics",
+        "--tune-on",
+        "dev",
+        "--score-dev",
+        "--no-score-heldout",
+    )
+    assert "cacophony-dev" in out["scores"]
+    assert "cacophony-heldout" not in out["scores"]

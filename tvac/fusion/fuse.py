@@ -94,17 +94,6 @@ def _pool(
     return logp
 
 
-def pooled_logp(
-    params: FusionParams,
-    p_vjepa: np.ndarray,
-    p_physics: np.ndarray,
-    tracks: pd.DataFrame,
-    fp_class: int,
-) -> np.ndarray:
-    """Fused and pooled log-probabilities (no prior correction)."""
-    return _pool(fuse(params.w, p_vjepa, p_physics), params, tracks, fp_class)
-
-
 def predict(
     params: FusionParams,
     p_vjepa: np.ndarray,

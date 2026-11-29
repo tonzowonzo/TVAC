@@ -134,10 +134,15 @@ def _subset_scores(
     precision = 100.0 * p_macro
     f1 = 100.0 * f1_macro
 
+    draws = (
+        metrics.site_bootstrap(units, resamples, seed)
+        if len(np.unique(units)) > 1
+        else None
+    )
+
     def _ci(fn) -> list[float]:
-        if len(np.unique(units)) <= 1:
+        if draws is None:
             return [float("nan"), float("nan")]
-        draws = metrics.site_bootstrap(units, resamples, seed)
         lo, hi = metrics.interval(fn, draws)
         return [100.0 * float(lo), 100.0 * float(hi)]
 
@@ -740,10 +745,19 @@ def _render_showcase(
 
         grid = res // vjepa.PATCH
         n_tubelets = augment.N_FRAMES // vjepa.TUBELET
-        with (
-            torch.no_grad(),
-            torch.autocast(torch.device(device).type, dtype=torch.bfloat16),
-        ):
+        dev = torch.device(device)
+        if dev.type == "cuda":
+            amp_dtype = (
+                torch.bfloat16
+                if torch.cuda.is_bf16_supported()
+                else torch.float16
+            )
+            amp = torch.autocast("cuda", dtype=amp_dtype)
+        elif dev.type == "mps":
+            amp = torch.autocast("mps", dtype=torch.float16)
+        else:
+            amp = torch.autocast("cpu", enabled=False)
+        with torch.no_grad(), amp:
             tok = backbone.pooled_tokens(encoder, x_cpu, res, pool=pool)
             h = head.inp(tok) + head.pos
             if phys_tensor is not None:
@@ -986,6 +1000,11 @@ def main(argv: list[str] | None = None) -> None:
             base_sub, on=["row", "clip"], suffixes=("_cur", "_base")
         )
         if not both.empty:
+            if not (both["label_cur"] == both["label_base"]).all():
+                raise ValueError(
+                    "baseline predictions have different labels than the "
+                    "current run"
+                )
             by_cur, b_cur, cls_b, bm = protocol.scored_calls(
                 both["label_cur"].to_numpy(), both["pred_cur"].to_numpy(), split
             )

@@ -1,7 +1,14 @@
 import numpy as np
 import pandas as pd
+import pytest
 
-from tvac.fusion import physics_model
+try:
+    from tvac.fusion import physics_model
+except OSError as exc:
+    pytest.skip(
+        f"LightGBM native library unavailable ({exc})",
+        allow_module_level=True,
+    )
 
 
 def test_predict_proba_has_a_column_for_every_class():

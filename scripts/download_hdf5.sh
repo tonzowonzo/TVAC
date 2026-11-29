@@ -30,7 +30,8 @@ done | xargs -P "$JOBS" -I{} bash -c 'fetch "$1" "$2" "$3" || echo "$2"' \
   _ "$DATA" {} "$URL" > "$DATA/hdf/failed.txt"
 xargs_status=${PIPESTATUS[1]}
 n_failed=$(wc -l < "$DATA/hdf/failed.txt")
-echo "HDF5 files: $(ls "$DATA/hdf" | grep -c '\.hdf5$'); failed: $n_failed"
+n_hdf=$(find "$DATA/hdf" -maxdepth 1 -name '*.hdf5' | wc -l | tr -d ' ')
+echo "HDF5 files: $n_hdf; failed: $n_failed"
 if [ "$xargs_status" -ne 0 ]; then
   echo "xargs stopped early (status $xargs_status); re-run" >&2
   exit 1
