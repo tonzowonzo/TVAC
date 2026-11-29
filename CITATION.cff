@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+title: "TVAC: Thermal Video Animal Classifier"
+message: "If you use TVAC in your work, please cite it using the metadata below."
+type: software
+authors:
+  - alias: tonzowonzo
+repository-code: "https://github.com/tonzowonzo/TVAC"
+url: "https://tonzowonzo.github.io/TVAC/"
+license: MIT
+version: "0.7.0"
+date-released: "2026-11-29"
+keywords:
+  - thermal-imaging
+  - wildlife-classification
+  - video-classification
+  - v-jepa
+  - conservation
+  - cacophony-project

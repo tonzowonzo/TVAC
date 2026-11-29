@@ -37,7 +37,7 @@ def fingerprint(first: np.ndarray, last: np.ndarray) -> np.ndarray | None:
     """
     frame = (first.astype(np.float32) + last.astype(np.float32)) / 2
     small = cv2.resize(frame, FP_SIZE, interpolation=cv2.INTER_AREA).ravel()
-    small -= small.mean()
+    small = small - float(small.mean())
     norm = float(np.linalg.norm(small))
     return small / norm if norm > 0 else None
 
@@ -131,4 +131,5 @@ def assign_halves(
         err = float(np.sqrt((w * (acc[0] / total - 0.5) ** 2).sum() / w.sum()))
         if err < best_err:
             best_side, best_err = side, err
+    assert best_side is not None
     return dict(zip(counts.index, best_side.tolist(), strict=True)), best_err

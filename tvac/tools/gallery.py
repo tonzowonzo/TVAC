@@ -71,7 +71,7 @@ def track_gif(
     shift = np.array([border, border, border, border, 0])
     for x1, y1, x2, y2, f in pick[:, :5] - shift:
         im = Image.fromarray(frames[int(f)]).convert("RGB")
-        full = im.resize(full_size, Image.NEAREST)
+        full = im.resize(full_size, Image.Resampling.NEAREST)
         corners = (x1 - 1, y1 - 1, x2 + 1, y2 + 1)
         ImageDraw.Draw(full).rectangle(
             [c * FRAME_SCALE for c in corners], outline=BOX_COLOUR, width=2
@@ -79,7 +79,7 @@ def track_gif(
         cx = int(np.clip(round((x1 + x2) / 2) - half, 0, width - CROP_PX))
         cy = int(np.clip(round((y1 + y2) / 2) - half, 0, height - CROP_PX))
         crop = im.crop((cx, cy, cx + CROP_PX, cy + CROP_PX)).resize(
-            (CROP_OUT_PX, CROP_OUT_PX), Image.NEAREST
+            (CROP_OUT_PX, CROP_OUT_PX), Image.Resampling.NEAREST
         )
         canvas = Image.new(
             "RGB",

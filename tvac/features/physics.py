@@ -161,6 +161,8 @@ def track_physics(
         context = heat.clip_context(
             clip.start_time, clip.model, clip.thermals[0]
         )
+    filtered: np.ndarray | None
+    raw: np.ndarray | None
     try:
         filtered, raw = videos or (
             blobs.read_gray_video(
@@ -179,7 +181,7 @@ def track_physics(
         points = meta["tracks"][i]["points"]
         f = motion.point_features(points, fps, meta["width"], meta["height"])
         f["n_tracks_clip"] = len(meta["tracks"])
-        if filtered is not None:
+        if filtered is not None and raw is not None:
             f.update(blobs.track_blob_features(filtered, raw, points, fps))
         if clip is not None:
             f.update(context)
@@ -191,7 +193,8 @@ def track_physics(
 def _heat(
     clip: hdf5.Clip, first_point: list[float], scale: float
 ) -> dict[str, float]:
-    match = hdf5.match_track(clip.tracks, first_point)
+    pt = (float(first_point[0]), float(first_point[1]), int(first_point[2]))
+    match = hdf5.match_track(clip.tracks, pt)
     if match is None or len(match.regions) < crops.MIN_CLEAN_FRAMES:
         return {}
     regions = crops.usable_regions(

@@ -61,7 +61,7 @@ def blob_stats(
     win = filtered[y0:y1, x0:x1].astype(np.float32)
     if win.size == 0 or win.max() < MIN_PEAK:
         return None
-    threshold = max(MIN_THRESHOLD, PEAK_FRACTION * win.max())
+    threshold = max(MIN_THRESHOLD, PEAK_FRACTION * float(win.max()))
     n, labels, stats, centres = cv2.connectedComponentsWithStats(
         (win >= threshold).astype(np.uint8)
     )

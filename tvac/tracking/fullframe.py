@@ -140,7 +140,7 @@ def save_trajectories(
     meta = {str(k): dict(label=labels[k], id=ids[k]) for k in trajectories}
     if context is not None:
         arrays["ctx"] = context
-    np.savez_compressed(path, meta=json.dumps(meta), **arrays)
+    np.savez_compressed(path, meta=json.dumps(meta), **arrays)  # type: ignore[arg-type]
 
 
 def load_trajectories(

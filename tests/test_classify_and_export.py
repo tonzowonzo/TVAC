@@ -1,0 +1,182 @@
+import json
+import pathlib
+import types
+
+import numpy as np
+import pytest
+import torch
+from torch import nn
+
+from tvac import cli
+from tvac.data import classes
+from tvac.data import hdf5
+from tvac.features import physics
+from tvac.models import augment
+from tvac.models import classify
+from tvac.models import export
+from tvac.models import head as head_lib
+from tvac.models import vjepa
+
+
+class _TinyEncoder(nn.Module):
+    """Minimal ViT-like encoder returning `(B, 16 * 14 * 14, 16)` tokens."""
+
+    def __init__(self, embed_dim: int = 16) -> None:
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.proj = nn.Linear(3, embed_dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, 3, T, H, W)
+        b = x.shape[0]
+        grid = vjepa.INPUT_RES // vjepa.PATCH
+        t = augment.N_FRAMES // vjepa.TUBELET
+        mean_rgb = x.mean(dim=(2, 3, 4))  # (B, 3)
+        tok = self.proj(mean_rgb).unsqueeze(1).expand(b, t * grid * grid, -1)
+        return tok.contiguous()
+
+
+def _synthetic_clip() -> hdf5.Clip:
+    thermals = np.full((20, 120, 160), 29000, dtype=np.uint16)
+    thermals[:, 50:70, 70:90] = 30000
+    regions_a = np.array(
+        [[70, 50, 90, 70, f, 400, 0] for f in range(10)], dtype=np.int64
+    )
+    regions_b = np.array(
+        [[20, 20, 36, 36, f, 200, 0] for f in range(5, 15)], dtype=np.int64
+    )
+    tracks = (
+        hdf5.HdfTrack(
+            id=1, regions=regions_a, human_tags=("possum",), ai_tag=None
+        ),
+        hdf5.HdfTrack(id=2, regions=regions_b, human_tags=(), ai_tag=None),
+    )
+    return hdf5.Clip(
+        id=42,
+        thermals=thermals,
+        ffc_frames=np.array([], dtype=np.int64),
+        start_time="2024-06-01T21:30:00+12:00",
+        model="lepton3.5",
+        tracks=tracks,
+    )
+
+
+def test_classify_clip_returns_per_track_predictions(tmp_path):
+    enc = _TinyEncoder(embed_dim=16).eval()
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "foveated")
+    hd = head_lib.TokenHead(
+        len(classes.CLASSES),
+        n_tokens,
+        d_in=16,
+        d=16,
+        n_physics=len(physics.TOKEN_COLUMNS),
+    ).eval()
+    model = classify.LoadedModel(
+        encoder=enc, head=hd, pool="foveated", has_physics=True
+    )
+    clip = _synthetic_clip()
+
+    rows = classify.classify_clip(clip, model, min_window=32, top_k=3)
+    assert len(rows) == 2
+    assert rows[0]["clip_id"] == 42
+    assert rows[0]["track_id"] == 1
+    assert rows[0]["label"] in classes.CLASSES
+    assert len(rows[0]["top_k"]) == 3
+    assert rows[0]["human_tags"] == ["possum"]
+
+    scores_file = tmp_path / "ft2_scores.json"
+    scores_file.write_text(json.dumps({"params": {"clip_beta": 1.0}}))
+    pooled_rows = classify.classify_clip(
+        clip, model, min_window=32, scores_path=scores_file, top_k=2
+    )
+    assert len(pooled_rows) == 2
+    assert len(pooled_rows[0]["top_k"]) == 2
+
+
+def test_resolve_checkpoint_handles_local_and_cached_r2(tmp_path, monkeypatch):
+    ckpt = tmp_path / "ft2.pt"
+    ckpt.write_bytes(b"ok")
+    assert classify.resolve_checkpoint(ckpt) == ckpt
+
+    with pytest.raises(FileNotFoundError):
+        classify.resolve_checkpoint(tmp_path / "missing.pt")
+
+    cached = tmp_path / "cache" / "runs" / "v7_s0" / "ft2.pt"
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"cached")
+    assert (
+        classify.resolve_checkpoint(
+            "r2:runs/v7_s0/ft2.pt", cache_dir=tmp_path / "cache"
+        )
+        == cached
+    )
+
+    monkeypatch.setenv("R2_ENV_FILE", str(tmp_path / "no.env"))
+    for k in (
+        "R2_BUCKET",
+        "R2_ACCOUNT_ID",
+        "R2_ENDPOINT",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    with pytest.raises(RuntimeError, match="r2: checkpoint URIs require"):
+        classify.resolve_checkpoint(
+            "r2:runs/v7_s0/other.pt", cache_dir=tmp_path / "cache"
+        )
+
+
+def test_exportable_wrapper_and_benchmark_on_cpu():
+    enc = _TinyEncoder(embed_dim=16).eval()
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "grid")
+    hd = head_lib.TokenHead(
+        len(classes.CLASSES),
+        n_tokens,
+        d_in=16,
+        d=16,
+        n_physics=len(physics.TOKEN_COLUMNS),
+    ).eval()
+    wrapper = export.ExportableTVAC(enc, hd, pool="grid").eval()
+    x = torch.randint(
+        0, 256, (2, augment.N_FRAMES, 3, 48, 48), dtype=torch.uint8
+    )
+    ph = torch.zeros((2, len(physics.TOKEN_COLUMNS)), dtype=torch.float32)
+    logits = wrapper(x, ph)
+    assert logits.shape == (2, len(classes.CLASSES))
+
+    rows = export.benchmark_model(
+        enc,
+        hd,
+        pool="grid",
+        device="cpu",
+        batch_sizes=(1,),
+        warmup=1,
+        iters=1,
+        has_physics=True,
+    )
+    assert len(rows) == 1
+    assert rows[0]["batch_size"] == 1
+    assert rows[0]["tracks_per_s"] > 0
+    assert rows[0]["peak_vram_mb"] is None
+
+
+def test_cli_parser_parses_subcommands():
+    parser = cli.build_parser()
+    a = parser.parse_args(
+        ["classify", "--checkpoint", "ft2.pt", "--json", "clip.hdf5"]
+    )
+    assert a.command == "classify"
+    assert a.clips == [pathlib.Path("clip.hdf5")]
+
+    b = parser.parse_args(
+        ["benchmark", "--pool", "grid", "--batch-sizes", "1", "4"]
+    )
+    assert b.command == "benchmark"
+    assert b.batch_sizes == [1, 4]
+
+    c = parser.parse_args(["export-onnx", "--out", "model.onnx"])
+    assert c.command == "export-onnx"
+    assert c.out == pathlib.Path("model.onnx")
+    assert isinstance(
+        types.SimpleNamespace(a=a, b=b, c=c), types.SimpleNamespace
+    )

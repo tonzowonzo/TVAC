@@ -330,7 +330,7 @@ def _check_flip(
         return dataclasses.replace(
             t, label="false-positive", rule="fp-species-tracked"
         )
-    if rules.min_animalness is None:
+    if rules.min_animalness is None or animalness is None:
         return t
     a = animalness[i]
     if np.isnan(a):

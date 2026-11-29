@@ -35,8 +35,17 @@ def predict_proba(
     encoder.eval()
     head.eval()
     device = next(head.parameters()).device
+    if device.type == "cuda":
+        amp_dtype = (
+            torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        )
+        amp = torch.autocast("cuda", dtype=amp_dtype)
+    elif device.type == "mps":
+        amp = torch.autocast("mps", dtype=torch.float16)
+    else:
+        amp = torch.autocast("cpu", enabled=False)
     out = []
-    with torch.autocast(device.type, dtype=torch.bfloat16):
+    with amp:
         for lo in range(0, len(crops), batch_size):
             x = torch.from_numpy(
                 np.ascontiguousarray(crops[lo : lo + batch_size])
@@ -49,5 +58,7 @@ def predict_proba(
                 logits = head(tok, ph.to(device))
             out.append(logits.float().softmax(1).cpu().numpy())
     if not out:
-        return np.zeros((0, head.head[-1].out_features), np.float32)
+        last = head.head[-1]  # type: ignore[index]
+        assert isinstance(last, nn.Linear)
+        return np.zeros((0, last.out_features), np.float32)
     return np.concatenate(out)

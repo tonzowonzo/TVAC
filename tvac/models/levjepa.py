@@ -40,6 +40,8 @@ def _module(name: str) -> ModuleType:
         )
     full = f"tvac_levjepa_{name}"
     spec = importlib.util.spec_from_file_location(full, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load LeVJEPA module from {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[full] = module
     spec.loader.exec_module(module)
