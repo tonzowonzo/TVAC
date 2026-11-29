@@ -140,6 +140,8 @@ class ThermalViews(nn.Module):
         """Initialises the view builder (default `Views()`)."""
         super().__init__()
         self.views = views or Views()
+        self.mean: torch.Tensor
+        self.std: torch.Tensor
         self.register_buffer(
             "mean", torch.tensor(vjepa.IMAGENET_MEAN).view(3, 1, 1)
         )

@@ -6,6 +6,7 @@ pieces are flagged as cold, a warm footprint, or a duplicate of a hot piece.
 """
 
 import dataclasses
+from typing import Any
 
 import numpy as np
 
@@ -237,7 +238,7 @@ def repair_clip(
         raw += split(r, heat, frozenset({i}), params)
     raw = merge(raw, params)
 
-    pieces = []
+    pieces: list[dict[str, Any]] = []
     for r, h, src in raw:
         centres = np.stack(
             [(r[:, 0] + r[:, 2]) / 2, (r[:, 1] + r[:, 3]) / 2], 1

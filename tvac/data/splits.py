@@ -317,7 +317,12 @@ def val_mask(
             "a piece table needs a '-clips' or 'balanced' validation set"
         )
     model = val.removeprefix("frozen-").removesuffix("-clips")
-    keys = frozen_val_tracks(model)
+    if model == "v2":
+        keys = frozen_val_tracks("v2")
+    elif model == "b":
+        keys = frozen_val_tracks("b")
+    else:
+        raise ValueError(f"unknown validation set: {val!r}")
     if val.endswith("-clips"):
         clips = {c for c, _ in keys}
         return pool["clip"].isin(clips).to_numpy()

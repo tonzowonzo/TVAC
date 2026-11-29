@@ -31,7 +31,7 @@ class VoteHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=directory, **kwargs)
 
     def _local_host(self) -> bool:
-        port = self.server.server_address[1]
+        port = self.server.server_address[1]  # type: ignore[index]
         allowed = {f"{h}:{port}" for h in LOCAL_HOSTS}
         return self.headers.get("Host", "") in allowed
 

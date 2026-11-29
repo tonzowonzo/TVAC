@@ -24,7 +24,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: uv sync --frozen
-      - name: Run unit tests
+      - name: Type check
+        run: uv run mypy tvac
+      - name: Run unit tests with coverage
         env:
           TVAC_DATA: /nonexistent
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=tvac --cov-report=term-missing

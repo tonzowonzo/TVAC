@@ -57,6 +57,8 @@ class TokenHead(nn.Module):
             nn.LayerNorm(d), nn.Dropout(0.2), nn.Linear(d, n_classes)
         )
         self.n_physics, self.physics_dropout = n_physics, physics_dropout
+        self.phys_center: torch.Tensor
+        self.phys_scale: torch.Tensor
         if n_physics:
             self.register_buffer("phys_center", torch.zeros(n_physics))
             self.register_buffer("phys_scale", torch.ones(n_physics))
@@ -138,7 +140,7 @@ class TokenHead(nn.Module):
             )
         pos = self.pos if cells is None else self.pos[0][cells]
         h = self.inp(tokens) + pos
-        if self.n_physics:
+        if self.n_physics and physics is not None:
             h = torch.cat([h, self._physics_token(physics, len(h))], 1)
         h = self.enc(h)
         query = self.q.expand(len(h), -1, -1)

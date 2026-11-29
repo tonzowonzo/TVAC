@@ -211,7 +211,7 @@ class SkippedSampler(torch.utils.data.Sampler[int]):
 
     def __len__(self) -> int:
         """Returns the indices left after the skip."""
-        return max(0, len(self.sampler) - self.skip)
+        return max(0, len(self.sampler) - self.skip)  # type: ignore[arg-type]
 
 
 def sampling_weights(labels: np.ndarray, sites: np.ndarray) -> np.ndarray:
@@ -257,6 +257,7 @@ class LogitAdjustedLoss(nn.Module):
         """
         super().__init__()
         prior = np.clip(np.asarray(sampled_prior, np.float64), 1e-12, None)
+        self.log_prior: torch.Tensor
         self.register_buffer(
             "log_prior",
             torch.tensor(np.log(prior / prior.sum()), dtype=torch.float32),
@@ -361,17 +362,21 @@ def param_groups(
     _append_group(groups, head, cfg.head_lr, cfg.decay_1d)
     encoder.requires_grad_(False)
     if fine_tune:
-        depth = len(encoder.blocks)
-        for i, block in enumerate(encoder.blocks):
+        blocks = encoder.blocks
+        assert isinstance(blocks, nn.ModuleList)
+        depth = len(blocks)
+        for i, block in enumerate(blocks):
             if i >= depth - cfg.trainable_blocks:
                 block.requires_grad_(True)
                 lr = cfg.encoder_lr * cfg.layer_decay ** (depth - 1 - i)
                 _append_group(groups, block, lr, cfg.decay_1d)
         if cfg.train_stem:
-            encoder.patch_embed.requires_grad_(True)
+            patch_embed = encoder.patch_embed
+            assert isinstance(patch_embed, nn.Module)
+            patch_embed.requires_grad_(True)
             _append_group(
                 groups,
-                encoder.patch_embed,
+                patch_embed,
                 cfg.encoder_lr * cfg.layer_decay**depth,
                 cfg.decay_1d,
             )
@@ -380,6 +385,7 @@ def param_groups(
             if hasattr(encoder, "norms_block")
             else encoder.norm
         )
+        assert isinstance(norms, nn.Module)
         norms.requires_grad_(True)
         _append_group(groups, norms, cfg.encoder_lr, cfg.decay_1d)
     for g in groups:

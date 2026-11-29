@@ -120,7 +120,17 @@ uv sync
 Run the linters and tests with:
 
 ```bash
-uv run ruff check && uv run ruff format --check && uv run pytest
+make lint test typecheck
+```
+
+### Quick inference, benchmarking & export
+
+Score a raw HDF5 clip directly (local checkpoint or private `r2:` URI; see [MODEL_CARD.md](MODEL_CARD.md)):
+
+```bash
+uv run tvac classify --checkpoint runs/v7_s0/ft2.pt clip.hdf5
+uv run tvac benchmark --checkpoint runs/v7_s0/ft2.pt --batch-sizes 1 8 16
+uv run tvac export-onnx --checkpoint runs/v7_s0/ft2.pt --out tvac_v7.onnx
 ```
 
 Tests that need the dataset are skipped unless `TVAC_DATA` points at it (default `data/`); parity tests against the
@@ -166,6 +176,20 @@ tags (see [docs/experiments.md](docs/experiments.md), sections 7–9, and its op
 
 Data: The Cacophony Project, via [LILA BC](https://lila.science). Backbone: Meta's V-JEPA 2.1 (MIT licence). The
 dataset is distributed under its own licence; see the LILA page.
+
+## Citation
+
+If you use TVAC in your work, please cite it using [CITATION.cff](CITATION.cff):
+
+```bibtex
+@software{tvac,
+  title   = {TVAC: Thermal Video Animal Classifier},
+  author  = {tonzowonzo},
+  year    = {2026},
+  version = {0.7.0},
+  url     = {https://github.com/tonzowonzo/TVAC}
+}
+```
 
 ## Licence
 

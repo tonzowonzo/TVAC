@@ -62,11 +62,14 @@ def mean_recall(
             if len(keep)
             else float("nan")
         )
+    cls_list: Sequence[int] | np.ndarray
     if classes is None:
         found, counts = np.unique(labels, return_counts=True)
-        classes = found[counts >= min_n]
+        cls_list = found[counts >= min_n]
+    else:
+        cls_list = classes
     recalls = [
-        (pred[labels == c] == c).mean() for c in classes if (labels == c).any()
+        (pred[labels == c] == c).mean() for c in cls_list if (labels == c).any()
     ]
     return float(np.mean(recalls)) if recalls else float("nan")
 
@@ -110,23 +113,26 @@ def macro_scores(
             2 * p * r, total, out=np.zeros(len(keep)), where=total > 0
         )
         return float(p.mean()), float(r.mean()), float(f1.mean())
+    cls_list: Sequence[int] | np.ndarray
     if classes is None:
         found, counts = np.unique(labels, return_counts=True)
-        classes = found[counts >= min_n]
-    rows = []
-    for c in classes:
+        cls_list = found[counts >= min_n]
+    else:
+        cls_list = classes
+    rows: list[tuple[float, float, float]] = []
+    for c in cls_list:
         n_true = (labels == c).sum()
         if not n_true:
             continue
         hit = ((pred == c) & (labels == c)).sum()
         n_pred = (pred == c).sum()
-        p = hit / n_pred if n_pred else 0.0
-        r = hit / n_true
-        rows.append((p, r, 2 * p * r / (p + r) if hit else 0.0))
+        pr = float(hit / n_pred) if n_pred else 0.0
+        rc = float(hit / n_true)
+        rows.append((pr, rc, 2 * pr * rc / (pr + rc) if hit else 0.0))
     if not rows:
         return float("nan"), float("nan"), float("nan")
-    p, r, f1 = np.mean(rows, axis=0)
-    return float(p), float(r), float(f1)
+    p_mean, r_mean, f1_mean = np.mean(rows, axis=0)
+    return float(p_mean), float(r_mean), float(f1_mean)
 
 
 def fold_insect(

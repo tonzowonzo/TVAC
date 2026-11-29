@@ -93,5 +93,5 @@ def piece_animalness(
         p[(steps >= lo) & (steps <= hi) & np.isfinite(p)]
         for steps, p in trajectories
     ]
-    vals = np.concatenate(vals) if vals else np.zeros(0)
-    return float(vals.mean()) if len(vals) else float("nan")
+    cat = np.concatenate(vals) if vals else np.zeros(0)
+    return float(cat.mean()) if len(cat) else float("nan")
