@@ -226,16 +226,34 @@ and `--compile`. Single seed (`s0`, `runs/v7_s0` archived in Cloudflare R2):
     recall, `76.7` P, `78.9` F1 (Lepton 3.5: `85.4` / `77.5` / `79.4`; Lepton 3: `86.1` / `85.0` / `84.5`; `cacophony-dev`
     `87.1` R).
 
+## 12. Prior restoration (`τ < 0`), per-class biases, and abstention on v7
+
+Zero-GPU post-processing checks on `runs/v7_s0/ft2_test_probs.npz` resolving three open threads:
+
+- **One negative-capable prior knob (`evaluate.py --objective f1`, `F1_TAU_GRID` ∈ `[-1.5, 1.5]`):** Because `v6`/`v7` train
+  with `--loss logit-adjusted` (subtracting `log prior` in the loss), restricting `TAU_GRID ≥ 0` prevented post-processing
+  from restoring the natural class prior on uncertain tracks. Tuning `--objective f1 --no-demote` on `cacophony-dev`
+  selects `w=1, clip_beta=2, visit_beta=1, tau=-1.0, trust=0.8, demote=0.0`, adding **`+1.9 [+0.4, +4.8]`** held-out
+  macro-F1 over recall-tuned `v7` (`83.9` vs `82.0`; macro precision `85.2`, recall `84.1 [81.7, 89.0]`; Lepton 3.5
+  `85.9 / 84.0 / 83.5`; Lepton 3 `89.2 / 86.1 / 86.6`; clips `85.0 P / 83.6 R / 83.4 F1`, `+2.8 [+0.4, +6.1]` clip F1;
+  visits `85.7 P / 84.6 R / 84.7 F1`, `+3.7 [+1.3, +7.3]` visit F1) with no class-specific demotion rule. Kept as
+  `--objective f1` (`fuse.tune(..., objective="f1")`).
+- **16 per-class decision biases:** On a 2-fold camera-unit split inside `cacophony-dev` (82 camera units, `6,747` /
+  `8,330` tracks), coordinate-ascent per-class biases scored `81.6` track F1 / `80.6` clip F1 against `82.4` / `81.3` for
+  the single negative-`τ` knob — overfitting rare dev classes (`penguin` `n=7`). Not shipped.
+- **Species-report abstention on Lepton 3.5:** Adding a confidence abstain threshold (`pred < thr` marked unidentified)
+  on top of `--objective f1` reaches `89.7%` track precision at `79.9%` recall (`6.0%` abstained at `thr=0.80`; clip
+  precision `81.6%` at `79.6%` recall), whereas dev-fitted per-class thresholds overfit (`target 0.85` drops held-out
+  recall to `74.6%` at `89.8%` precision). The remaining ~3.7-point Lepton 3.5 precision gap to `server-v1.2` as
+  deployed (`93.4` at `79.9` recall) sits in data-starved `deer` and unseen location-0 cameras rather than decision
+  thresholds.
+
 ## Open threads
 
 - Check the ported camera-unit intervals and clip/visit scores (`tvac.evaluation.cameras`, `tvac.evaluation.clips`,
   both printed by `evaluate.py`; `scripts/compare.py --clips` pairs two runs at the clip and visit levels too)
   against the research scripts' numbers in [results.md](results.md) on the saved predictions, and add single-run
   intervals for the clip and visit scores in `evaluate.py`.
-- Per-class decision biases in `fuse`, fitted on validation (on the dev half for v6, which has no validation set).
-- A species-report operating point: on Lepton 3.5 clips Cacophony's server-v1.2 reports clip species at 87% precision
-  against kiwi-fix's 66% for the same recall ([results.md](results.md)). Per-class abstain thresholds on the fused
-  probabilities, fitted on validation or the dev half, would show what TVAC's precision is at matched recall.
 - Ask Cacophony whether server-v1.2's training set includes LILA's official test clips.
 - Use animal-ness inside tracker association (stage 3b).
 - Cut training tubes so that their centre 48 px is the direct test crop (padding past the frame edge instead of

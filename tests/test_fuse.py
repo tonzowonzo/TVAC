@@ -211,3 +211,56 @@ def test_tune_scores_the_given_classes_regardless_of_min_tracks():
         w_grid=(1.0,),
         classes=[0, 1],
     )
+
+
+def test_tune_objective_f1_allows_negative_tau_and_validates_objective():
+    rng = np.random.default_rng(3)
+    counts = np.array([800, 100, 100])
+    labels = np.repeat(np.arange(3), counts)
+    prior = np.log(counts / counts.sum())
+    # Simulate logit-adjusted training where logits already subtract log(prior):
+    # true Bayes posterior = class_signal + log(prior), so subtracting tau*prior
+    # with tau = -1 restores precision on uncertain tracks without hurting F1.
+    logits = rng.normal(0, 1.1, (len(labels), 3)) - prior
+    logits[np.arange(len(labels)), labels] += 2.1
+    p = np.exp(fuse.pooling.log_softmax(logits))
+    tracks = pd.DataFrame(
+        {"clip": np.arange(len(labels)), "site": 0, "t": np.nan}
+    )
+
+    f1_params = fuse.tune(
+        labels, p, p, tracks, prior, FP, w_grid=(1.0,), objective="f1"
+    )
+    assert f1_params.tau < 0
+    rec_params = fuse.tune(
+        labels, p, p, tracks, prior, FP, w_grid=(1.0,), objective="recall"
+    )
+    assert rec_params.tau >= 0
+
+    def macro_f1(pred: np.ndarray) -> float:
+        f1s = []
+        for c in range(3):
+            tp = int(((pred == c) & (labels == c)).sum())
+            denom = int((pred == c).sum() + (labels == c).sum())
+            f1s.append(2 * tp / denom if denom else 0.0)
+        return float(np.mean(f1s))
+
+    p_f1 = fuse.predict(f1_params, p, p, tracks, prior, FP)
+    p_rec = fuse.predict(rec_params, p, p, tracks, prior, FP)
+    assert macro_f1(p_f1) > macro_f1(p_rec) + 0.02
+
+    # Flat prior keeps tau at 0.0 under objective="f1".
+    eq = fuse.tune(
+        np.array([0, 1] * 25),
+        np.array([[0.9, 0.05, 0.05], [0.05, 0.9, 0.05]] * 25),
+        np.array([[0.9, 0.05, 0.05], [0.05, 0.9, 0.05]] * 25),
+        pd.DataFrame({"clip": np.arange(50), "site": 0, "t": np.nan}),
+        np.zeros(3),
+        FP,
+        w_grid=(1.0,),
+        objective="f1",
+    )
+    assert eq.tau == 0.0
+
+    with pytest.raises(ValueError, match="unknown objective"):
+        fuse.tune(labels, p, p, tracks, prior, FP, objective="bogus")

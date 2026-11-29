@@ -102,20 +102,21 @@ on the <a href="https://cacophony.org.nz">Cacophony Project</a>'s thermal camera
 
 <div class="tiles">
   <div class="tile"><div class="big">85.0</div><div class="what">mean per-class recall, held-out half of Cacophony's test split</div>
-    <div class="vs">v6: 83.9 (83.8 no demote) · server-v1.2: 71.6 (top class), 63.1 (as deployed)</div></div>
-  <div class="tile"><div class="big">82.0</div><div class="what">macro F1, which also counts false calls</div>
-    <div class="vs">v6: 81.8 (80.0 no demote) · server-v1.2: 71.5 (top class), 69.0 (as deployed)</div></div>
+    <div class="vs">v7 F1-tuned: 84.1 · v6: 83.9 (83.8 no demote) · server-v1.2: 71.6 (top), 63.1 (deployed)</div></div>
+  <div class="tile"><div class="big">83.9</div><div class="what">macro F1 with prior restoration (<code>τ = −1.0</code>, no demote)</div>
+    <div class="vs">v7 recall-tuned: 82.0 · v6: 81.8 (80.0 no demote) · server-v1.2: 71.5 (top), 69.0 (deployed)</div></div>
   <div class="tile"><div class="big">+29.3</div><div class="what">recall points over server-v1.2's top class on Lepton 3 cameras, which it is not built for</div>
     <div class="vs">87.8 [83.7, 93.5] vs 58.5 [54.8, 61.4]</div></div>
   <div class="tile"><div class="big">−2.7</div><div class="what">recall points against server-v1.2's top class on Lepton 3.5, the sensor it is built for</div>
     <div class="vs">not established: 84.2 [81.6, 89.8] vs 86.9 [80.4, 88.9]</div></div>
 </div>
-<p class="note">One model (v7, single seed <code>s0</code>), no ensemble. All numbers are on the 15,034 labelled held-out tracks, which were not used
-to select checkpoints or tune post-processing. Intervals resample camera units: named sites, and clip-ID batches
-standing in for location-less cameras. v7 uses <code>evaluate.py</code>'s dev-tuned rare-class demotion (<code>demote 0.8</code> on wallaby and penguin); without demotion it scores 84.5 recall / 78.9 F1 (against v6's 83.8 / 80.0 without demotion, or 83.9 / 81.8 with <code>demote 0.8</code>). server-v1.2 is built for Lepton 3.5; on Lepton 3 its absolute-temperature
-channel is a constant, so the Lepton 3 lead says as much about that as about v7. TVAC also pools over each clip and
-visit, while server-v1.2 classifies each track on its own. More caveats under <a href="#protocol">How it is
-scored</a>.</p>
+<p class="note">One model (v7, single seed <code>s0</code>), no ensemble, shown at two dev-tuned operating points from the same
+predictions: <b>recall-tuned</b> (<code>demote 0.8</code> on wallaby and penguin; 84.5 / 78.9 without demotion) and <b>F1-tuned</b>
+(<code>--objective f1 --no-demote</code>, picking <code>τ = −1.0</code> so uncertain tracks below the 0.8 confidence gate restore
+the class prior lost to logit-adjusted training). Intervals resample camera units: named sites, and clip-ID batches standing in
+for location-less cameras. server-v1.2 is built for Lepton 3.5; on Lepton 3 its absolute-temperature channel is a constant, so the
+Lepton 3 lead says as much about that as about v7. TVAC also pools over each clip and visit, while server-v1.2 classifies each
+track on its own. More caveats under <a href="#protocol">How it is scored</a>.</p>
 
 <h2>How it works</h2>
 <p>Each tracked animal becomes a short three-channel thermal video, which a self-supervised video encoder, fine-tuned
@@ -140,7 +141,8 @@ followed by two fine-tuning epochs. The 17 classes are Cacophony's 16 plus insec
 <div class="table-wrap"><table>
   <thead><tr><th>mean recall</th><th class="num">all</th><th class="num">Lepton 3.5</th><th class="num">Lepton 3</th></tr></thead>
   <tbody>
-    <tr class="ours"><td>TVAC v7</td><td class="num">85.0 <span class="ci">[82.7, 92.2]</span></td><td class="num">84.2 <span class="ci">[81.6, 89.8]</span></td><td class="num">87.8 <span class="ci">[83.7, 93.5]</span></td></tr>
+    <tr class="ours"><td>TVAC v7, recall-tuned (<code>demote 0.8</code>)</td><td class="num">85.0 <span class="ci">[82.7, 92.2]</span></td><td class="num">84.2 <span class="ci">[81.6, 89.8]</span></td><td class="num">87.8 <span class="ci">[83.7, 93.5]</span></td></tr>
+    <tr><td>TVAC v7, F1-tuned (<code>τ = −1.0</code>, no demote)</td><td class="num">84.1 <span class="ci">[81.7, 89.0]</span></td><td class="num">84.0 <span class="ci">[79.7, 88.6]</span></td><td class="num">86.1 <span class="ci">[82.2, 90.7]</span></td></tr>
     <tr><td>TVAC v6 (previous, no demote)</td><td class="num">83.8 <span class="ci">[81.4, 88.8]</span></td><td class="num">84.1 <span class="ci">[79.2, 87.3]</span></td><td class="num">85.5 <span class="ci">[80.7, 89.0]</span></td></tr>
     <tr><td>TVAC kiwi-fix (older)</td><td class="num">81.3 <span class="ci">[78.8, 87.1]</span></td><td class="num">82.6 <span class="ci">[79.3, 88.4]</span></td><td class="num">83.6 <span class="ci">[79.3, 87.0]</span></td></tr>
     <tr><td>Cacophony server-v1.2, top class</td><td class="num">71.6 <span class="ci">[65.1, 76.4]</span></td><td class="num">86.9 <span class="ci">[80.4, 88.9]</span></td><td class="num">58.5 <span class="ci">[54.8, 61.4]</span></td></tr>
@@ -152,7 +154,8 @@ followed by two fine-tuning epochs. The 17 classes are Cacophony's 16 plus insec
 <div class="table-wrap"><table>
   <thead><tr><th>precision / recall / F1</th><th class="num">all</th><th class="num">Lepton 3.5</th><th class="num">Lepton 3</th></tr></thead>
   <tbody>
-    <tr class="ours"><td>TVAC v7</td><td class="num">80.1 / 85.0 / 82.0</td><td class="num">80.3 / 84.2 / 81.8</td><td class="num">86.0 / 87.8 / 86.2</td></tr>
+    <tr class="ours"><td>TVAC v7, F1-tuned (<code>τ = −1.0</code>, no demote)</td><td class="num">85.2 / 84.1 / 83.9</td><td class="num">85.9 / 84.0 / 83.5</td><td class="num">89.2 / 86.1 / 86.6</td></tr>
+    <tr><td>TVAC v7, recall-tuned (<code>demote 0.8</code>)</td><td class="num">80.1 / 85.0 / 82.0</td><td class="num">80.3 / 84.2 / 81.8</td><td class="num">86.0 / 87.8 / 86.2</td></tr>
     <tr><td>TVAC v6 (no demote)</td><td class="num">78.3 / 83.8 / 80.0</td><td class="num">81.5 / 84.1 / 80.5</td><td class="num">84.6 / 85.5 / 83.8</td></tr>
     <tr><td>TVAC kiwi-fix</td><td class="num">74.5 / 81.3 / 76.8</td><td class="num">77.5 / 82.6 / 79.4</td><td class="num">77.6 / 83.6 / 79.1</td></tr>
     <tr><td>Cacophony server-v1.2, top class</td><td class="num">77.9 / 71.6 / 71.5</td><td class="num">87.8 / 86.9 / 87.2</td><td class="num">66.5 / 58.5 / 56.0</td></tr>
@@ -160,14 +163,15 @@ followed by two fine-tuning epochs. The 17 classes are Cacophony's 16 plus insec
   </tbody>
 </table></div>
 <p class="note">Precision and F1 leave out the 295 insect-labelled held-out tracks, as Cacophony's 16-class table does
-(14,739 tracks); a class never called scores precision 0. Without demotion, v7 scores 76.7 / 84.5 / 78.9 overall
-(77.5 / 85.4 / 79.4 on Lepton 3.5, 85.0 / 86.1 / 84.5 on Lepton 3); with <code>demote 0.8</code>, v6 scores
-80.6 / 83.9 / 81.8 (82.1 Lepton 3.5 F1, 84.8 Lepton 3 F1).</p>
+(14,739 tracks); a class never called scores precision 0. Under recall tuning without demotion, v7 scores
+76.7 / 84.5 / 78.9 overall (77.5 / 85.4 / 79.4 on Lepton 3.5, 85.0 / 86.1 / 84.5 on Lepton 3); with
+<code>demote 0.8</code>, v6 scores 80.6 / 83.9 / 81.8. Switching v7 from recall tuning to <code>--objective f1</code>
+adds +1.9 [+0.4, +4.8] track F1 and +2.8 [+0.4, +6.1] clip F1 (80.6 → 83.4; 98.3% empty clips reported empty).</p>
 <figure>
-  <a href="assets/scoreboard_precision_recall_f1.webp"><img src="assets/scoreboard_precision_recall_f1.webp" alt="Dot plot of macro precision, mean recall and macro F1 with 95% intervals for v7, v6, kiwi-fix and Cacophony server-v1.2 (top class and deployed), for all tracks, Lepton 3.5 and Lepton 3." loading="lazy"></a>
-  <figcaption>The same numbers with their 95% camera-bootstrap intervals (select to enlarge). v7 leads on recall and F1 overall
-  and on Lepton 3. On Lepton 3.5 Cacophony's top class is ahead, though the interval includes no difference. The
-  deployed setting has the highest precision overall and on Lepton 3.5, at the lowest recall.</figcaption>
+  <a href="assets/scoreboard_precision_recall_f1.webp"><img src="assets/scoreboard_precision_recall_f1.webp" alt="Dot plot of macro precision, mean recall and macro F1 with 95% intervals for v7 (F1-tuned and recall-tuned), v6, kiwi-fix and Cacophony server-v1.2 (top class and deployed), for all tracks, Lepton 3.5 and Lepton 3." loading="lazy"></a>
+  <figcaption>The same numbers with their 95% camera-bootstrap intervals (select to enlarge). F1-tuned v7 leads overall
+  on precision (85.2) and F1 (83.9) and leads on Lepton 3. On Lepton 3.5 Cacophony's top class is ahead, though the
+  interval includes no difference.</figcaption>
 </figure>
 
 <h2>What v7 sees</h2>
@@ -290,10 +294,10 @@ top class.</p>
   <li><b>Deer and sheep.</b> v7 reaches 45 deer recall (up from 37 in v6) and sits at 37 on sheep, on 38 and 54
   held-out tracks. 21 of the 21 missed deer are called sheep, and 22 of the 34 missed sheep are called deer. Nearly all
   held-out deer are on Lepton 3.5 and nearly all sheep on Lepton 3.</li>
-  <li><b>Over-calling rare classes.</b> With dev-tuned demotion on wallaby and penguin, v7 brings their over-calling
-  down to 1.1 and 1.3 times their true counts (from 1.7 and 2.8 without demotion), while kiwi stays at 1.3× aiming at
-  mean recall. 40% of its wrong penguin calls and 60% of its wrong kiwi calls are on tracks tagged plain bird, mostly
-  at location-less cameras, so some may be label granularity rather than model error.</li>
+  <li><b>Over-calling rare classes.</b> With recall tuning, v7 relies on rare-class demotion (<code>demote 0.8</code>) to hold
+  wallaby and penguin to 1.1× and 1.3× their true counts. Switching to <code>--objective f1 --no-demote</code>
+  (<code>τ = −1.0</code>) lifts false-positive to 96.8 P / 96.6 R and kiwi precision from 73 to 88 (1.09×), leaving
+  only kiwi, wallaby (1.29×) and penguin (1.44×) mildly above 1×.</li>
 </ul>
 <figure>
   <a href="assets/location_less_cameras.webp"><img src="assets/location_less_cameras.webp" alt="Bar chart along clip ID of tracks only Cacophony gets right minus tracks only v6 gets right, per location-less Lepton 3.5 camera batch, above a histogram of training and held-out tracks without a location." loading="lazy"></a>
@@ -302,9 +306,10 @@ top class.</p>
   location-less tracks are (all Lepton 3) against the held-out Lepton 3.5 tracks above.</figcaption>
 </figure>
 <figure>
-  <a href="assets/per_class_lepton35.webp"><img src="assets/per_class_lepton35.webp" alt="Per-class dumbbell chart of precision, recall and calls per true track for v7, v6 and Cacophony's top class on Lepton 3.5." loading="lazy"></a>
-  <figcaption>Lepton 3.5, per class: precision, recall, and how often each class is called per true track for v7, v6
-  and Cacophony's top class (right of the dashed line is over-calling).</figcaption>
+  <a href="assets/per_class_lepton35.webp"><img src="assets/per_class_lepton35.webp" alt="Per-class dumbbell chart of precision, recall and calls per true track for F1-tuned v7, v6 and Cacophony's top class on Lepton 3.5." loading="lazy"></a>
+  <figcaption>Lepton 3.5, per class: precision, recall, and how often each class is called per true track for F1-tuned
+  v7 (<code>τ = −1.0</code>, no demote), v6 and Cacophony's top class (right of the dashed line is
+  over-calling).</figcaption>
 </figure>
 
 <h2 id="protocol">How it is scored</h2>

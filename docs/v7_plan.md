@@ -112,7 +112,7 @@ done
 uv run python scripts/ensemble.py \
   --runs runs/v7_s0 runs/v7_s1 runs/v7_s2 --checkpoint ft2 --out runs/v7_ens
 uv run python scripts/evaluate.py --run runs/v7_ens --checkpoint ft2 --no-physics \
-  --tune-on dev --score-dev --score-heldout
+  --tune-on dev --score-dev --score-heldout --objective f1 --no-demote
 uv run python scripts/compare.py runs/v6/ft2_preds.parquet runs/v7_ens/ft2_preds.parquet \
   --split cacophony-heldout --clips
 ```
@@ -133,9 +133,10 @@ Because Stage 2 was deferred until the planned multi-seed / expanded-data run, `
 | `v7_s0` (`ft2`) | `cacophony-dev` R / F1 | `cacophony-heldout` all R / P / F1 | Lepton 3.5 R / P / F1 | Lepton 3 R / P / F1 |
 |---|---:|---:|---:|---:|
 | Raw model alone (argmax) | 81.7 / 74.9 | 83.4 / 78.9 / 80.3 | — | — |
-| Post-processed (`--no-demote`) | 87.1 / 77.2 | 84.5 / 76.7 / 78.9 | 85.4 / 77.5 / 79.4 | 86.1 / 85.0 / 84.5 |
-| Post-processed (`demote 0.8`) | 85.6 / 78.6 | **85.0** / **80.1** / **82.0** | 84.2 / 80.3 / 81.8 | **87.8** / **86.0** / **86.2** |
+| Post-processed (`recall`, `--no-demote`) | 87.1 / 77.2 | 84.5 / 76.7 / 78.9 | 85.4 / 77.5 / 79.4 | 86.1 / 85.0 / 84.5 |
+| Post-processed (`recall`, `demote 0.8`) | 85.6 / 78.6 | **85.0** / 80.1 / 82.0 | 84.2 / 80.3 / 81.8 | **87.8** / 86.0 / 86.2 |
+| Post-processed (`--objective f1`, `--no-demote`, `τ = −1.0`) | 85.3 / **80.6** | 84.1 / **85.2** / **83.9** | 84.0 / **85.9** / **83.5** | 86.1 / **89.2** / **86.6** |
 
 Notes:
 - **Stage 1 gate cleared:** On `cacophony-dev`, `v7_s0` improved over `v6` on both `ft2` dev recall (`85.8 → 87.1` without demote) and Lepton 3.5 small/difficult classes (held-out `mustelid` `67 → 73`, `deer` `37 → 45`).
-- **vs. Adoption bar:** Single-seed `v7_s0` moves held-out recall (`83.8 → 84.5` like-for-like without demotion; `83.9 → 85.0` with `demote 0.8`) and raw model recall (`81.8 → 83.4`), while macro-F1 reaches `82.0` (`81.8` on Lepton 3.5 vs `82.1` for demoted `v6`). Seeds 1 and 2 (`v7_s1`, `v7_s2` → `v7_ens`) remain to be run before testing the 3-seed ensemble adoption bar.
+- **vs. Adoption bar:** Single-seed `v7_s0` raises raw model recall (`81.8 → 83.4`), recall-tuned held-out recall (`83.8 → 84.5` without demotion; `83.9 → 85.0` with `demote 0.8`), and under `--objective f1 --no-demote` (`τ = −1.0`, restoring the class prior lost to logit-adjusted training) lifts held-out macro-F1 to **`83.9`** (**`+1.9 [+0.4, +4.8]`** over recall-tuned `v7_s0`, with Lepton 3.5 macro-F1 `83.5` vs `v6`'s `80.5` / `82.1`). Seeds 1 and 2 (`v7_s1`, `v7_s2` → `v7_ens`) remain to be run on the larger dataset before final multi-seed evaluation.

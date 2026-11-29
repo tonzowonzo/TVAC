@@ -159,7 +159,8 @@ that have held-out tracks), 300 times.
 | v3 ft1 | 81.9 [79.0, 87.8] | 82.6 [80.1, 88.3] | 82.6 [77.6, 86.3] |
 | v6 ft1 | **84.7** [82.6, 88.6] | **85.8** [82.6, 89.5] | 83.6 [79.9, 87.4] |
 | v6 (ft2) | 83.8 [81.4, 88.8] | 84.1 [79.2, 87.3] | 85.5 [80.7, 89.0] |
-| **v7** (ft2, no demote) | 84.5 [82.5, 91.7] | 85.4 [81.8, 89.5] | **86.1** [82.5, 92.0] |
+| **v7** (ft2, recall, no demote) | 84.5 [82.5, 91.7] | 85.4 [81.8, 89.5] | **86.1** [82.5, 92.0] |
+| **v7** (ft2, `--objective f1`) | 84.1 [81.7, 89.0] | 84.0 [79.7, 88.6] | **86.1** [82.2, 90.7] |
 | server-v1.2 | 63.1 [56.8, 68.3] | 79.9 [74.1, 82.6] | 49.9 [46.0, 52.7] |
 | server-v1.2, argmax | 71.6 [65.1, 76.4] | **86.9** [80.4, 88.9] | 58.5 [54.8, 61.4] |
 | v6 − kiwi-fix | +2.4 [+0.3, +3.6] | +1.5 [−4.3, +3.5] | +1.8 [−0.2, +4.1] |
@@ -197,8 +198,9 @@ the insect tracks (left out of the 16-class table, so 14,739 tracks); a class ne
 | precision / recall / F1 | all | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
 | kiwi-fix | 74.5 / 81.3 / 76.8 | 77.5 / 82.6 / 79.4 | 77.6 / 83.6 / 79.1 |
-| **v6** (ft2, no demote) | 78.3 / 83.8 / **80.0** | 81.5 / 84.1 / 80.5 | 84.6 / 85.5 / 83.8 |
-| **v7** (ft2, no demote) | 76.7 / 84.5 / 78.9 | 77.5 / 85.4 / 79.4 | 85.0 / 86.1 / **84.5** |
+| **v6** (ft2, no demote) | 78.3 / 83.8 / 80.0 | 81.5 / 84.1 / 80.5 | 84.6 / 85.5 / 83.8 |
+| **v7** (ft2, recall, no demote) | 76.7 / 84.5 / 78.9 | 77.5 / 85.4 / 79.4 | 85.0 / **86.1** / 84.5 |
+| **v7** (ft2, `--objective f1`, no demote) | **85.2** / 84.1 / **83.9** | 85.9 / 84.0 / 83.5 | **89.2** / **86.1** / **86.6** |
 | server-v1.2 | 84.9 / 63.1 / 69.0 | 93.4 / 79.9 / 85.7 | 69.9 / 49.9 / 52.7 |
 | server-v1.2, argmax | 77.9 / 71.6 / 71.5 | 87.8 / 86.9 / **87.2** | 66.5 / 58.5 / 56.0 |
 
@@ -236,9 +238,19 @@ to 74 (97 recall):
 | with `demote 0.8` (P / R / F1) | all | Lepton 3.5 | Lepton 3 |
 |---|---|---|---|
 | v6 (ft2) | 80.6 / 83.9 / 81.8 | — / — / 82.1 | — / — / 84.8 |
-| **v7** (ft2, single seed `s0`) | 80.1 / **85.0** / **82.0** | 80.3 / 84.2 / 81.8 | **86.0** / **87.8** / **86.2** |
+| **v7** (ft2, recall, `demote 0.8`) | 80.1 / **85.0** / 82.0 | 80.3 / 84.2 / 81.8 | 86.0 / **87.8** / 86.2 |
+| **v7** (ft2, `--objective f1`, no demote) | **85.2** / 84.1 / **83.9** | **85.9** / 84.0 / **83.5** | **89.2** / 86.1 / **86.6** |
 
-The `--no-demote` tables above keep the pre-demotion
+Allowing negative `τ` in `evaluate.py --objective f1` (`τ ∈ [-1.5, 1.5]`) resolves the macro-F1 over-calling gap on
+logit-adjusted models without class-specific demotion: on `v7`, `cacophony-dev` picks `τ = −1.0, trust = 0.8,
+demote = 0.0`, which leaves confident tracks (`own ≥ 0.8`) alone while restoring the training class prior (`logp +
+log prior`) on uncertain tracks. Against recall-tuned `v7` (`demote 0.8`), `--objective f1` adds **+1.9 [+0.4, +4.8]**
+macro-F1 overall (`−0.9 [−4.8, +0.3]` recall), `+2.8 [+0.4, +6.1]` clip F1 (`80.6 → 83.4`, `98.3%` empty reported
+empty) and `+3.7 [+1.3, +7.3]` visit F1 (`81.0 → 84.7`), raising kiwi precision from 73 to 88 (`96` recall), deer from
+25 to 76 (`42` recall) and false-positive to `96.8 P / 96.6 R` (`1.00×`). A global species-report abstain threshold at
+posterior confidence `< 0.80` on top of `--objective f1` marks `6.0%` of Lepton 3.5 tracks unidentified and lifts
+Lepton 3.5 track precision to `89.7` at `79.9` recall (matching `server-v1.2` deployed's `79.9` recall, `93.4` precision;
+[experiments.md](experiments.md), section 12). The `--no-demote` tables above keep the pre-demotion
 protocol (`test_parity` pins v2 and B so). A per-camera re-estimation of the class mix (Saerens EM over a camera's own
 probabilities) was tried alongside and is not shipped: tuned on dev it picked a strength that cost 3.1 points of
 Lepton 3.5 recall for no established F1 gain.
@@ -251,12 +263,13 @@ in the column (10 classes, 5 on Lepton 3; false-positive included), and clip F1 
 
 | F1 | both sensors | Lepton 3.5 | Lepton 3 | clips, Lepton 3.5 | clips, Lepton 3 |
 |---|---:|---:|---:|---:|---:|
-| kiwi-fix | 86.2 | 89.7 | 80.2 | **92.0** | 80.6 |
+| kiwi-fix | 86.2 | 89.7 | 80.2 | 92.0 | 80.6 |
 | v3 ft1 | 86.1 | 88.5 | 82.5 | 89.1 | 80.2 |
 | v6 ft1 | 88.3 | 90.2 | 89.0 | 90.6 | 85.2 |
-| v6 (ft2) | **88.8** | 90.4 | 88.9 | 91.5 | 88.6 |
-| v7 (ft2, no demote) | 88.6 | 90.9 | 90.6 | 90.7 | **92.3** |
-| **v7** (ft2, demote 0.8) | 88.7 | **91.2** | **90.7** | 91.4 | 84.0 |
+| v6 (ft2) | 88.8 | 90.4 | 88.9 | 91.5 | 88.6 |
+| v7 (ft2, recall, no demote) | 88.6 | 90.9 | 90.6 | 90.7 | **92.3** |
+| v7 (ft2, recall, demote 0.8) | 88.7 | 91.2 | **90.7** | 91.4 | 84.0 |
+| **v7** (ft2, `--objective f1`, no demote) | **91.4** | **92.1** | 88.5 | **92.6** | 88.8 |
 | server-v1.2 | 78.5 | 85.2 | 55.4 | 88.2 | 43.8 |
 | server-v1.2, argmax | 77.6 | 85.0 | 60.5 | 87.1 | 47.9 |
 

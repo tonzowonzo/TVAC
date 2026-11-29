@@ -171,10 +171,10 @@ def _save_webp(fig: plt.Figure, out_path: pathlib.Path) -> None:
     tmp_png.unlink()
 
 
-def _v7_heldout_stats(
-    run_dir: pathlib.Path,
+def _subset_stats(
+    run_dir: pathlib.Path, preds_name: str = "ft2_preds.parquet"
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    preds = pd.read_parquet(run_dir / "ft2_preds.parquet")
+    preds = pd.read_parquet(run_dir / preds_name)
     phys = pd.read_parquet(run_dir / "physics.parquet")
     sub = preds[
         (preds["split"] == "cacophony-heldout") & (preds["label"] >= 0)
@@ -253,18 +253,22 @@ def _v7_heldout_stats(
     return subsets, l35_per_class
 
 
-def _plot_scoreboard(v7_subs: dict[str, Any], out_path: pathlib.Path) -> None:
-    series = [
-        ("v7 (ours)", "#1d63b8", v7_subs),
-        *(
-            (
-                b["label"],
-                b["color"],
-                {k: b[k] for k in ("all", "lepton35", "lepton3")},
-            )
-            for b in SCOREBOARD_BASELINES.values()
-        ),
-    ]
+def _plot_scoreboard(
+    v7_f1_subs: dict[str, Any],
+    v7_rec_subs: dict[str, Any] | None,
+    out_path: pathlib.Path,
+) -> None:
+    series = [("v7, F1-tuned (τ = −1.0, no demote)", "#1d63b8", v7_f1_subs)]
+    if v7_rec_subs is not None:
+        series.append(("v7, recall-tuned (demote 0.8)", "#2e8b57", v7_rec_subs))
+    series.extend(
+        (
+            b["label"],
+            b["color"],
+            {k: b[k] for k in ("all", "lepton35", "lepton3")},
+        )
+        for b in SCOREBOARD_BASELINES.values()
+    )
     cols = (
         ("all", "All tracks  (14,739 tracks, 16 classes)"),
         ("lepton35", "Lepton 3.5  (8,513 tracks, 14 classes)"),
@@ -275,9 +279,10 @@ def _plot_scoreboard(v7_subs: dict[str, Any], out_path: pathlib.Path) -> None:
         ("recall", "mean recall"),
         ("f1", "macro F1"),
     )
-    fig, axes = plt.subplots(3, 3, figsize=(12.5, 7.0), sharex=True)
+    n_series = len(series)
+    fig, axes = plt.subplots(3, 3, figsize=(12.5, 7.6), sharex=True)
     fig.patch.set_facecolor(PAPER)
-    y_pos = [4, 3, 2, 1, 0]
+    y_pos = list(range(n_series - 1, -1, -1))
     for r_idx, (m_key, row_label) in enumerate(rows):
         for c_idx, (c_key, col_title) in enumerate(cols):
             ax = axes[r_idx, c_idx]
@@ -295,16 +300,16 @@ def _plot_scoreboard(v7_subs: dict[str, Any], out_path: pathlib.Path) -> None:
             for (_, color, data), y in zip(series, y_pos, strict=True):
                 val, lo, hi = data[c_key][m_key]
                 ax.plot([lo, hi], [y, y], color=color, lw=2.3, alpha=0.72)
-                ax.scatter([val], [y], color=color, s=48, zorder=3)
+                ax.scatter([val], [y], color=color, s=46, zorder=3)
                 ax.text(
                     hi + 1.1,
                     y,
                     f"{val:.1f}",
                     va="center",
-                    fontsize=8.8,
+                    fontsize=8.6,
                     color="#2a2926",
                 )
-            ax.set_ylim(-0.7, 4.7)
+            ax.set_ylim(-0.7, n_series - 0.3)
             if r_idx == 2:
                 ax.set_xlabel(
                     "score (%), whisker = 95% camera bootstrap", fontsize=9
@@ -319,14 +324,14 @@ def _plot_scoreboard(v7_subs: dict[str, Any], out_path: pathlib.Path) -> None:
         loc="lower center",
         ncol=3,
         frameon=False,
-        fontsize=9.2,
-        bbox_to_anchor=(0.5, -0.04),
+        fontsize=9.0,
+        bbox_to_anchor=(0.5, -0.045),
     )
     fig.text(
         0.055,
         0.985,
-        "Held-out half of Cacophony's test split: v7 leads on recall and F1 "
-        "overall and on Lepton 3; behind on Lepton 3.5, not established",
+        "Held-out half of Cacophony's test split: v7 leads overall and on "
+        "Lepton 3; prior restoration lifts F1 to 83.9",
         fontsize=12.0,
         fontweight="bold",
         color="#1d1c1a",
@@ -335,9 +340,8 @@ def _plot_scoreboard(v7_subs: dict[str, Any], out_path: pathlib.Path) -> None:
         0.055,
         0.955,
         "Mean over classes with ≥10 tracks in the column; precision and F1 "
-        "leave out insect-labelled tracks. v7 uses dev-tuned wallaby/penguin "
-        "demotion (v6 shown without; v6 with demotion: 80.6 P / 83.9 R / "
-        "81.8 F1).",
+        "leave out insect-labelled tracks. --objective f1 (τ = −1.0, no "
+        "demote) adds +1.9 [+0.4, +4.8] F1 over recall-tuned v7.",
         fontsize=8.6,
         color="#55534e",
     )
@@ -406,8 +410,9 @@ def _plot_per_class_l35(
             lw=0,
             markersize=7,
             label=(
-                f"v7 (ours): P {v7_l35['precision'][0]:.1f}, "
-                f"R {v7_l35['recall'][0]:.1f}, F1 {v7_l35['f1'][0]:.1f}"
+                f"v7, F1-tuned (τ = −1.0, no demote): "
+                f"P {v7_l35['precision'][0]:.1f}, R {v7_l35['recall'][0]:.1f}, "
+                f"F1 {v7_l35['f1'][0]:.1f}"
             ),
         ),
         plt.Line2D(
@@ -601,16 +606,28 @@ def main() -> None:
         "--assets", type=pathlib.Path, default=pathlib.Path("docs/assets")
     )
     ap.add_argument("--device", default=device_lib.default())
+    ap.add_argument("--no-showcase", action="store_true")
     args = ap.parse_args()
 
-    v7_subs, v7_l35_rows = _v7_heldout_stats(args.run)
+    v7_subs, v7_l35_rows = _subset_stats(args.run, "ft2_preds.parquet")
+    recall_path = args.run / "ft2_recall_preds.parquet"
+    v7_rec_subs = (
+        _subset_stats(args.run, "ft2_recall_preds.parquet")[0]
+        if recall_path.is_file()
+        else None
+    )
     _plot_scoreboard(
-        v7_subs, args.assets / "scoreboard_precision_recall_f1.webp"
+        v7_subs,
+        v7_rec_subs,
+        args.assets / "scoreboard_precision_recall_f1.webp",
     )
     _plot_per_class_l35(
         v7_subs, v7_l35_rows, args.assets / "per_class_lepton35.webp"
     )
-    _render_showcase_to_assets(args.run, args.hdf_dir, args.assets, args.device)
+    if not args.no_showcase:
+        _render_showcase_to_assets(
+            args.run, args.hdf_dir, args.assets, args.device
+        )
     print(f"updated assets in {args.assets}")
 
 

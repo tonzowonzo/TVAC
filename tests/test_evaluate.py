@@ -735,3 +735,48 @@ def test_physics_model_without_physics_is_an_error(tmp_path, capsys):
         _run(tmp_path), capsys, "--no-physics", "--physics-model", "tuned"
     )
     assert "no effect" in err
+
+
+def test_objective_f1_passes_through_and_params_from_checks_it(
+    tmp_path, monkeypatch, capsys
+):
+    from tvac.fusion import fuse
+
+    seen = {}
+    orig_tune = fuse.tune
+
+    def spy(*args, **kwargs):
+        seen["objective"] = kwargs.get("objective")
+        return orig_tune(*args, **kwargs)
+
+    monkeypatch.setattr(fuse, "tune", spy)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    validated, final = (
+        _run(tmp_path / "a", "hdf5"),
+        _run(tmp_path / "b", "hdf5", val_none=True),
+    )
+    out = _evaluate(validated, "--no-physics", "--objective", "f1")
+    assert seen["objective"] == "f1"
+    assert out["conventions"]["objective"] == "f1"
+
+    donor = str(validated / "ft1_scores.json")
+    err = _refused(final, capsys, "--no-physics", "--params-from", donor)
+    assert "--objective f1" in err
+    reused = _evaluate(
+        final, "--no-physics", "--objective", "f1", "--params-from", donor
+    )
+    assert reused["conventions"]["objective"] == "f1"
+
+    old = json.loads((validated / "ft1_scores.json").read_text())
+    del old["conventions"]["objective"]
+    (validated / "legacy.json").write_text(json.dumps(old))
+    assert (
+        _evaluate(
+            final,
+            "--no-physics",
+            "--params-from",
+            str(validated / "legacy.json"),
+        )["conventions"]["objective"]
+        == "recall"
+    )

@@ -24,6 +24,13 @@ W_GRID = tuple(np.linspace(0.5, 1.0, 6))
 CLIP_GRID = (0.0, 0.5, 1.0, 2.0)
 VISIT_GRID = (0.0, 0.5, 1.0)
 TAU_GRID = tuple(np.arange(0, 1.51, 0.1))
+F1_TAU_GRID = tuple(
+    sorted(
+        (round(float(v), 2) for v in np.arange(-1.5, 1.51, 0.1)),
+        key=lambda v: (abs(v), v),
+    )
+)
+OBJECTIVES = ("recall", "f1")
 TRUST_GRID = (2.0, 0.95, 0.9, 0.8, 0.7)
 DEMOTE_GRID = (0.0, 0.6, 0.7, 0.8)
 # Rare classes the model over-calls at low confidence.
@@ -163,8 +170,9 @@ def tune(
     insect_class: int | None = None,
     demoted: Sequence[int] = (),
     demote_grid: tuple[float, ...] = DEMOTE_GRID,
+    objective: str = "recall",
 ) -> FusionParams:
-    """Grid-searches the settings: recall first, then macro F1 for `demote`.
+    """Grid-searches fusion, pooling, prior correction and optional demotion.
 
     Args:
         labels: Class indices of the tuning tracks (validation or dev).
@@ -177,32 +185,48 @@ def tune(
             `classes` is None).
         w_grid: Fusion weights to try; (1.0,) uses V-JEPA alone.
         trust_grid: Confidence gates to try; (2.0,) keeps the gate off.
-        classes: Classes to average recall over.
-        insect_class: If given, insect calls are scored as false-positive.
+        classes: Classes to average the metric over.
+        insect_class: If given, insect calls are scored as false-positive (and
+            insect-labelled tracks are excluded from macro-F1).
         demoted: Class indices `demote` applies to; empty leaves it 0.
         demote_grid: Demotion thresholds to try; (0.0,) keeps it off.
+        objective: `"recall"` (mean per-class recall, `TAU_GRID >= 0`) or
+            `"f1"` (macro F1, `F1_TAU_GRID` allowing negative `τ` to restore the
+            class prior on logit-adjusted models).
 
     Returns:
         The best settings. (w, b1, b2) are chosen at τ = 0 with the best gate
         for each, ties to the largest, except that b2 stays 0 when no track
         has a time `t`; then τ and `trust` are chosen together, ties to the
         first `trust_grid` entry (the gate off, by default) and the smallest
-        τ; then `demote` for macro F1 over the tracks not labelled
-        `insect_class`, ties to the first `demote_grid` entry.
+        `|τ|` (negative first on ties under `"f1"`); then `demote` for macro F1
+        over the tracks not labelled `insect_class`, ties to the first
+        `demote_grid` entry.
 
     Raises:
-        ValueError: If no tuning class can be scored.
+        ValueError: If `objective` is unknown or no tuning class can be scored.
     """
+    if objective not in OBJECTIVES:
+        raise ValueError(
+            f"unknown objective {objective!r}; expected one of {OBJECTIVES}"
+        )
 
     def folded(pred: np.ndarray) -> np.ndarray:
         if insect_class is not None:
             pred = metrics.fold_insect(pred, insect_class, fp_class)
         return pred
 
+    scored = labels != insect_class if insect_class is not None else slice(None)
+
     def score(pred: np.ndarray) -> float:
-        return metrics.mean_recall(
-            labels, folded(pred), classes=classes, min_n=min_tracks
-        )
+        fp_pred = folded(pred)
+        if objective == "recall":
+            return metrics.mean_recall(
+                labels, fp_pred, classes=classes, min_n=min_tracks
+            )
+        return metrics.macro_scores(
+            labels[scored], fp_pred[scored], classes=classes, min_n=min_tracks
+        )[2]
 
     timed = np.isfinite(tracks["t"].to_numpy(dtype=float)).any()
     visit_grid = VISIT_GRID if timed else (0.0,)
@@ -231,16 +255,16 @@ def tune(
                     best, best_score, best_logp, best_own = p, s, logp, own
     if best is None:
         raise ValueError(f"no tuning class has at least {min_tracks} tracks")
-    tau, trust, joint = TAU_GRID[0], trust_grid[0], -1.0
+    tau_grid = TAU_GRID if objective == "recall" else F1_TAU_GRID
+    tau, trust, joint = tau_grid[0], trust_grid[0], -1.0
     for t in trust_grid:
-        for tau_k in TAU_GRID:
+        for tau_k in tau_grid:
             pooled = (best_logp - tau_k * prior).argmax(1)
             s = score(_gate(pooled, best_own, float(t)))
             if s > joint:
                 tau, trust, joint = float(tau_k), float(t), s
     best = dataclasses.replace(best, tau=tau, trust=trust)
     chosen, f1_best = best, -1.0
-    scored = labels != insect_class if insect_class is not None else slice(None)
     gated = _gate((best_logp - tau * prior).argmax(1), best_own, trust)
     for d in demote_grid if demoted else (0.0,):
         pred = folded(_demote(gated, best_own, float(d), demoted))
