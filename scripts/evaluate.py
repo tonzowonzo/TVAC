@@ -124,6 +124,14 @@ def main() -> None:
         help="leave low-confidence wallaby and penguin calls alone (the "
         "published protocol)",
     )
+    ap.add_argument(
+        "--objective",
+        choices=list(fuse.OBJECTIVES),
+        default="recall",
+        help="metric to tune fusion, pooling and prior correction for: "
+        "mean recall (τ ≥ 0, default) or macro-F1 (τ ∈ [-1.5, 1.5], allowing "
+        "negative τ to restore the prior on logit-adjusted models)",
+    )
     args = ap.parse_args()
     if args.params_from and args.tune_on == "dev":
         ap.error("--params-from and --tune-on dev both set the settings")
@@ -275,6 +283,12 @@ def main() -> None:
                 f"{args.params_from} demotes low-confidence calls (demote "
                 f"{donor_params.demote}); --no-demote cannot turn it off"
             )
+        donor_obj = donor_conv.get("objective", "recall")
+        if donor_obj != args.objective:
+            ap.error(
+                f"{args.params_from} was tuned with --objective {donor_obj}; "
+                "pass the same setting"
+            )
         demoted_names = tuple(donor_conv.get("demoted", demoted_names))
     demoted = [classes.CLASSES.index(c) for c in demoted_names]
     if (
@@ -360,6 +374,7 @@ def main() -> None:
             w_grid=w_grid,
             trust_grid=(2.0,) if args.no_trust else fuse.TRUST_GRID,
             demoted=demoted,
+            objective=args.objective,
             **(
                 dict(
                     classes=list(protocol.CACOPHONY),
@@ -537,6 +552,11 @@ def main() -> None:
                     if args.params_from
                     else None,
                     tuned_on=tuned_on,
+                    objective=(
+                        donor_conv.get("objective", "recall")
+                        if donor_conv is not None
+                        else args.objective
+                    ),
                 ),
             ),
             indent=1,

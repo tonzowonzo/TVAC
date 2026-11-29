@@ -53,22 +53,22 @@ the other:
 | Cacophony pi-v1.1, argmax | 75.0 | 82.1 | 70.5 |
 | TVAC kiwi-fix | 81.3 | 82.6 | 83.6 |
 | TVAC v6 | 83.8 | 84.1 | 85.5 |
-| **TVAC v7** | **85.0** | 84.2 | **87.8** |
+| TVAC v7, F1-tuned (`--objective f1`, no demote) | 84.1 | 84.0 | 86.1 |
+| **TVAC v7** (recall-tuned, `demote 0.8`) | **85.0** | 84.2 | **87.8** |
 
-The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. TVAC v7 uses
-`evaluate.py`'s dev-tuned rare-class demotion (`demote 0.8` on wallaby and penguin); without demotion, v7 scores
-84.5 overall (85.4 on Lepton 3.5, 86.1 on Lepton 3), while v6 with `demote 0.8` scores 83.9 (81.8 macro-F1). On
-Lepton 3.5, the sensor server-v1.2 is built for, server-v1.2's argmax leads v7 by 2.7 points and v6 by 2.8 (neither
-established), mostly on deer, hedgehog and dog at location-less cameras; on the classes both Lepton 3.5 subsets
-share, TVAC leads at named sites. On macro-F1, which also counts false calls, v7 reaches **82.0** overall (81.8 on
-Lepton 3.5, **86.2** on Lepton 3; 78.9 / 79.4 / 84.5 without demotion), ahead of v6 (80.0 without demotion, 81.8
-with) and server-v1.2's argmax (71.5 overall, 56.0 on Lepton 3), though behind server-v1.2's argmax on Lepton 3.5
-(87.2, not established): aiming at mean recall, TVAC still over-calls kiwi and (before demotion) wallaby and
-penguin. Their camera model pi-v1.1 trails on every sensor (+2.0 [+1.1, +8.6] on Lepton 3.5 for v6 against its argmax,
-+5.9 [+5.1, +12.8] as deployed; v7 is at 84.2), and their yolo-v1.0 tracking detector, scored as a classifier on its
-own coarse classes, is well behind overall (90.2 for v7 and 88.7 for v6 vs 62.2). The details, precision, protocol
-comparisons and intervals are in
-[docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split) and
+The sensor columns average the 14 classes with at least 10 held-out tracks on that sensor. Two operating points come
+from the same `v7_s0` model via `evaluate.py`: recall-tuned (`demote 0.8` on wallaby and penguin; 84.5 / 85.4 / 86.1
+without demotion) and F1-tuned (`--objective f1 --no-demote`), which lets the prior knob go negative (`τ = −1.0`) to
+undo the logit-adjusted prior boost on uncertain tracks without any class-specific demotion rule. With
+`--objective f1`, v7 reaches **83.9** macro-F1 overall (85.2 macro precision, **83.5** Lepton 3.5 F1, **86.6**
+Lepton 3 F1; `+1.9 [+0.4, +4.8]` F1 over recall-tuned v7's 82.0), passing `server-v1.2` as deployed on overall
+precision (85.2 against 84.9) at 21 points higher recall (84.1 against 63.1). On Lepton 3.5, the sensor
+server-v1.2 is built for, server-v1.2's argmax leads in recall (+2.7 against recall-tuned v7, +2.9 against
+F1-tuned v7) and F1 (87.2 against 83.5; neither established), mostly on deer (`n=130` training tracks) and unseen
+location-less cameras; on named sites F1-tuned v7 leads (`92.1` track F1, `92.6` clip F1 on Lepton 3.5). Their
+camera model pi-v1.1 trails on every sensor, and their yolo-v1.0 detector, scored on its own coarse classes, is well
+behind overall (90.2 for v7 and 88.7 for v6 against 62.2). The details, precision, protocol comparisons and intervals
+are in [docs/results.md](docs/results.md#held-out-half-of-the-cacophony-split) and
 [its section on their other models](docs/results.md#cacophonys-other-released-models-pi-v11-and-yolo-v10).
 
 ## How it works
