@@ -85,7 +85,7 @@ class _DistillDataset(Dataset):
 
 @torch.no_grad()
 def _predict_crops(
-    model: student_lib.ThermalStudent,
+    model: student_lib.ThermalStudent | student_lib.PretrainedThermalStudent,
     crops: np.ndarray,
     rows: np.ndarray,
     phys: np.ndarray | None,
@@ -122,7 +122,21 @@ def main() -> None:
     ap.add_argument("--teacher", type=pathlib.Path, required=True)
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument(
-        "--size", choices=sorted(student_lib.PRESETS), default="nano"
+        "--arch",
+        choices=list(student_lib.ALL_ARCHS),
+        default="convnext-atto",
+        help="student architecture (default: convnext-atto, 2.1M pretrained)",
+    )
+    ap.add_argument(
+        "--no-pretrained",
+        action="store_true",
+        help="skip ImageNet weights for pretrained student architectures",
+    )
+    ap.add_argument(
+        "--backbone-lr-scale",
+        type=float,
+        default=0.15,
+        help="LR multiplier for pretrained 2D backbone weights (default: 0.15)",
     )
     ap.add_argument("--frames", type=int, default=16)
     ap.add_argument("--epochs", type=int, default=15)
@@ -174,11 +188,12 @@ def main() -> None:
         phys_tubes = phys_all[tube_rows]
         n_physics = phys_all.shape[1]
 
-    model = student_lib.ThermalStudent(
+    model = student_lib.build_student(
+        args.arch,
         len(classes.CLASSES),
-        size=args.size,
         n_physics=n_physics,
         max_frames=args.frames,
+        pretrained=not args.no_pretrained,
     ).to(dev)
     if phys_tubes is not None:
         model.set_physics_norm(torch.from_numpy(phys_tubes))
@@ -201,9 +216,27 @@ def main() -> None:
         pin_memory=dev.type == "cuda",
         drop_last=True,
     )
-    opt = torch.optim.AdamW(
-        model.parameters(), lr=args.lr, weight_decay=args.weight_decay
-    )
+    if isinstance(model, student_lib.PretrainedThermalStudent):
+        bb_params = list(model.backbone.parameters())
+        bb_ids = {id(p) for p in bb_params}
+        head_params = [p for p in model.parameters() if id(p) not in bb_ids]
+        param_groups = [
+            {
+                "params": bb_params,
+                "lr": args.lr * args.backbone_lr_scale,
+                "base_lr": args.lr * args.backbone_lr_scale,
+            },
+            {"params": head_params, "lr": args.lr, "base_lr": args.lr},
+        ]
+    else:
+        param_groups = [
+            {
+                "params": list(model.parameters()),
+                "lr": args.lr,
+                "base_lr": args.lr,
+            }
+        ]
+    opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
     total_steps = max(1, args.epochs * len(loader))
     ema = ema_lib.Ema(model.parameters(), decay=0.999)
     step = 0
@@ -213,13 +246,9 @@ def main() -> None:
         running = 0.0
         for x, ph, y, tl in loader:
             step += 1
-            lr = (
-                args.lr
-                * 0.5
-                * (1.0 + math.cos(math.pi * step / max(total_steps, 1)))
-            )
+            scale = 0.5 * (1.0 + math.cos(math.pi * step / max(total_steps, 1)))
             for pg in opt.param_groups:
-                pg["lr"] = lr
+                pg["lr"] = pg["base_lr"] * scale
             x = x.to(dev)
             ph_t = None if n_physics == 0 else ph.to(dev)
             y_t = y.to(dev)
@@ -263,7 +292,7 @@ def main() -> None:
         {
             "student": model.state_dict(),
             "ema": ema_sd,
-            "size": args.size,
+            "arch": args.arch,
             "frames": args.frames,
             "n_physics": n_physics,
         },
@@ -294,7 +323,7 @@ def main() -> None:
     )
     n_params = sum(p.numel() for p in model.parameters())
     print(
-        f"saved distilled {args.size} student ({n_params / 1e6:.2f}M params) "
+        f"saved distilled {args.arch} student ({n_params / 1e6:.2f}M params) "
         f"-> {args.out} ({len(test_rows)} test tracks scored)"
     )
 
