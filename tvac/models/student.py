@@ -85,11 +85,11 @@ class _TSMResBlock(nn.Module):
             groups=channels,
             bias=False,
         )
-        self.bn1 = nn.BatchNorm2d(channels)
+        self.bn1 = nn.GroupNorm(8, channels)
         self.pw1 = nn.Conv2d(channels, mid, kernel_size=1, bias=False)
-        self.bn2 = nn.BatchNorm2d(mid)
+        self.bn2 = nn.GroupNorm(8, mid)
         self.pw2 = nn.Conv2d(mid, channels, kernel_size=1, bias=False)
-        self.bn3 = nn.BatchNorm2d(channels)
+        self.bn3 = nn.GroupNorm(8, channels)
         self.dw_temporal = nn.Conv1d(
             channels,
             channels,
@@ -221,7 +221,7 @@ class ThermalStudent(nn.Module):
         # Stride-2 stem: 48x48 -> 24x24 (keeps 6-13 px animals crisp).
         self.stem = nn.Sequential(
             nn.Conv2d(3, c0, kernel_size=3, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(c0),
+            nn.GroupNorm(8, c0),
             nn.GELU(),
         )
         self.stage1 = nn.ModuleList(
@@ -229,7 +229,7 @@ class ThermalStudent(nn.Module):
         )
         self.down1 = nn.Sequential(
             nn.Conv2d(c0, c1, kernel_size=3, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(c1),
+            nn.GroupNorm(8, c1),
             nn.GELU(),
         )
         self.stage2 = nn.ModuleList(
@@ -237,7 +237,7 @@ class ThermalStudent(nn.Module):
         )
         self.down2 = nn.Sequential(
             nn.Conv2d(c1, c2, kernel_size=3, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(c2),
+            nn.GroupNorm(8, c2),
             nn.GELU(),
         )
         self.stage3 = nn.ModuleList(
