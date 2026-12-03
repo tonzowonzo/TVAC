@@ -97,3 +97,22 @@ def test_distill_loss_handles_labelled_unlabelled_and_mixed_batches():
         0.0, abs=1e-5
     )
     assert np.isfinite(loss_m.item())
+
+
+@pytest.mark.parametrize("arch", ["convnext-atto", "resnet18d"])
+def test_pretrained_student_offline_forward_and_factory(arch):
+    n_cls = len(classes.CLASSES)
+    n_phys = len(physics.TOKEN_COLUMNS)
+    m = student.build_student(
+        arch, n_cls, n_physics=n_phys, max_frames=16, pretrained=False
+    )
+    assert isinstance(m, student.PretrainedThermalStudent)
+    m.set_physics_norm(torch.randn(16, n_phys))
+    m.eval()
+    x = torch.randint(0, 256, (2, 16, 3, 48, 48), dtype=torch.uint8)
+    ph = torch.randn(2, n_phys)
+    ph[0, :] = float("nan")
+    logits, emb = m.forward_features(x, ph)
+    assert logits.shape == (2, n_cls)
+    assert emb.shape[0] == 2
+    assert torch.isfinite(logits).all()

@@ -18,12 +18,59 @@ Designed specifically for 48x48 thermal track tubes containing small animals
 """
 
 import dataclasses
+from typing import Any
 
+import timm
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 PHYSICS_DROPOUT = 0.2
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+@dataclasses.dataclass(frozen=True)
+class PretrainedSpec:
+    """Truncated pretrained 2D `timm` backbone preset for 2.5D distillation."""
+
+    backbone: str
+    out_index: int
+    head_dim: int
+    head_layers: int
+    head_heads: int
+    input_size: int
+
+
+PRETRAINED_PRESETS: dict[str, PretrainedSpec] = {
+    # ~2.1M params (stage 2 = stride 16, 4x4 grid at 64px; LayerNorm, Pi-ready).
+    "convnext-atto": PretrainedSpec(
+        backbone="convnext_atto",
+        out_index=2,
+        head_dim=192,
+        head_layers=1,
+        head_heads=4,
+        input_size=64,
+    ),
+    # ~7.5M params (fast CPU/GPU server student).
+    "convnext-nano": PretrainedSpec(
+        backbone="convnext_nano",
+        out_index=2,
+        head_dim=256,
+        head_layers=2,
+        head_heads=4,
+        input_size=64,
+    ),
+    # ~3.4M params (layer3 = stride 16).
+    "resnet18d": PretrainedSpec(
+        backbone="resnet18d",
+        out_index=3,
+        head_dim=192,
+        head_layers=1,
+        head_heads=4,
+        input_size=64,
+    ),
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -335,3 +382,175 @@ class ThermalStudent(nn.Module):
         """Maps `(B, T, 3, 48, 48)` crops (+ optional physics) to logits."""
         logits, _ = self.forward_features(crops, physics)
         return logits
+
+
+class PretrainedThermalStudent(nn.Module):
+    """Truncated pretrained `timm` 2D encoder + 2.5D temporal & physics head.
+
+    Truncates the backbone at stride 16 (before final stride-32 crushing) so
+    small 6-13 px thermal animals retain spatial structure, then applies
+    learned spatial attention pooling, depthwise 1D temporal mixing, and
+    dual physics fusion (FiLM + Transformer physics token).
+    """
+
+    def __init__(
+        self,
+        n_classes: int,
+        arch: str = "convnext-atto",
+        n_physics: int = 0,
+        max_frames: int = 16,
+        pretrained: bool = True,
+        physics_dropout: float = PHYSICS_DROPOUT,
+    ) -> None:
+        """Initialises the pretrained 2.5D thermal student.
+
+        Args:
+            n_classes: Number of output species classes.
+            arch: Key in `PRETRAINED_PRESETS`.
+            n_physics: Physics feature count (`0` disables physics fusion).
+            max_frames: Maximum input frame count for temporal positional bias.
+            pretrained: Load ImageNet pretrained weights for the 2D backbone.
+            physics_dropout: Probability of dropping physics token during train.
+        """
+        super().__init__()
+        if arch not in PRETRAINED_PRESETS:
+            raise ValueError(
+                f"unknown pretrained arch {arch!r}; "
+                f"choose from {sorted(PRETRAINED_PRESETS)}"
+            )
+        spec = PRETRAINED_PRESETS[arch]
+        self.arch = arch
+        self.n_classes = n_classes
+        self.n_physics = n_physics
+        self.max_frames = max_frames
+        self.input_size = spec.input_size
+
+        self.backbone = timm.create_model(
+            spec.backbone,
+            pretrained=pretrained,
+            features_only=True,
+            out_indices=(spec.out_index,),
+        )
+        feat_info: Any = self.backbone.feature_info
+        c_out = int(feat_info.channels()[0])
+        d = spec.head_dim
+        self.spatial_attn = nn.Conv2d(c_out, 1, kernel_size=1)
+        self.proj = nn.Sequential(nn.LayerNorm(c_out), nn.Linear(c_out, d))
+        self.t_pos = nn.Parameter(torch.zeros(1, max_frames, d))
+        self.dw_temporal = nn.Conv1d(d, d, kernel_size=3, padding=1, groups=d)
+        self.physics_enc = (
+            _PhysicsEncoder(n_physics, d, physics_dropout)
+            if n_physics > 0
+            else None
+        )
+        self.temporal_enc = nn.TransformerEncoder(
+            nn.TransformerEncoderLayer(
+                d,
+                spec.head_heads,
+                2 * d,
+                dropout=0.1,
+                batch_first=True,
+                norm_first=True,
+            ),
+            num_layers=spec.head_layers,
+            enable_nested_tensor=False,
+        )
+        self.query = nn.Parameter(torch.randn(1, 1, d) * 0.02)
+        self.attn = nn.MultiheadAttention(
+            d, spec.head_heads, batch_first=True, dropout=0.1
+        )
+        self.classifier = nn.Sequential(
+            nn.LayerNorm(d), nn.Dropout(0.1), nn.Linear(d, n_classes)
+        )
+        self.mean: torch.Tensor
+        self.std: torch.Tensor
+        self.register_buffer(
+            "mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
+        )
+        self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1))
+
+    def set_physics_norm(self, features: torch.Tensor) -> None:
+        """Sets robust physics standardisation statistics from training data."""
+        if self.physics_enc is not None:
+            self.physics_enc.set_norm(features)
+
+    def forward_features(
+        self,
+        crops: torch.Tensor,
+        physics: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Returns `(logits (B, C), pooled_embedding (B, D))`."""
+        if bool(self.n_physics) != (physics is not None):
+            raise ValueError(
+                "physics features must be passed exactly when n_physics > 0 "
+                f"(n_physics={self.n_physics})"
+            )
+        x = crops.float().div_(255.0) if crops.dtype == torch.uint8 else crops
+        if x.ndim == 4:
+            x = x.unsqueeze(2).expand(-1, -1, 3, -1, -1)
+        b, t, c, h, w = x.shape
+        x = x.reshape(b * t, c, h, w)
+        if h != self.input_size or w != self.input_size:
+            x = F.interpolate(
+                x,
+                size=(self.input_size, self.input_size),
+                mode="bilinear",
+                align_corners=False,
+            )
+        x = (x - self.mean) / self.std
+        feat = self.backbone(x)[0]
+        w_sp = self.spatial_attn(feat).flatten(2).softmax(dim=-1)
+        pooled = (feat.flatten(2) * w_sp).sum(dim=-1).view(b, t, -1)
+        pos = self.t_pos[:, :t, :]
+        if t > self.max_frames:
+            pos = F.interpolate(
+                self.t_pos.transpose(1, 2), size=t, mode="linear"
+            ).transpose(1, 2)
+        tok = self.proj(pooled) + pos
+        tok = tok + self.dw_temporal(tok.transpose(1, 2)).transpose(1, 2)
+        if self.physics_enc is not None and physics is not None:
+            p_tok, gamma, beta = self.physics_enc(physics)
+            tok = tok * (1.0 + gamma) + beta
+            tok = torch.cat([tok, p_tok], dim=1)
+        seq = self.temporal_enc(tok)
+        q = self.query.expand(b, -1, -1)
+        emb = self.attn(q, seq, seq, need_weights=False)[0][:, 0]
+        return self.classifier(emb), emb
+
+    def forward(
+        self,
+        crops: torch.Tensor,
+        physics: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Maps `(B, T, 3, H, W)` crops (+ optional physics) to logits."""
+        logits, _ = self.forward_features(crops, physics)
+        return logits
+
+
+ALL_ARCHS: tuple[str, ...] = tuple(sorted((*PRESETS, *PRETRAINED_PRESETS)))
+
+
+def build_student(
+    arch: str,
+    n_classes: int,
+    n_physics: int = 0,
+    max_frames: int = 16,
+    *,
+    pretrained: bool = True,
+) -> ThermalStudent | PretrainedThermalStudent:
+    """Builds a from-scratch TSM or pretrained 2.5D thermal student."""
+    if arch in PRESETS:
+        return ThermalStudent(
+            n_classes, size=arch, n_physics=n_physics, max_frames=max_frames
+        )
+    if arch in PRETRAINED_PRESETS:
+        return PretrainedThermalStudent(
+            n_classes,
+            arch=arch,
+            n_physics=n_physics,
+            max_frames=max_frames,
+            pretrained=pretrained,
+        )
+    raise ValueError(
+        f"unknown student arch {arch!r}; choose from {list(ALL_ARCHS)}"
+    )
