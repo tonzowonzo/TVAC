@@ -172,7 +172,13 @@ def track_physics(
                 os.path.join(video_dir, meta["video_filename"])
             ),
         )
-    except (av.error.FFmpegError, OSError, ValueError) as e:
+    except (
+        av.error.FFmpegError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as e:
         filtered = raw = None
         if notes is not None:
             notes.append(f"mp4: {type(e).__name__}: {e}")
@@ -197,11 +203,19 @@ def _heat(
     match = hdf5.match_track(clip.tracks, pt)
     if match is None or len(match.regions) < crops.MIN_CLEAN_FRAMES:
         return {}
+    in_range = match.regions[
+        (match.regions[:, 4] >= 0) & (match.regions[:, 4] < len(clip.thermals))
+    ]
     regions = crops.usable_regions(
         match.regions, len(clip.thermals), clip.ffc_frames
     )
     if not len(regions):
         return {}
-    return heat.track_heat_features(
+    feats = heat.track_heat_features(
         clip.thermals, regions, clip.ffc_frames, scale
     )
+    if len(in_range):
+        feats["hdf_ffc_frac"] = float(
+            np.isin(in_range[:, 4], clip.ffc_frames).mean()
+        )
+    return feats

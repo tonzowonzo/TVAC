@@ -23,7 +23,12 @@ BATCH_WINDOWS = 6
 
 
 def box_cells(
-    x1: float, y1: float, x2: float, y2: float
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    frame_h: int = FRAME_H,
+    frame_w: int = FRAME_W,
 ) -> tuple[slice, slice]:
     """Token-grid rows and columns covered by a box, at least one each.
 
@@ -35,7 +40,7 @@ def box_cells(
         stop = min(max(start + 1, math.ceil(hi * grid / frame)), grid)
         return slice(start, stop)
 
-    return span(y1, y2, FRAME_H, GRID_H), span(x1, x2, FRAME_W, GRID_W)
+    return span(y1, y2, frame_h, GRID_H), span(x1, x2, frame_w, GRID_W)
 
 
 def frames_to_input(thermals: np.ndarray, scale: float) -> torch.Tensor:
@@ -92,7 +97,11 @@ def clip_tokens(
 
 
 def track_trajectory(
-    tokens: torch.Tensor, regions: np.ndarray, n_frames: int
+    tokens: torch.Tensor,
+    regions: np.ndarray,
+    n_frames: int,
+    frame_h: int = FRAME_H,
+    frame_w: int = FRAME_W,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Box-pooled tokens for one track, one row per tubelet it touches.
 
@@ -100,6 +109,8 @@ def track_trajectory(
         tokens: Output of `clip_tokens`.
         regions: Track boxes, `[x1, y1, x2, y2, frame, ...]`.
         n_frames: Real frames in the clip (boxes beyond are ignored).
+        frame_h: Source thermal frame height in pixels.
+        frame_w: Source thermal frame width in pixels.
 
     Returns:
         (tubelet indices, float16 features (n_tubelets, dim)); empty if no
@@ -113,7 +124,12 @@ def track_trajectory(
     for t in np.unique(tubelet):
         r = regions[tubelet == t]
         rows, cols = box_cells(
-            r[:, 0].min(), r[:, 1].min(), r[:, 2].max(), r[:, 3].max()
+            r[:, 0].min(),
+            r[:, 1].min(),
+            r[:, 2].max(),
+            r[:, 3].max(),
+            frame_h=frame_h,
+            frame_w=frame_w,
         )
         feats.append(tokens[t, rows, cols].mean((0, 1)))
         steps.append(int(t))
