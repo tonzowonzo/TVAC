@@ -11,6 +11,7 @@ SHELL_SCRIPTS = (
     "download_hdf5.sh",
     "download_lila.sh",
     "r2_sync.sh",
+    "sftp_to_r2.sh",
     "bootstrap_cloud.sh",
     "run_cloud_v7.sh",
     "setup_cloud.sh",
@@ -78,6 +79,7 @@ def test_cloud_scripts_help_flags():
     for name in (
         "download_lila.sh",
         "r2_sync.sh",
+        "sftp_to_r2.sh",
         "bootstrap_cloud.sh",
         "run_cloud_v7.sh",
         "setup_cloud.sh",

@@ -58,10 +58,16 @@ class Clip:
     tracks: tuple[HdfTrack, ...]
 
 
+def _as_str(value: object) -> str:
+    if isinstance(value, (bytes, np.bytes_)):
+        return bytes(value).decode("utf-8", errors="replace")
+    return str(value)
+
+
 def _human_tags(attrs: h5py.AttributeManager) -> tuple[str, ...]:
-    tags = tuple(str(t) for t in np.atleast_1d(attrs.get("human_tags", [])))
+    tags = tuple(_as_str(t) for t in np.atleast_1d(attrs.get("human_tags", [])))
     if not tags and attrs.get("human_tag") is not None:
-        tags = (str(attrs["human_tag"]),)
+        tags = (_as_str(attrs["human_tag"]),)
     return tags
 
 
@@ -82,19 +88,23 @@ def read_clip(path: str | os.PathLike, frames: bool = True) -> Clip:
             if frames
             else np.empty((0, 0, 0), np.uint16)
         )
-        tracks = tuple(
-            HdfTrack(
-                id=int(g.attrs.get("id", -1)),
-                regions=g["regions"][:].astype(np.int64),
-                human_tags=_human_tags(g.attrs),
-                human_confidence=float(
-                    g.attrs.get("human_tag_confidence", np.nan)
-                ),
-                ai_tag=(
-                    str(g.attrs["ai_tag"]) if "ai_tag" in g.attrs else None
-                ),
+        tracks = (
+            tuple(
+                HdfTrack(
+                    id=int(g.attrs.get("id", -1)),
+                    regions=g["regions"][:].astype(np.int64),
+                    human_tags=_human_tags(g.attrs),
+                    human_confidence=float(
+                        g.attrs.get("human_tag_confidence", np.nan)
+                    ),
+                    ai_tag=(
+                        str(g.attrs["ai_tag"]) if "ai_tag" in g.attrs else None
+                    ),
+                )
+                for g in (f["tracks"][k] for k in f["tracks"])
             )
-            for g in (f["tracks"][k] for k in f["tracks"])
+            if "tracks" in f
+            else ()
         )
         return Clip(
             id=int(f.attrs["clip_id"]),

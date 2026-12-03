@@ -137,9 +137,9 @@ def _centre(box: np.ndarray) -> np.ndarray:
 
 
 def _median_area(regions: np.ndarray) -> float:
-    w = regions[:, 2] - regions[:, 0]
-    h = regions[:, 3] - regions[:, 1]
-    return float(np.median(w * h)) + 1
+    w = np.maximum(0.0, regions[:, 2] - regions[:, 0])
+    h = np.maximum(0.0, regions[:, 3] - regions[:, 1])
+    return float(np.median(w * h)) + 1.0
 
 
 def _join_distance(
@@ -158,7 +158,8 @@ def _join_distance(
     if abs(tail - head) > p.merge_heat_k:
         return None
     k = max(0, len(ra) - VELOCITY_BOXES)
-    v = (_centre(ra[-1]) - _centre(ra[k])) / max(1, len(ra) - 1 - k)
+    dt = max(1, int(ra[-1, 4]) - int(ra[k, 4]))
+    v = (_centre(ra[-1]) - _centre(ra[k])) / dt
     d = float(np.hypot(*(_centre(ra[-1]) + v * gap - _centre(rb[0]))))
     log_ratio = abs(np.log(_median_area(ra) / _median_area(rb)))
     if d > p.merge_px or log_ratio > p.merge_logarea:

@@ -298,7 +298,7 @@ def _first_pass(
                 res = (species, "clip-animal", cover)
             else:
                 res = ("false-positive", "fp-no-heat-evidence", cover)
-        elif hot < HOT_K or not clip_animals:
+        elif np.isnan(hot) or hot < HOT_K or not clip_animals:
             res = ("false-positive", "fp", cover)
         else:
             res = (EXCLUDED, "fp-but-hot", cover)

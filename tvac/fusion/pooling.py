@@ -61,6 +61,8 @@ def visit_smooth(
     beta: float,
     fp_class: int,
     window_s: float = VISIT_WINDOW_S,
+    *,
+    skip_unknown_site: bool = False,
 ) -> np.ndarray:
     """Adds `beta` × the mean of neighbouring clips at the same site.
 
@@ -75,6 +77,8 @@ def visit_smooth(
         beta: Smoothing strength.
         fp_class: Index of false-positive.
         window_s: Visit window in seconds.
+        skip_unknown_site: If True, do not smooth across location-less
+            (`site == 0`) clips.
 
     Returns:
         Renormalised log-probabilities.
@@ -87,7 +91,9 @@ def visit_smooth(
     clip_idx = {c: g["i"].to_numpy() for c, g in by_clip}
     clip_mean = {c: logp[i].mean(0) for c, i in clip_idx.items()}
     clip_info = by_clip[["t", "site"]].first()
-    for _, g in clip_info.groupby("site"):
+    for site, g in clip_info.groupby("site"):
+        if skip_unknown_site and site == 0:
+            continue
         if len(g) < 2:
             continue
         order = np.argsort(g["t"].to_numpy(), kind="stable")
