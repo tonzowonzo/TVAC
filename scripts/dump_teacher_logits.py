@@ -59,7 +59,11 @@ def _predict_logits_chunked(
                 ]
             )
             tok = backbone.pooled_tokens(
-                model.encoder, views, model.res, pool=model.pool
+                model.encoder,
+                views,
+                model.res,
+                pool=model.pool,
+                multilayer=model.multilayer,
             )
             if phys is None:
                 logits = model.head(tok)
