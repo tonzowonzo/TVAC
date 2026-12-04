@@ -29,6 +29,7 @@ TRAIN_WORKERS=10
 DOWNLOAD=0
 PULL_R2=0
 SYNC_R2=0
+R2_PREFIX="runs"
 WITH_V6_BASELINE=0
 STOP_POD=0
 TERMINATE_POD=0
@@ -55,6 +56,7 @@ Options:
   --download               Download LILA dataset first via download_lila.sh
   --pull-r2                Pull existing runs/ from R2 at startup
   --sync-r2                Push runs/ (models + figures, no memmaps) & verify on R2
+  --r2-prefix PREFIX       Remote R2 prefix for pull/push/verify (default: runs)
   --with-v6-baseline       Train 1-seed v6 baseline in <runs>/v6 if missing
   --stop-pod               Stop RunPod pod on exit (success or failure)
   --terminate-pod          Remove RunPod pod after R2 verification succeeds;
@@ -126,6 +128,11 @@ while [ "$#" -gt 0 ]; do
       SYNC_R2=1
       shift
       ;;
+    --r2-prefix)
+      [ "$#" -ge 2 ] || { echo "error: --r2-prefix needs a prefix" >&2; exit 2; }
+      R2_PREFIX="$2"
+      shift 2
+      ;;
     --with-v6-baseline)
       WITH_V6_BASELINE=1
       shift
@@ -192,22 +199,59 @@ if [ -z "${RUNPOD_POD_ID:-}" ] && [ -f /etc/rp_environment ]; then
   export RUNPOD_POD_ID
 fi
 
+runpod_rest_key() {
+  if [ -n "${RUNPOD_REST_API_KEY:-}" ]; then
+    printf '%s' "$RUNPOD_REST_API_KEY"
+  elif [ -f /root/.runpod_key ]; then
+    tr -d '\r\n ' < /root/.runpod_key
+  fi
+}
+
 stop_pod() {
-  if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
-    echo "Stopping RunPod pod $RUNPOD_POD_ID..."
-    env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" || true
+  if [ -z "${RUNPOD_POD_ID:-}" ]; then
+    echo "warning: --stop-pod requested, but \$RUNPOD_POD_ID is unavailable; stop the instance in your dashboard" >&2
+    return
+  fi
+  echo "Stopping RunPod pod $RUNPOD_POD_ID..."
+  if command -v runpodctl >/dev/null 2>&1 \
+     && env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+    return
+  fi
+  local rest_key
+  rest_key="$(runpod_rest_key)"
+  if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
+    curl -sS -X POST \
+      -H "Authorization: Bearer $rest_key" \
+      -H "Content-Type: application/json" \
+      -d '{"action":"stop"}' \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" || true
   else
-    echo "warning: --stop-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; stop the instance in your dashboard" >&2
+    echo "warning: could not stop pod $RUNPOD_POD_ID via runpodctl or REST API v2; stop it manually" >&2
   fi
 }
 
 terminate_pod() {
-  if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
-    echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
-    env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" || stop_pod
-  else
-    echo "warning: --terminate-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; delete the instance manually" >&2
+  if [ -z "${RUNPOD_POD_ID:-}" ]; then
+    echo "warning: --terminate-pod requested, but \$RUNPOD_POD_ID is unavailable; delete the instance manually" >&2
+    return
   fi
+  echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
+  if command -v runpodctl >/dev/null 2>&1 \
+     && env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+    return
+  fi
+  local rest_key
+  rest_key="$(runpod_rest_key)"
+  if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
+    local code
+    code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+      -H "Authorization: Bearer $rest_key" \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+  fi
+  stop_pod
 }
 
 cleanup() {
@@ -215,7 +259,7 @@ cleanup() {
   trap - EXIT
   if [ "$rc" -ne 0 ] && [ "$SYNC_R2" -eq 1 ]; then
     echo "Run failed (exit $rc); pushing partial artefacts to R2 before shutdown..." >&2
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" || true
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX" || true
   fi
   if [ "$rc" -eq 0 ] && [ "$TERMINATE_POD" -eq 1 ] && [ "$R2_VERIFIED" -eq 1 ]; then
     terminate_pod
@@ -313,8 +357,8 @@ is_prepared() {
 }
 
 if [ "$PULL_R2" -eq 1 ]; then
-  echo "Pulling saved runs from R2 into $RUNS..."
-  "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS"
+  echo "Pulling saved runs from R2 ($R2_PREFIX) into $RUNS..."
+  "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS" "$R2_PREFIX"
 fi
 
 if [ "$DOWNLOAD" -eq 1 ]; then
@@ -412,9 +456,9 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
   uv run python scripts/make_figures.py "${fig1_args[@]}"
 
   if [ "$SYNC_R2" -eq 1 ]; then
-    echo "Pushing and verifying Stage 1 models and figures on R2..."
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS"
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2
+    echo "Pushing and verifying Stage 1 models and figures on R2 ($R2_PREFIX)..."
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 "$R2_PREFIX"
     if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ]; then
       R2_VERIFIED=1
     fi
@@ -483,12 +527,12 @@ if [ "$STAGE" = "2" ] || [ "$STAGE" = "all" ]; then
   uv run python scripts/make_figures.py "${fig2_args[@]}"
 
   if [ "$SYNC_R2" -eq 1 ]; then
-    echo "Pushing and verifying Stage 2 models, ensemble, and figures on R2..."
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS"
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s1 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s2 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_ens ft2 --ensemble
+    echo "Pushing and verifying Stage 2 models, ensemble, and figures on R2 ($R2_PREFIX)..."
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s1 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s2 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_ens ft2 --ensemble "$R2_PREFIX"
     R2_VERIFIED=1
   fi
 fi
