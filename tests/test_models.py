@@ -126,6 +126,46 @@ def test_no_decay_1d_excludes_biases_norms_and_head_tokens(tiny):
     assert id(tiny.blocks[11].mlp.fc1.bias) in no_decay
 
 
+def test_multilayer_vjepa_readout_grid_foveated_and_token_drop(tiny):
+    assert vjepa.multilayer_indices(12) == (5, 8, 11)
+    assert vjepa.multilayer_indices(24) == (11, 17, 23)
+    crops = torch.randint(
+        0, 256, (2, augment.N_FRAMES, 3, 48, 48), dtype=torch.uint8
+    )
+    for pool in vjepa.POOLING:
+        n_tok = vjepa.n_cells(augment.N_FRAMES, RES, pool)
+        tok = vjepa.pooled_tokens(tiny, crops, RES, pool=pool, multilayer=True)
+        assert tok.shape == (2, vjepa.MULTILAYER_COUNT, n_tok, 192)
+        h = head_lib.TokenHead(3, n_tok, 192, n_layers=vjepa.MULTILAYER_COUNT)
+        logits = h(tok)
+        assert logits.shape == (2, 3)
+        logits.sum().backward()
+        assert h.layer_logits.grad is not None
+
+        cells = vjepa.random_cells(
+            2, augment.N_FRAMES, RES, 0.5, "cpu", pool=pool
+        )
+        tok_sub = vjepa.pooled_tokens(
+            tiny, crops, RES, cells=cells, pool=pool, multilayer=True
+        )
+        assert tok_sub.shape == (
+            2,
+            vjepa.MULTILAYER_COUNT,
+            cells.shape[1],
+            192,
+        )
+        assert h(tok_sub, cells=cells).shape == (2, 3)
+
+    h_grid = head_lib.TokenHead(
+        3, N_TOKENS, 192, n_layers=vjepa.MULTILAYER_COUNT
+    )
+    p = infer.predict_proba(
+        tiny, h_grid, crops.numpy(), res=RES, pool="grid", multilayer=True
+    )
+    assert p.shape == (2, 3)
+    np.testing.assert_allclose(p.sum(1), 1.0, atol=1e-5)
+
+
 def test_random_cells_keeps_a_fraction_without_repeats():
     assert vjepa.n_cells(augment.N_FRAMES, RES) == N_TOKENS
     cells = vjepa.random_cells(4, augment.N_FRAMES, RES, 0.25, "cpu")

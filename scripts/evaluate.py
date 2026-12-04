@@ -167,6 +167,7 @@ def main() -> None:
     )
     pool_kind = str(val["pool"]) if "pool" in val else "grid"
     no_decay_1d = bool(val["no_decay_1d"]) if "no_decay_1d" in val else False
+    multilayer = bool(val["multilayer"]) if "multilayer" in val else False
     kept = (
         [float(k) for k in val["keep_tokens_phases"]]
         if "keep_tokens_phases" in val
@@ -268,6 +269,12 @@ def main() -> None:
                 f"{args.params_from} was tuned with no_decay_1d="
                 f"{donor_conv.get('no_decay_1d', False)}; this run is "
                 f"{no_decay_1d}"
+            )
+        if donor_conv.get("multilayer", False) != multilayer:
+            ap.error(
+                f"{args.params_from} was tuned with multilayer="
+                f"{donor_conv.get('multilayer', False)}; this run is "
+                f"{multilayer}"
             )
         if donor_conv.get("checkpoint", args.checkpoint) != args.checkpoint:
             ap.error(
@@ -544,6 +551,7 @@ def main() -> None:
                     keep_tokens=keep_tokens,
                     pool=pool_kind,
                     no_decay_1d=no_decay_1d,
+                    multilayer=multilayer,
                     input_source=input_source,
                     physics_columns=token_columns,
                     trust_gate_tuned=donor_conv.get("trust_gate_tuned", False)

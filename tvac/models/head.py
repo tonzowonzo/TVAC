@@ -28,6 +28,7 @@ class TokenHead(nn.Module):
         d: int = 256,
         n_physics: int = 0,
         physics_dropout: float = PHYSICS_DROPOUT,
+        n_layers: int = 1,
     ) -> None:
         """Initialises the head.
 
@@ -38,8 +39,14 @@ class TokenHead(nn.Module):
             d: Head width.
             n_physics: Physics features per track (0: no physics token).
             physics_dropout: Training probability of hiding the token.
+            n_layers: Number of encoder layers to mix (1: final layer only;
+                >1: learned softmax mix across `(batch, n_layers, n, d_in)`).
         """
         super().__init__()
+        self.n_layers = n_layers
+        if n_layers > 1:
+            init = [0.0] * (n_layers - 1) + [1.0]
+            self.layer_logits = nn.Parameter(torch.tensor(init))
         self.inp = nn.Sequential(
             nn.LayerNorm(d_in), nn.Linear(d_in, d), nn.Dropout(0.1)
         )
@@ -133,6 +140,14 @@ class TokenHead(nn.Module):
                 "physics features must be passed exactly when the head has a "
                 f"physics token (n_physics={self.n_physics})"
             )
+        if self.n_layers > 1:
+            if tokens.ndim != 4 or tokens.shape[1] != self.n_layers:
+                raise ValueError(
+                    f"expected (batch, {self.n_layers}, n, d_in) tokens, "
+                    f"got {tuple(tokens.shape)}"
+                )
+            w = self.layer_logits.softmax(dim=0)
+            tokens = (tokens * w.view(1, -1, 1, 1)).sum(dim=1)
         if cells is not None and cells.shape != tokens.shape[:2]:
             raise ValueError(
                 f"cells {tuple(cells.shape)} do not match tokens "

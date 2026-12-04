@@ -17,6 +17,7 @@ def predict_proba(
     res: int = vjepa.INPUT_RES,
     physics: np.ndarray | None = None,
     pool: str = "grid",
+    multilayer: bool = False,
 ) -> np.ndarray:
     """Softmax class probabilities.
 
@@ -28,6 +29,7 @@ def predict_proba(
         res: Encoder input resolution.
         physics: (n, n_physics) features for a head with a physics token.
         pool: Token pooling layout ("grid" or "foveated").
+        multilayer: Read out multiple mid-to-late V-JEPA blocks.
 
     Returns:
         float32 (n, n_classes).
@@ -50,7 +52,9 @@ def predict_proba(
             x = torch.from_numpy(
                 np.ascontiguousarray(crops[lo : lo + batch_size])
             )
-            tok = backbone.pooled_tokens(encoder, x, res, pool=pool)
+            tok = backbone.pooled_tokens(
+                encoder, x, res, pool=pool, multilayer=multilayer
+            )
             if physics is None:
                 logits = head(tok)
             else:

@@ -21,6 +21,7 @@ RUNS="runs"
 STAGE="single"
 POOL="foveated"
 OBJECTIVE="f1"
+MULTILAYER=0
 MIN_WINDOW=32
 POOL_SPLIT="official-train"
 PREP_WORKERS=16
@@ -46,6 +47,7 @@ Options:
   --stage {single,1,2,all} Stage to run (default: single)
   --pool {foveated,grid}   Token pooling layout (default: foveated)
   --objective {f1,recall}  evaluate.py tuning objective (default: f1, with --no-demote)
+  --multilayer             Enable V-JEPA 2.1 multi-layer [6, 9, 12] readout
   --min-window INT         prepare.py --min-window (default: 32)
   --pool-split SPLIT       official-train or both-train (default: official-train)
   --prep-workers INT       Workers for build_tracks/prepare (default: 16)
@@ -87,6 +89,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || { echo "error: --objective needs a value" >&2; exit 2; }
       OBJECTIVE="$2"
       shift 2
+      ;;
+    --multilayer)
+      MULTILAYER=1
+      shift
       ;;
     --min-window)
       [ "$#" -ge 2 ] || { echo "error: --min-window needs an int" >&2; exit 2; }
@@ -265,6 +271,9 @@ run_seed() {
     --workers "$TRAIN_WORKERS"
     --compile
   )
+  if [ "$MULTILAYER" -eq 1 ]; then
+    common+=(--multilayer)
+  fi
 
   if [ -f "$run_dir/lp1.pt" ] && [ -f "$run_dir/lp1_val_probs.npz" ]; then
     echo "[$run_dir] lp1 already finished; skipping"

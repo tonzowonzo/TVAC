@@ -74,6 +74,7 @@ RECORDED_SETTINGS = (
     ("weighted_batch", 16),
     ("pool", "grid"),
     ("no_decay_1d", False),
+    ("multilayer", False),
 )
 # How a recorded setting is named when a phase is refused over it.
 FLAG_NAMES = {
@@ -370,6 +371,12 @@ def main() -> None:
         action="store_true",
         help="torch.compile the encoder and head for faster GPU steps",
     )
+    ap.add_argument(
+        "--multilayer",
+        action="store_true",
+        help="V-JEPA 2.1 only: mix 3 mid-to-late encoder blocks (6, 9, 12 for "
+        "ViT-B) with learned softmax weights in TokenHead",
+    )
     args = ap.parse_args()
     if args.save_every < 0:
         ap.error("--save-every must be 0 or more")
@@ -384,6 +391,8 @@ def main() -> None:
         )
     if args.keep_tokens < 1 and args.backbone != "vjepa2.1":
         ap.error("--keep-tokens is for --backbone vjepa2.1")
+    if args.multilayer and args.backbone != "vjepa2.1":
+        ap.error("--multilayer is for --backbone vjepa2.1")
     args.tracks_per_step = args.batch_size * args.accumulate
     args.weighted_batch = (
         args.batch_size
@@ -436,6 +445,7 @@ def main() -> None:
         decay_1d=not args.no_decay_1d,
         keep_tokens=args.keep_tokens,
         keep_seed=train.phase_seed(args.seed, args.phase),
+        multilayer=args.multilayer,
     )
     geometry = augment.GEOMETRIES[args.inputs]
     try:
@@ -516,6 +526,7 @@ def main() -> None:
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
+        n_layers=vjepa.MULTILAYER_COUNT if args.multilayer else 1,
     )
     if phys is not None:
         head.set_physics_norm(torch.from_numpy(phys[tr]))
@@ -632,6 +643,7 @@ def main() -> None:
                         res=cfg.res,
                         physics=None if phys is None else phys[chunk],
                         pool=cfg.pool,
+                        multilayer=cfg.multilayer,
                     )
                 )
         p = (
@@ -670,6 +682,7 @@ def main() -> None:
             weighted_batch=args.weighted_batch,
             pool=args.pool,
             no_decay_1d=args.no_decay_1d,
+            multilayer=args.multilayer,
             keep_tokens_phases=np.array(kept, dtype=float),
         )
         partial.unlink(missing_ok=True)

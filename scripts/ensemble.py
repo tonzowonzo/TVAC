@@ -33,6 +33,7 @@ CONSISTENT_META_KEYS = (
     "labels",
     "inputs",
     "pool",
+    "multilayer",
     "backbone",
     "size",
     "physics_token",

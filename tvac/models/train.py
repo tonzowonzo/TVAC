@@ -61,6 +61,7 @@ class TrainConfig:
     decay_1d: bool = True
     keep_tokens: float = 1.0
     keep_seed: int = 0
+    multilayer: bool = False
 
     def __post_init__(self) -> None:
         """Checks `keep_tokens` and `pool`."""
@@ -315,7 +316,9 @@ def make_loss(
     raise ValueError(f"unknown loss {cfg.loss!r}")
 
 
-_NO_DECAY_TOKENS = frozenset({"pos", "q", "phys_type", "phys_missing"})
+_NO_DECAY_TOKENS = frozenset(
+    {"pos", "q", "phys_type", "phys_missing", "layer_logits"}
+)
 
 
 def _append_group(
@@ -480,7 +483,12 @@ def train_steps(
             with autocast:
                 with torch.set_grad_enabled(state.fine_tune):
                     tok = backbone.pooled_tokens(
-                        encoder, x, cfg.res, cells, pool=cfg.pool
+                        encoder,
+                        x,
+                        cfg.res,
+                        cells,
+                        pool=cfg.pool,
+                        multilayer=cfg.multilayer,
                     )
                 logits = head(
                     tok, None if phys is None else phys.to(device), cells
