@@ -102,11 +102,17 @@ def main() -> None:
         if len(feats) != len(tracks):
             ap.error("physics.parquet does not match the track table")
         phys = feats[cols].to_numpy(np.float32)
+    n_layers = (
+        int(ckpt_head["layer_logits"].shape[0])
+        if "layer_logits" in ckpt_head
+        else 1
+    )
     head = head_lib.TokenHead(
         len(classes.CLASSES),
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
+        n_layers=n_layers,
     )
     train.load_for_inference(
         str(args.run / f"{args.checkpoint}.pt"), encoder, head
@@ -127,6 +133,7 @@ def main() -> None:
                     res=cfg.res,
                     physics=None if phys is None else phys[chunk],
                     pool=pool,
+                    multilayer=n_layers > 1,
                 )
                 for chunk in np.array_split(rows, max(1, len(rows) // CHUNK))
             ]

@@ -36,19 +36,25 @@ def pooled_tokens(
     res: int = vjepa.INPUT_RES,
     cells: torch.Tensor | None = None,
     pool: str = "grid",
+    multilayer: bool = False,
 ) -> torch.Tensor:
     """The head's input tokens, from a V-JEPA 2.1 or a LeVJEPA encoder.
 
-    `cells` (V-JEPA 2.1 only) keeps some of each track's pooled cells, as in
+    `cells` and `multilayer` (V-JEPA 2.1 only) keep some of each track's
+    pooled cells or read out multiple mid-to-late blocks, as in
     `vjepa.pooled_tokens`.
 
     Raises:
-        ValueError: If `cells` is given for a LeVJEPA encoder.
+        ValueError: If `cells` or `multilayer` is given for a LeVJEPA encoder.
     """
     if levjepa.is_levjepa(encoder):
         if cells is not None:
             raise ValueError("token dropping is for V-JEPA 2.1 encoders")
+        if multilayer:
+            raise ValueError("multilayer readout is for V-JEPA 2.1 encoders")
         return levjepa.pooled_tokens(encoder, clips, res, pool)
-    if pool == "grid":
+    if pool == "grid" and not multilayer:
         return vjepa.pooled_tokens(encoder, clips, res, cells)
-    return vjepa.pooled_tokens(encoder, clips, res, cells, pool=pool)
+    return vjepa.pooled_tokens(
+        encoder, clips, res, cells, pool=pool, multilayer=multilayer
+    )

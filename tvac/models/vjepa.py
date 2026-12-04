@@ -321,12 +321,86 @@ def cell_patches(cells: torch.Tensor, grid: int) -> torch.Tensor:
     return patches.flatten(1)
 
 
+MULTILAYER_COUNT = 3
+
+
+def multilayer_indices(depth: int) -> tuple[int, ...]:
+    """0-indexed transformer blocks read out when `multilayer=True`.
+
+    Picks evenly spaced mid-to-late blocks: `(5, 8, 11)` for 12-block ViT-B
+    (1-indexed blocks 6, 9, 12) and `(11, 17, 23)` for 24-block ViT-L.
+    """
+    if depth < MULTILAYER_COUNT:
+        raise ValueError(
+            f"encoder depth {depth} < {MULTILAYER_COUNT} for multilayer readout"
+        )
+    return (depth // 2 - 1, (3 * depth) // 4 - 1, depth - 1)
+
+
+def _pool_foveated_raw(
+    t: torch.Tensor,
+    is_outer: torch.Tensor,
+    k_outer: int,
+    n_cells_k: int,
+) -> torch.Tensor:
+    b = len(t)
+    n_op = k_outer * POOL * POOL
+    t_outer = t[:, :n_op].view(b, k_outer, POOL * POOL, -1).mean(2)
+    t_inner = t[:, n_op:]
+    if is_outer[:, :k_outer].all():
+        return torch.cat([t_outer, t_inner], dim=1)
+    out = torch.empty(
+        (b, n_cells_k, t.shape[-1]), dtype=t.dtype, device=t.device
+    )
+    out[is_outer] = t_outer.reshape(-1, t.shape[-1])
+    out[~is_outer] = t_inner.reshape(-1, t.shape[-1])
+    return out
+
+
+def _run_encoder_layers(
+    encoder: nn.Module,
+    x: torch.Tensor,
+    masks: torch.Tensor | None,
+    multilayer: bool,
+) -> list[torch.Tensor]:
+    if not multilayer:
+        out = encoder(x) if masks is None else encoder(x, masks=masks)
+        return [out.float()]
+    blocks = encoder.blocks
+    assert isinstance(blocks, nn.ModuleList)
+    indices = multilayer_indices(len(blocks))
+    captured: dict[int, torch.Tensor] = {}
+    hooks = []
+    for slot, idx in enumerate(indices):
+
+        def _make_hook(s: int):
+            def _hook(_mod: nn.Module, _inp: object, out: object) -> None:
+                val = out[0] if isinstance(out, tuple) else out
+                assert isinstance(val, torch.Tensor)
+                captured[s] = val
+
+            return _hook
+
+        hooks.append(blocks[idx].register_forward_hook(_make_hook(slot)))
+    try:
+        _ = encoder(x) if masks is None else encoder(x, masks=masks)
+    finally:
+        for h in hooks:
+            h.remove()
+    layers = []
+    for slot in range(len(indices)):
+        t = captured[slot].float()
+        layers.append(F.layer_norm(t, (t.shape[-1],)))
+    return layers
+
+
 def _encode_foveated_cells(
     encoder: nn.Module,
     x: torch.Tensor,
     cells: torch.Tensor,
     n_tubelets: int,
     grid: int,
+    multilayer: bool = False,
 ) -> torch.Tensor:
     b = len(x)
     n_outer, n_inner = _fovea_counts(grid)
@@ -349,18 +423,12 @@ def _encode_foveated_cells(
     inner_p = (inner_c // n_inner) * (grid * grid) + inner_tbl[
         inner_c % n_inner
     ]
-    t = encoder(x, masks=torch.cat([outer_p, inner_p], dim=1)).float()
-    n_op = k_outer * POOL * POOL
-    t_outer = t[:, :n_op].view(b, k_outer, POOL * POOL, -1).mean(2)
-    t_inner = t[:, n_op:]
-    if is_outer[:, :k_outer].all():
-        return torch.cat([t_outer, t_inner], dim=1)
-    out = torch.empty(
-        (b, cells.shape[1], t.shape[-1]), dtype=t.dtype, device=t.device
-    )
-    out[is_outer] = t_outer.reshape(-1, t.shape[-1])
-    out[~is_outer] = t_inner.reshape(-1, t.shape[-1])
-    return out
+    masks = torch.cat([outer_p, inner_p], dim=1)
+    layers = _run_encoder_layers(encoder, x, masks, multilayer)
+    pooled = [
+        _pool_foveated_raw(t, is_outer, k_outer, cells.shape[1]) for t in layers
+    ]
+    return torch.stack(pooled, dim=1) if multilayer else pooled[0]
 
 
 def pooled_tokens(
@@ -369,6 +437,7 @@ def pooled_tokens(
     res: int = INPUT_RES,
     cells: torch.Tensor | None = None,
     pool: str = "grid",
+    multilayer: bool = False,
 ) -> torch.Tensor:
     """Encodes clips and pools the patch grid according to `pool`.
 
@@ -380,24 +449,35 @@ def pooled_tokens(
             `random_cells`; the encoder then only sees their patches.
         pool: "grid" (uniform 2×2 average pool) or "foveated" (centre
             patches kept unpooled, outer border pooled 2×2).
+        multilayer: If True, reads out `MULTILAYER_COUNT` evenly spaced
+            mid-to-late blocks and returns `(batch, L, n_tokens, dim)`.
 
     Returns:
-        float32 (batch, n_cells(frames, res, pool), dim) tokens; with
-        `cells`, (batch, k, dim) in the order of `cells`.
+        float32 `(batch, n_cells(frames, res, pool), dim)` tokens (or
+        `(batch, MULTILAYER_COUNT, ..., dim)` when `multilayer=True`).
     """
     device = next(encoder.parameters()).device
     b, n_frames = clips.shape[:2]
     grid = res // PATCH
     x = input_clips(clips, res, device).transpose(1, 2)
     if cells is None:
-        t = encoder(x).float().view(b, n_frames // TUBELET, grid, grid, -1)
-        return pool_tokens(t, pool)
+        layers = _run_encoder_layers(encoder, x, None, multilayer)
+        pooled = [
+            pool_tokens(t.view(b, n_frames // TUBELET, grid, grid, -1), pool)
+            for t in layers
+        ]
+        return torch.stack(pooled, dim=1) if multilayer else pooled[0]
     cells = cells.to(device)
     if pool == "foveated":
         return _encode_foveated_cells(
-            encoder, x, cells, n_frames // TUBELET, grid
+            encoder, x, cells, n_frames // TUBELET, grid, multilayer=multilayer
         )
     if pool != "grid":
         raise ValueError(f"unknown pool {pool!r}; use one of {POOLING}")
-    t = encoder(x, masks=cell_patches(cells, grid)).float()
-    return t.view(b, cells.shape[1], POOL * POOL, -1).mean(2)
+    layers = _run_encoder_layers(
+        encoder, x, cell_patches(cells, grid), multilayer
+    )
+    pooled = [
+        t.view(b, cells.shape[1], POOL * POOL, -1).mean(2) for t in layers
+    ]
+    return torch.stack(pooled, dim=1) if multilayer else pooled[0]

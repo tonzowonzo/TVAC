@@ -42,6 +42,7 @@ class LoadedModel:
     pool: str
     has_physics: bool
     res: int = vjepa.INPUT_RES
+    multilayer: bool = False
 
 
 def resolve_checkpoint(
@@ -158,12 +159,18 @@ def load_model(
         if "phys_center" in ckpt_head
         else 0
     )
+    n_layers = (
+        int(ckpt_head["layer_logits"].shape[0])
+        if "layer_logits" in ckpt_head
+        else 1
+    )
     embed_dim = int(encoder.embed_dim)  # type: ignore[arg-type]
     head = head_lib.TokenHead(
         len(classes.CLASSES),
         n_tokens,
         embed_dim,
         n_physics=n_physics,
+        n_layers=n_layers,
     )
     train.load_for_inference(str(path), encoder, head)
     encoder = encoder.to(dev).eval()
@@ -174,6 +181,7 @@ def load_model(
         pool=pool,
         has_physics=n_physics > 0,
         res=res,
+        multilayer=n_layers > 1,
     )
 
 
@@ -282,6 +290,7 @@ def classify_clip(
         res=model.res,
         physics=phys_arr,
         pool=model.pool,
+        multilayer=model.multilayer,
     )
     if scores_path is not None:
         scores = json.loads(pathlib.Path(scores_path).read_text())
