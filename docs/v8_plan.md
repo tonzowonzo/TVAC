@@ -21,6 +21,7 @@ camera coverage):
 | Milestone | Overall F1 | Overall Recall | Lepton 3.5 F1 |
 |---|---:|---:|---:|
 | **`v8_L`** (Flagship 304M ViT-L teacher) | **89.0 – 91.0** | **89.5 – 91.5** | **89.5 – 92.0** |
+| **`v8` Distilled Server** (`convnext-nano`, 9.15M) | **85.5 – 88.0** | **86.0 – 88.5** | **86.0 – 89.0** |
 | **`v8` Distilled Edge** (`convnext-atto`, 2.12M) | **84.0 – 87.0** | **84.5 – 87.5** | **84.5 – 88.0** |
 
 ## Phase 0 — Zero-GPU Peek, Transfer & Leakage Audit
@@ -85,15 +86,21 @@ possible teacher and all downstream distilled students:
    uv run python scripts/dump_teacher_logits.py \
      --runs runs/v8_L --checkpoint ft2 --out runs/v8_teacher --batch-size 128
    ```
-2. **Distill down to deployment targets** from that single logit table via
-   `scripts/distill.py` (logit-adjusted KL + ground-truth loss + EMA, taking
-   16-frame v3 tubes + the 71-feature physics token):
-   - **Edge / Raspberry Pi student (`--arch convnext-atto`, 2.12M params):**
-     primary on-camera / edge model, exported via `uv run tvac export-onnx` and
-     benchmarked with `uv run tvac benchmark`.
-   - **Fast server student** (larger pretrained `timm` / `small` student, or
-     single ViT-B) if a higher-capacity server tier is needed between `convnext-atto`
-     and `v8_L`.
+2. **Distill down to both deployment tiers** from that single logit table via
+   `scripts/distill.py` (clean `64px` `v3` tubes + the 71-feature physics
+   token, logit-adjusted KL + ground-truth loss + EMA; our 1,068-clip
+   unseen-camera ablation confirmed clean `64px` pure KL+CE beats `96px`,
+   Stage 1+2 fusion, Residual TSM, and feature-hint losses):
+   - **Edge / Raspberry Pi student (`--arch convnext-atto --frames 16`, 2.12M params):**
+     primary on-camera / edge model (111× faster batched GPU inference than
+     ViT-B and ~60–130 ms/track on 4-thread CPU before ONNX/INT8 export;
+     outperforms `T=32` on small-animal F1), exported via
+     `uv run tvac export-onnx` and benchmarked with `uv run tvac benchmark`.
+   - **Fast server student (`--arch convnext-nano --frames 32`, 9.15M params):**
+     cheap single-pass server model (`+2.2 F1 / +3.1 R` over `convnext-atto`
+     on unseen cameras while still 23× faster than ViT-B on GPU), exported
+     via `uv run tvac export-onnx` and benchmarked with
+     `uv run tvac benchmark`.
 
 ## Phase 3 — Tracking Upgrades (Optional)
 

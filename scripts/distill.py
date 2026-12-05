@@ -44,6 +44,7 @@ class _DistillDataset(Dataset):
         phys: np.ndarray | None,
         n_frames: int,
         aug: bool,
+        seed: int = 0,
     ) -> None:
         self.tubes = tubes
         self.lengths = lengths
@@ -53,6 +54,15 @@ class _DistillDataset(Dataset):
         self.phys = phys
         self.n_frames = n_frames
         self.aug = aug
+        self.seed = seed
+        self._rng: np.random.Generator | None = None
+
+    def _worker_rng(self) -> np.random.Generator:
+        if self._rng is None:
+            info = torch.utils.data.get_worker_info()
+            wid = 0 if info is None else info.id + 1
+            self._rng = np.random.default_rng(self.seed + wid)
+        return self._rng
 
     def __len__(self) -> int:
         return len(self.indices)
@@ -62,7 +72,9 @@ class _DistillDataset(Dataset):
         tube = self.tubes[k]
         length = int(self.lengths[k])
         if self.aug:
-            view = augment.train_view(tube, length, augment.V3)
+            view = augment.train_view(
+                tube, length, self._worker_rng(), augment.V3
+            )
         else:
             view = augment.eval_view(tube, length, augment.V3)
         if self.n_frames < len(view):
@@ -207,6 +219,7 @@ def main() -> None:
         phys_tubes,
         n_frames=args.frames,
         aug=True,
+        seed=args.seed,
     )
     loader = DataLoader(
         ds,

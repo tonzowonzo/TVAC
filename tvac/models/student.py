@@ -52,7 +52,7 @@ PRETRAINED_PRESETS: dict[str, PretrainedSpec] = {
         head_heads=4,
         input_size=64,
     ),
-    # ~7.5M params (fast CPU/GPU server student).
+    # ~9.15M params (fast CPU/GPU server student).
     "convnext-nano": PretrainedSpec(
         backbone="convnext_nano",
         out_index=2,

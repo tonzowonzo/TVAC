@@ -1,6 +1,10 @@
+import importlib.util
+import pathlib
+import sys
 import time
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 
@@ -116,3 +120,112 @@ def test_pretrained_student_offline_forward_and_factory(arch):
     assert logits.shape == (2, n_cls)
     assert emb.shape[0] == 2
     assert torch.isfinite(logits).all()
+
+
+def _load_distill_script():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    path = root / "scripts" / "distill.py"
+    spec = importlib.util.spec_from_file_location("tvac_distill_script", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_distill_dataset_and_cli_smoke(tmp_path, monkeypatch):
+    distill_mod = _load_distill_script()
+    n_cls = len(classes.CLASSES)
+    n_phys = len(physics.TOKEN_COLUMNS)
+
+    tubes = np.random.randint(0, 256, (4, 48, 3, 56, 56), dtype=np.uint8)
+    lengths = np.full(4, 32, dtype=np.int64)
+    labels = np.array([0, 1, -1, 2], dtype=np.int64)
+    t_logits = np.random.randn(4, n_cls).astype(np.float16)
+    phys_arr = np.random.randn(6, n_phys).astype(np.float32)
+
+    ds = distill_mod._DistillDataset(
+        tubes,
+        lengths,
+        np.arange(4),
+        labels,
+        t_logits,
+        phys_arr[:4],
+        n_frames=16,
+        aug=True,
+        seed=7,
+    )
+    view, ph, lbl, tl = ds[0]
+    assert view.shape == (16, 3, 48, 48)
+    assert view.dtype == torch.uint8
+    assert ph.shape == (n_phys,)
+    assert lbl == 0
+    assert tl.shape == (n_cls,)
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    tracks = pd.DataFrame(
+        {
+            "clip": [1, 2, 3, 4, 5, 6],
+            "track": [0, 0, 0, 0, 0, 0],
+            "label": ["bird", "possum", "bird", "cat", "bird", "cat"],
+            "label_hdf5": ["bird", "possum", None, "cat", "bird", "cat"],
+            "site": [1, 2, 3, 4, 5, 6],
+            "test": [False, False, False, False, True, True],
+            "official": ["train", "train", "train", "train", "test", "test"],
+        }
+    )
+    tracks.to_parquet(run_dir / "tracks.parquet")
+    pd.DataFrame(phys_arr, columns=list(physics.TOKEN_COLUMNS)).to_parquet(
+        run_dir / "physics.parquet"
+    )
+    tube_rows = np.array([0, 1, 2, 3], dtype=np.int64)
+    np.save(run_dir / "tubes.npy", tubes)
+    np.save(run_dir / "tube_len.npy", lengths)
+    np.save(run_dir / "tube_rows.npy", tube_rows)
+    crops = np.random.randint(0, 256, (6, 32, 3, 48, 48), dtype=np.uint8)
+    np.save(run_dir / "crops.npy", crops)
+    np.save(run_dir / "matched.npy", np.ones(6, dtype=bool))
+    (run_dir / "crop_rows.json").write_text('{"mode": "test"}')
+
+    teacher_path = tmp_path / "teacher.npz"
+    np.savez(teacher_path, logits=t_logits, rows=tube_rows)
+
+    out_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "distill.py",
+            "--run",
+            str(run_dir),
+            "--teacher",
+            str(teacher_path),
+            "--out",
+            str(out_dir),
+            "--arch",
+            "nano",
+            "--frames",
+            "16",
+            "--epochs",
+            "1",
+            "--batch-size",
+            "2",
+            "--workers",
+            "0",
+            "--device",
+            "cpu",
+        ],
+    )
+    distill_mod.main()
+
+    assert (out_dir / "student.pt").is_file()
+    assert (out_dir / "student_val_probs.npz").is_file()
+    test_npz = out_dir / "student_test_probs.npz"
+    assert test_npz.is_file()
+    with np.load(test_npz) as z:
+        probs = z["P"]
+        rows = z["rows"]
+    assert probs.shape == (2, n_cls)
+    assert np.isfinite(probs).all()
+    assert np.allclose(probs.sum(axis=-1), 1.0, atol=1e-4)
+    assert rows.tolist() == [4, 5]
