@@ -58,11 +58,17 @@ camera coverage):
 Start at the top of the model ladder so one `prepare.py` pass feeds the best
 possible teacher and all downstream distilled students:
 
-- Train V-JEPA 2.1 **ViT-L** (`--size large`, 304M params, 24 blocks + stem,
-  `--min-window 32`, `--pool foveated`, `--keep-tokens 0.5 → 1.0`, `--compile`,
-  `--objective f1 --no-demote`, plus `--multilayer` `[12, 18, 24]` if validated
-  on the full-scale ViT-B ablation) on an A100/H100 over LILA train +
+- Train V-JEPA 2.1 **ViT-L** (`--size large`, 304M params, 24 blocks + stem)
+  using the exact `v7` single-layer final-block recipe (`--min-window 32`,
+  `--pool foveated`, `--keep-tokens 0.5 → 1.0`, `--planned-epochs 2`,
+  `--layer-decay 0.85`, `--physics-token`, `--compile`,
+  `--objective f1 --no-demote`) on an A100/H100 over LILA train +
   de-duplicated new drop.
+  - **Do not enable `--multilayer`:** full-scale ViT-B ablation on
+    `cacophony-heldout` (15,034 tracks / 10,149 clips) showed multi-layer
+    `[6, 9, 12]` readout hurt unseen-camera generalisation once all blocks
+    were unfrozen (`84.1 → 82.3` track recall, `83.9 → 82.6` track F1,
+    `84.7 → 82.7` visit F1). Standard final-block readout wins cleanly.
 - Includes the Core ML fixes landed ahead of `v8`:
   - `hdf_ffc_frac` computed on in-range boxes before FFC filtering.
   - MP4-less / trackless HDF5 and non-160×120 resolution hardening.

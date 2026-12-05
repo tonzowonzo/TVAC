@@ -734,11 +734,18 @@ def _render_showcase(
                     device
                 )
 
+        n_layers = (
+            int(ckpt_head["layer_logits"].shape[0])
+            if "layer_logits" in ckpt_head
+            else 1
+        )
+        multilayer = n_layers > 1
         head = head_lib.TokenHead(
             len(classes.CLASSES),
             n_tokens,
             encoder.embed_dim,
             n_physics=0 if phys_tensor is None else phys_tensor.shape[1],
+            n_layers=n_layers,
         )
         train.load_for_inference(str(ckpt_path), encoder, head)
         encoder, head = encoder.to(device).eval(), head.to(device).eval()
@@ -758,7 +765,12 @@ def _render_showcase(
         else:
             amp = torch.autocast("cpu", enabled=False)
         with torch.no_grad(), amp:
-            tok = backbone.pooled_tokens(encoder, x_cpu, res, pool=pool)
+            tok = backbone.pooled_tokens(
+                encoder, x_cpu, res, pool=pool, multilayer=multilayer
+            )
+            if multilayer:
+                lw = head.layer_logits.softmax(dim=0)
+                tok = (tok * lw.view(1, -1, 1, 1)).sum(dim=1)
             h = head.inp(tok) + head.pos
             if phys_tensor is not None:
                 h = torch.cat([h, head._physics_token(phys_tensor, len(h))], 1)

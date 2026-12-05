@@ -220,11 +220,24 @@ stop_pod() {
   local rest_key
   rest_key="$(runpod_rest_key)"
   if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
-    curl -sS -X POST \
+    local code
+    # Try REST API v2 /stop first, then /action {"action":"stop"}.
+    code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
+      -H "Authorization: Bearer $rest_key" \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/stop" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    echo "warning: REST v2 /stop returned HTTP $code ($(cat /tmp/rp_stop.out 2>/dev/null || true)); trying /action..." >&2
+    code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
       -H "Authorization: Bearer $rest_key" \
       -H "Content-Type: application/json" \
       -d '{"action":"stop"}' \
-      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" || true
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    echo "error: REST v2 /action stop returned HTTP $code ($(cat /tmp/rp_stop.out 2>/dev/null || true)); stop pod manually!" >&2
   else
     echo "warning: could not stop pod $RUNPOD_POD_ID via runpodctl or REST API v2; stop it manually" >&2
   fi
@@ -244,12 +257,13 @@ terminate_pod() {
   rest_key="$(runpod_rest_key)"
   if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
     local code
-    code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+    code="$(curl -sS -o /tmp/rp_del.out -w '%{http_code}' -X DELETE \
       -H "Authorization: Bearer $rest_key" \
       "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID" || echo 000)"
     if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
       return
     fi
+    echo "warning: REST v2 DELETE returned HTTP $code ($(cat /tmp/rp_del.out 2>/dev/null || true)); falling back to stop..." >&2
   fi
   stop_pod
 }
