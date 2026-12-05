@@ -29,6 +29,7 @@ TRAIN_WORKERS=10
 DOWNLOAD=0
 PULL_R2=0
 SYNC_R2=0
+R2_PREFIX="runs"
 WITH_V6_BASELINE=0
 STOP_POD=0
 TERMINATE_POD=0
@@ -55,6 +56,7 @@ Options:
   --download               Download LILA dataset first via download_lila.sh
   --pull-r2                Pull existing runs/ from R2 at startup
   --sync-r2                Push runs/ (models + figures, no memmaps) & verify on R2
+  --r2-prefix PREFIX       Remote R2 prefix for pull/push/verify (default: runs)
   --with-v6-baseline       Train 1-seed v6 baseline in <runs>/v6 if missing
   --stop-pod               Stop RunPod pod on exit (success or failure)
   --terminate-pod          Remove RunPod pod after R2 verification succeeds;
@@ -125,6 +127,11 @@ while [ "$#" -gt 0 ]; do
     --sync-r2)
       SYNC_R2=1
       shift
+      ;;
+    --r2-prefix)
+      [ "$#" -ge 2 ] || { echo "error: --r2-prefix needs a prefix" >&2; exit 2; }
+      R2_PREFIX="$2"
+      shift 2
       ;;
     --with-v6-baseline)
       WITH_V6_BASELINE=1
@@ -266,7 +273,7 @@ cleanup() {
   trap - EXIT
   if [ "$rc" -ne 0 ] && [ "$SYNC_R2" -eq 1 ]; then
     echo "Run failed (exit $rc); pushing partial artefacts to R2 before shutdown..." >&2
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" || true
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX" || true
   fi
   if [ "$rc" -eq 0 ] && [ "$TERMINATE_POD" -eq 1 ] && [ "$R2_VERIFIED" -eq 1 ]; then
     terminate_pod
@@ -364,8 +371,8 @@ is_prepared() {
 }
 
 if [ "$PULL_R2" -eq 1 ]; then
-  echo "Pulling saved runs from R2 into $RUNS..."
-  "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS"
+  echo "Pulling saved runs from R2 ($R2_PREFIX) into $RUNS..."
+  "$SCRIPT_DIR/r2_sync.sh" pull-runs "$RUNS" "$R2_PREFIX"
 fi
 
 if [ "$DOWNLOAD" -eq 1 ]; then
@@ -463,9 +470,9 @@ if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ] || [ "$STAGE" = "all" ]; then
   uv run python scripts/make_figures.py "${fig1_args[@]}"
 
   if [ "$SYNC_R2" -eq 1 ]; then
-    echo "Pushing and verifying Stage 1 models and figures on R2..."
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS"
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2
+    echo "Pushing and verifying Stage 1 models and figures on R2 ($R2_PREFIX)..."
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 "$R2_PREFIX"
     if [ "$STAGE" = "single" ] || [ "$STAGE" = "1" ]; then
       R2_VERIFIED=1
     fi
@@ -534,12 +541,12 @@ if [ "$STAGE" = "2" ] || [ "$STAGE" = "all" ]; then
   uv run python scripts/make_figures.py "${fig2_args[@]}"
 
   if [ "$SYNC_R2" -eq 1 ]; then
-    echo "Pushing and verifying Stage 2 models, ensemble, and figures on R2..."
-    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS"
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s1 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s2 ft2 --weights-only
-    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_ens ft2 --ensemble
+    echo "Pushing and verifying Stage 2 models, ensemble, and figures on R2 ($R2_PREFIX)..."
+    "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s0 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s1 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_s2 ft2 --weights-only "$R2_PREFIX"
+    "$SCRIPT_DIR/r2_sync.sh" verify-run v7_ens ft2 --ensemble "$R2_PREFIX"
     R2_VERIFIED=1
   fi
 fi

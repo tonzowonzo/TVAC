@@ -20,8 +20,8 @@ camera coverage):
 
 | Milestone | Overall F1 | Overall Recall | Lepton 3.5 F1 |
 |---|---:|---:|---:|
-| **`v8_s0`** (1-seed ViT-B, same v7 recipe) | **87.5 – 89.5** | **88.0 – 90.0** | **88.0 – 90.5** |
-| **`v8` Teacher** (ViT-L + ViT-B ensemble) | **89.0 – 91.0** | **89.5 – 91.5** | **89.5 – 92.0** |
+| **`v8_L`** (Flagship 304M ViT-L teacher) | **89.0 – 91.0** | **89.5 – 91.5** | **89.5 – 92.0** |
+| **`v8` Distilled Edge** (`convnext-atto`, 2.12M) | **84.0 – 87.0** | **84.5 – 87.5** | **84.5 – 88.0** |
 
 ## Phase 0 — Zero-GPU Peek, Transfer & Leakage Audit
 
@@ -53,35 +53,53 @@ camera coverage):
    - Hold out a fresh site-disjoint evaluation slice of the new drop to track
      generalisation on newer cameras/species.
 
-## Phase 1 — Clean 1-Seed Baseline (`v8_s0`, ViT-B)
+## Phase 1 — Flagship Teacher First (`v8_L`, V-JEPA 2.1 ViT-L)
 
-- Train the exact `v7` ViT-B recipe (`--min-window 32`, `--pool foveated`,
-  `--keep-tokens 0.5 → 1.0`, `--compile`, `--objective f1 --no-demote`) on
-  LILA train + de-duplicated new drop.
+Start at the top of the model ladder so one `prepare.py` pass feeds the best
+possible teacher and all downstream distilled students:
+
+- Train V-JEPA 2.1 **ViT-L** (`--size large`, 304M params, 24 blocks + stem)
+  using the exact `v7` single-layer final-block recipe (`--min-window 32`,
+  `--pool foveated`, `--keep-tokens 0.5 → 1.0`, `--planned-epochs 2`,
+  `--layer-decay 0.85`, `--physics-token`, `--compile`,
+  `--objective f1 --no-demote`) on an A100/H100 over LILA train +
+  de-duplicated new drop.
+  - **Do not enable `--multilayer`:** full-scale ViT-B ablation on
+    `cacophony-heldout` (15,034 tracks / 10,149 clips) showed multi-layer
+    `[6, 9, 12]` readout hurt unseen-camera generalisation once all blocks
+    were unfrozen (`84.1 → 82.3` track recall, `83.9 → 82.6` track F1,
+    `84.7 → 82.7` visit F1). Standard final-block readout wins cleanly.
 - Includes the Core ML fixes landed ahead of `v8`:
   - `hdf_ffc_frac` computed on in-range boxes before FFC filtering.
   - MP4-less / trackless HDF5 and non-160×120 resolution hardening.
   - Evaluate `pooling.visit_smooth(..., skip_unknown_site=True)` on `cacophony-dev`.
+- *(Optional)* Train 1 ViT-B seed (`v8_s0`) and ensemble with `v8_L` via
+  `scripts/ensemble.py` only if a 2-backbone teacher ensemble is needed for
+  extra server accuracy or distillation diversity.
 
-## Phase 2 — Teacher Scaling (ViT-L + Ensemble)
+## Phase 2 — Cache Teacher Logits & Distill Down the Ladder
 
-- Train V-JEPA 2.1 **ViT-L** (`--size large`, ~300M params) on the combined
-  dataset if `v8_s0` confirms the data gain.
-- Ensemble `v8` seeds (`ViT-L` + `ViT-B` via `scripts/ensemble.py`) as the
-  server-grade Teacher and benchmark throughput with `uv run tvac benchmark`.
+1. **Cache teacher logits once** over all training tracks (including unlabelled
+   tracks in the 700 GB drop for free):
+   ```bash
+   uv run python scripts/dump_teacher_logits.py \
+     --runs runs/v8_L --checkpoint ft2 --out runs/v8_teacher --batch-size 128
+   ```
+2. **Distill down to deployment targets** from that single logit table via
+   `scripts/distill.py` (logit-adjusted KL + ground-truth loss + EMA, taking
+   16-frame v3 tubes + the 71-feature physics token):
+   - **Edge / Raspberry Pi student (`--arch convnext-atto`, 2.12M params):**
+     primary on-camera / edge model, exported via `uv run tvac export-onnx` and
+     benchmarked with `uv run tvac benchmark`.
+   - **Fast server student** (larger pretrained `timm` / `small` student, or
+     single ViT-B) if a higher-capacity server tier is needed between `convnext-atto`
+     and `v8_L`.
 
-## Phase 3 — Distillation & Tracking Upgrades (For Deployment)
+## Phase 3 — Tracking Upgrades (Optional)
 
-1. **Cheap server & edge (Raspberry Pi) students:**
-   - Distill the `v8` Teacher ensemble's soft logits (KL + ground-truth loss,
-     including any unlabelled tracks in the 700 GB drop) into:
-     - a single fast server model exported via `uv run tvac export-onnx`, and
-     - a compact 2–5M param 2.5D CNN / MobileNet student taking `48×48×16` v3
-       tubes + the 71-feature physics token for on-camera Pi inference.
-2. **Tracking improvements (optional Phase 4):**
-   - Auxiliary per-tubelet animal-presence head to trim warm footprints/tails.
-   - Fine-tuned V-JEPA Re-ID embeddings for fragment linking across occlusions.
-   - 3-channel thermal detector trained on `v8`-cleaned boxes + ByteTrack.
+- Auxiliary per-tubelet animal-presence head to trim warm footprints/tails.
+- Fine-tuned V-JEPA Re-ID embeddings for fragment linking across occlusions.
+- 3-channel thermal detector trained on `v8`-cleaned boxes + ByteTrack.
 
 ## Licensing & Attribution
 
