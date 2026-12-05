@@ -192,22 +192,73 @@ if [ -z "${RUNPOD_POD_ID:-}" ] && [ -f /etc/rp_environment ]; then
   export RUNPOD_POD_ID
 fi
 
+runpod_rest_key() {
+  if [ -n "${RUNPOD_REST_API_KEY:-}" ]; then
+    printf '%s' "$RUNPOD_REST_API_KEY"
+  elif [ -f /root/.runpod_key ]; then
+    tr -d '\r\n ' < /root/.runpod_key
+  fi
+}
+
 stop_pod() {
-  if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
-    echo "Stopping RunPod pod $RUNPOD_POD_ID..."
-    env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" || true
+  if [ -z "${RUNPOD_POD_ID:-}" ]; then
+    echo "warning: --stop-pod requested, but \$RUNPOD_POD_ID is unavailable; stop the instance in your dashboard" >&2
+    return
+  fi
+  echo "Stopping RunPod pod $RUNPOD_POD_ID..."
+  if command -v runpodctl >/dev/null 2>&1 \
+     && env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+    return
+  fi
+  local rest_key
+  rest_key="$(runpod_rest_key)"
+  if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
+    local code
+    # Try REST API v2 /stop first, then /action {"action":"stop"}.
+    code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
+      -H "Authorization: Bearer $rest_key" \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/stop" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    echo "warning: REST v2 /stop returned HTTP $code ($(cat /tmp/rp_stop.out 2>/dev/null || true)); trying /action..." >&2
+    code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
+      -H "Authorization: Bearer $rest_key" \
+      -H "Content-Type: application/json" \
+      -d '{"action":"stop"}' \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    echo "error: REST v2 /action stop returned HTTP $code ($(cat /tmp/rp_stop.out 2>/dev/null || true)); stop pod manually!" >&2
   else
-    echo "warning: --stop-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; stop the instance in your dashboard" >&2
+    echo "warning: could not stop pod $RUNPOD_POD_ID via runpodctl or REST API v2; stop it manually" >&2
   fi
 }
 
 terminate_pod() {
-  if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
-    echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
-    env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" || stop_pod
-  else
-    echo "warning: --terminate-pod requested, but runpodctl or \$RUNPOD_POD_ID is unavailable; delete the instance manually" >&2
+  if [ -z "${RUNPOD_POD_ID:-}" ]; then
+    echo "warning: --terminate-pod requested, but \$RUNPOD_POD_ID is unavailable; delete the instance manually" >&2
+    return
   fi
+  echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
+  if command -v runpodctl >/dev/null 2>&1 \
+     && env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+    return
+  fi
+  local rest_key
+  rest_key="$(runpod_rest_key)"
+  if [ -n "$rest_key" ] && command -v curl >/dev/null 2>&1; then
+    local code
+    code="$(curl -sS -o /tmp/rp_del.out -w '%{http_code}' -X DELETE \
+      -H "Authorization: Bearer $rest_key" \
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    echo "warning: REST v2 DELETE returned HTTP $code ($(cat /tmp/rp_del.out 2>/dev/null || true)); falling back to stop..." >&2
+  fi
+  stop_pod
 }
 
 cleanup() {
