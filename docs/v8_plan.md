@@ -21,6 +21,7 @@ camera coverage):
 | Milestone | Overall F1 | Overall Recall | Lepton 3.5 F1 |
 |---|---:|---:|---:|
 | **`v8_L`** (Flagship 304M ViT-L teacher) | **89.0 – 91.0** | **89.5 – 91.5** | **89.5 – 92.0** |
+| **`v8` Distilled Server** (`convnext-nano`, 9.15M) | **85.5 – 88.0** | **86.0 – 88.5** | **86.0 – 89.0** |
 | **`v8` Distilled Edge** (`convnext-atto`, 2.12M) | **84.0 – 87.0** | **84.5 – 87.5** | **84.5 – 88.0** |
 
 ## Phase 0 — Zero-GPU Peek, Transfer & Leakage Audit
@@ -50,7 +51,10 @@ camera coverage):
      `cacophony-heldout` clip IDs (and any background-fingerprint matches via
      `tvac.data.devsplit`) from training so the held-out benchmark remains
      strictly comparable to `v7_s0` and `server-v1.2`.
-   - Hold out a fresh site-disjoint evaluation slice of the new drop to track
+   - Freeze a zero-touch site-disjoint evaluation slice
+     (`cacophony-2026-heldout`, stratified across species and camera models with
+     zero background-fingerprint overlap against train or dev, and never used
+     for `--tune-on` or model selection) alongside `cacophony-heldout` to track
      generalisation on newer cameras/species.
 
 ## Phase 1 — Flagship Teacher First (`v8_L`, V-JEPA 2.1 ViT-L)
@@ -85,15 +89,50 @@ possible teacher and all downstream distilled students:
    uv run python scripts/dump_teacher_logits.py \
      --runs runs/v8_L --checkpoint ft2 --out runs/v8_teacher --batch-size 128
    ```
-2. **Distill down to deployment targets** from that single logit table via
-   `scripts/distill.py` (logit-adjusted KL + ground-truth loss + EMA, taking
-   16-frame v3 tubes + the 71-feature physics token):
-   - **Edge / Raspberry Pi student (`--arch convnext-atto`, 2.12M params):**
-     primary on-camera / edge model, exported via `uv run tvac export-onnx` and
-     benchmarked with `uv run tvac benchmark`.
-   - **Fast server student** (larger pretrained `timm` / `small` student, or
-     single ViT-B) if a higher-capacity server tier is needed between `convnext-atto`
-     and `v8_L`.
+2. **Distill down to both deployment tiers** from that single logit table via
+   `scripts/distill.py` (clean `64px` `v3` tubes + the 71-feature physics
+   token, logit-adjusted KL + ground-truth loss + EMA; our 1,068-clip
+   unseen-camera ablation confirmed clean `64px` pure KL+CE beats `96px`,
+   Stage 1+2 fusion, Residual TSM, and feature-hint losses):
+   - **Edge / Raspberry Pi student (`--arch convnext-atto --frames 16`, 2.12M params):**
+     primary on-camera / edge model (111× faster batched GPU inference than
+     ViT-B and ~60–130 ms/track on 4-thread CPU before ONNX/INT8 export;
+     outperforms `T=32` on small-animal F1), exported via
+     `uv run tvac export-onnx` and benchmarked with `uv run tvac benchmark`.
+   - **Fast server student (`--arch convnext-nano --frames 32`, 9.15M params):**
+     cheap single-pass server model (`+2.2 F1 / +3.1 R` over `convnext-atto`
+     on unseen cameras while still 23× faster than ViT-B on GPU), exported
+     via `uv run tvac export-onnx` and benchmarked with
+     `uv run tvac benchmark`.
+
+## Paper & Benchmark Artefacts (Capture Before Deleting Network Volume)
+
+Before deleting the 2 TB Network Volume after `v8` completes, generate and sync
+every artefact needed for a reproducible paper write-up so no GPU pod ever needs
+to be spun back up:
+
+1. **Zero-touch generalisation & scaling split (`cacophony-heldout` vs `cacophony-2026-heldout`):**
+   Score `v8_L`, `convnext-nano` (`T=32`), and `convnext-atto` (`T=16`) once on
+   both `cacophony-heldout` (apples-to-apples against `v7_s0` and `server-v1.2`)
+   and the untouched `cacophony-2026-heldout` site-disjoint slice, with paired
+   camera-unit bootstrap CIs (`scripts/compare.py`).
+2. **Semi-supervised distillation ablation (~15 min, reuses cached `teacher_logits.npz`):**
+   Train one `convnext-atto` run on labelled tracks only versus all tracks
+   (labelled + unlabelled) to quantify the gain from unlabelled thermal tracks in
+   the 700 GB drop.
+3. **Precision–coverage (abstention) & sensor breakdowns:**
+   Sync raw `*_test_probs.npz`, `*_preds.parquet`, and `*_scores.json` for both
+   test splits to R2 (`scripts/r2_sync.sh push-runs`) so precision–coverage
+   curves (for high-precision field predator alerts) and Lepton 3 vs Lepton 3.5
+   breakdowns can be rendered offline without GPU re-runs.
+4. **Cross-tier hardware latency & ONNX/INT8 table:**
+   Export `convnext-atto` (`T=16`) and `convnext-nano` (`T=32`) via
+   `uv run tvac export-onnx` and record `ms/track` and peak memory via
+   `uv run tvac benchmark` across server GPU (H100/A100), laptop GPU/CPU, and
+   Raspberry Pi 4/5 ARM CPU (FP32 & INT8), paired with the completed
+   negative-ablation ledger (`--multilayer` ViT `[6, 9, 12]`, CNN Stage 1+2
+   fusion, `96px` student upsampling, Residual TSM on pretrained `7×7` depthwise
+   convs, feature-hint cosine loss, and scratch `LeVJEPA` SSL).
 
 ## Phase 3 — Tracking Upgrades (Optional)
 
