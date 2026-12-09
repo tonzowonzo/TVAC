@@ -20,25 +20,54 @@ from typing import Any
 
 import h5py
 import pandas as pd
+from cptv import CPTVReader
 
 from tvac.data import classes
+from tvac.data import cptv
 from tvac.data import hdf5
 from tvac.data import splits
 from tvac.data import thermal
 
 
-def inspect_one_hdf5(path: pathlib.Path) -> dict[str, Any]:
-    """Reads lightweight metadata, frame shape, and track tags from one HDF5."""
+def inspect_one_clip(
+    path: pathlib.Path,
+    *,
+    class_set: tuple[str, ...] = classes.CLASSES,
+) -> dict[str, Any]:
+    """Reads lightweight metadata, frame shape, and track tags from one clip."""
     try:
-        with h5py.File(path, "r") as f:
-            shape = tuple(int(s) for s in f["frames/thermals"].shape)
-            first = f["frames/thermals"][0] if shape[0] > 0 else None
-            radiometric = (
-                bool(thermal.kelvin_scale(first) == thermal.CENTI_K_PER_K)
-                if first is not None
-                else False
-            )
-        clip = hdf5.read_clip(path, frames=False)
+        if path.suffix.lower() == ".cptv":
+            with path.open("rb") as f:
+                reader = CPTVReader(f)
+                first = None
+                n_frames = 0
+                for fr in reader:
+                    if getattr(fr, "background_frame", False):
+                        continue
+                    if first is None:
+                        first = fr.pix
+                    n_frames += 1
+                shape = (
+                    (n_frames, int(first.shape[0]), int(first.shape[1]))
+                    if first is not None
+                    else (0, 0, 0)
+                )
+                radiometric = (
+                    bool(thermal.kelvin_scale(first) == thermal.CENTI_K_PER_K)
+                    if first is not None
+                    else False
+                )
+            clip = cptv.read_clip(path, frames=False)
+        else:
+            with h5py.File(path, "r") as f:
+                shape = tuple(int(s) for s in f["frames/thermals"].shape)
+                first = f["frames/thermals"][0] if shape[0] > 0 else None
+                radiometric = (
+                    bool(thermal.kelvin_scale(first) == thermal.CENTI_K_PER_K)
+                    if first is not None
+                    else False
+                )
+            clip = hdf5.read_clip(path, frames=False)
     except Exception as exc:  # noqa: BLE001
         return {"path": str(path), "error": f"{type(exc).__name__}: {exc}"}
 
@@ -48,7 +77,7 @@ def inspect_one_hdf5(path: pathlib.Path) -> dict[str, Any]:
         if not tr.human_tags:
             mapped_labels.append("<unlabelled>")
             continue
-        lbl = classes.track_class(tr.human_tags)
+        lbl = classes.track_class(tr.human_tags, class_set=class_set)
         if lbl is not None:
             mapped_labels.append(lbl)
         else:
@@ -67,15 +96,25 @@ def inspect_one_hdf5(path: pathlib.Path) -> dict[str, Any]:
     }
 
 
+def inspect_one_hdf5(path: pathlib.Path) -> dict[str, Any]:
+    """Backwards-compatible alias for `inspect_one_clip`."""
+    return inspect_one_clip(path)
+
+
 def audit_directory(
     hdf_dir: pathlib.Path,
     *,
     lila_tracks: pathlib.Path | None = None,
     workers: int = 8,
     limit: int | None = None,
+    class_set: tuple[str, ...] = classes.CLASSES,
 ) -> dict[str, Any]:
-    """Audits all `.hdf5` files under `hdf_dir` and checks for test leakage."""
-    files = sorted(hdf_dir.rglob("*.hdf5"))
+    """Audits all `.hdf5` / `.cptv` files under `hdf_dir` for test leakage."""
+    files = sorted(
+        p
+        for p in hdf_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in {".hdf5", ".cptv"}
+    )
     if limit is not None:
         files = files[:limit]
 
@@ -103,11 +142,14 @@ def audit_directory(
     overlap_heldout: list[int] = []
     overlap_train: list[int] = []
 
+    def _inspect(p: pathlib.Path) -> dict[str, Any]:
+        return inspect_one_clip(p, class_set=class_set)
+
     if workers <= 1 or len(files) <= 4:
-        results = [inspect_one_hdf5(p) for p in files]
+        results = [_inspect(p) for p in files]
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(inspect_one_hdf5, files))
+            results = list(ex.map(_inspect, files))
 
     for rec in results:
         if "error" in rec:
@@ -163,14 +205,21 @@ def main() -> None:
         type=int,
         help="Optional cap on number of files to inspect (for quick peeks)",
     )
+    ap.add_argument(
+        "--v8-classes",
+        action="store_true",
+        help="Use 19-class v8 vocabulary (adds chicken and weka)",
+    )
     ap.add_argument("--out", type=pathlib.Path, help="Optional JSON output")
     args = ap.parse_args()
 
+    class_set = classes.V8_CLASSES if args.v8_classes else classes.CLASSES
     report = audit_directory(
         args.hdf_dir,
         lila_tracks=args.lila_tracks,
         workers=args.workers,
         limit=args.limit,
+        class_set=class_set,
     )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)

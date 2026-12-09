@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import torch
 
 from tvac import device as device_lib
-from tvac.data import hdf5
+from tvac.data import cptv
 from tvac.features import physics
 from tvac.models import augment
 from tvac.models import classify as classify_lib
@@ -20,7 +20,7 @@ def _cmd_classify(args: argparse.Namespace) -> None:
     model = classify_lib.load_model(args.checkpoint, device=args.device)
     all_rows = []
     for path in args.clips:
-        clip = hdf5.read_clip(path)
+        clip = cptv.read_clip_any(path)
         rows = classify_lib.classify_clip(
             clip,
             model,
