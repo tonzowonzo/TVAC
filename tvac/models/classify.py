@@ -43,6 +43,7 @@ class LoadedModel:
     has_physics: bool
     res: int = vjepa.INPUT_RES
     multilayer: bool = False
+    class_names: tuple[str, ...] = classes.CLASSES
 
 
 def resolve_checkpoint(
@@ -164,9 +165,11 @@ def load_model(
         if "layer_logits" in ckpt_head
         else 1
     )
+    n_classes = int(ckpt_head["head.2.weight"].shape[0])
+    class_names = classes.by_count(n_classes)
     embed_dim = int(encoder.embed_dim)  # type: ignore[arg-type]
     head = head_lib.TokenHead(
-        len(classes.CLASSES),
+        n_classes,
         n_tokens,
         embed_dim,
         n_physics=n_physics,
@@ -182,6 +185,7 @@ def load_model(
         has_physics=n_physics > 0,
         res=res,
         multilayer=n_layers > 1,
+        class_names=class_names,
     )
 
 
@@ -298,16 +302,16 @@ def classify_clip(
         if clip_beta > 0 and len(probs) > 1:
             logp = np.log(probs.astype(np.float64) + fuse.EPS)
             meta = pd.DataFrame({"clip": [clip.id] * len(probs)})
-            fp_idx = classes.CLASSES.index("false-positive")
+            fp_idx = model.class_names.index("false-positive")
             pooled = pooling.clip_pool(logp, meta, clip_beta, fp_idx)
             probs = np.exp(pooled).astype(np.float32)
 
-    k = max(1, min(top_k, len(classes.CLASSES)))
+    k = max(1, min(top_k, len(model.class_names)))
     results: list[dict[str, Any]] = []
     for (tr, regions), p in zip(kept, probs, strict=True):
         order = np.argsort(p)[::-1][:k]
         top_items = [
-            {"label": classes.CLASSES[int(i)], "prob": round(float(p[i]), 4)}
+            {"label": model.class_names[int(i)], "prob": round(float(p[i]), 4)}
             for i in order
         ]
         results.append(

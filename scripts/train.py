@@ -460,8 +460,11 @@ def main() -> None:
     tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
     if tubes.ndim != (5 if args.inputs == "v3" else 4):
         ap.error(f"tubes.npy has shape {tubes.shape}, not {args.inputs} tubes")
+    run_classes = classes.for_run(args.run)
     try:
-        labels = metadata.label_indices(tracks, args.labels)[rows]
+        labels = metadata.label_indices(
+            tracks, args.labels, class_set=run_classes
+        )[rows]
     except KeyError as e:
         ap.error(e.args[0])
     sites = tracks["site"].to_numpy()[rows]
@@ -522,7 +525,7 @@ def main() -> None:
             ap.error("physics.parquet has no physics features")
         phys = feats[list(physics.TOKEN_COLUMNS)].to_numpy(np.float32)[rows]
     head = head_lib.TokenHead(
-        len(classes.CLASSES),
+        len(run_classes),
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
@@ -583,9 +586,9 @@ def main() -> None:
         if args.phase.startswith("lp")
         else steps_epoch * cfg.planned_epochs
     )
-    loss_fn = train.make_loss(
-        cfg, labels[tr], len(classes.CLASSES), weights
-    ).to(device)
+    loss_fn = train.make_loss(cfg, labels[tr], len(run_classes), weights).to(
+        device
+    )
     run_encoder = torch.compile(encoder) if args.compile else encoder
     run_head = torch.compile(head) if args.compile else head
     with open(args.run / f"{args.phase}.log", "a") as log:
@@ -649,7 +652,7 @@ def main() -> None:
         p = (
             np.concatenate(parts)
             if parts
-            else np.zeros((0, len(classes.CLASSES)), np.float32)
+            else np.zeros((0, len(run_classes)), np.float32)
         )
         y = labels[va]
         score = (

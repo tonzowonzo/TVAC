@@ -123,7 +123,7 @@ def _predict_crops(
         logits = model(xt, ph)
         out.append(logits.float().softmax(dim=-1).cpu().numpy())
     if not out:
-        return np.zeros((0, len(classes.CLASSES)), np.float32)
+        return np.zeros((0, model.n_classes), np.float32)
     return np.concatenate(out, axis=0)
 
 
@@ -180,12 +180,14 @@ def main() -> None:
     if not np.array_equal(t_rows, tube_rows):
         raise ValueError("teacher_logits.npz rows do not match tube_rows.npy")
 
-    y_all = metadata.label_indices(tracks, "hdf5")
+    run_classes = classes.for_run(args.run)
+    n_classes = len(run_classes)
+    y_all = metadata.label_indices(tracks, "hdf5", class_set=run_classes)
     y_tubes = y_all[tube_rows]
     labelled = y_tubes >= 0
-    counts = np.bincount(
-        y_tubes[labelled], minlength=len(classes.CLASSES)
-    ).astype(np.float64)
+    counts = np.bincount(y_tubes[labelled], minlength=n_classes).astype(
+        np.float64
+    )
     counts = np.clip(counts, 1.0, None)
     log_prior = torch.tensor(
         np.log(counts / counts.sum()), dtype=torch.float32, device=dev
@@ -202,7 +204,7 @@ def main() -> None:
 
     model = student_lib.build_student(
         args.arch,
-        len(classes.CLASSES),
+        n_classes,
         n_physics=n_physics,
         max_frames=args.frames,
         pretrained=not args.no_pretrained,
@@ -291,6 +293,7 @@ def main() -> None:
         "matched.npy",
         "tube_rows.npy",
         "crop_rows.json",
+        "classes.json",
     ):
         src = (args.run / name).resolve()
         dst = args.out / name
@@ -319,7 +322,7 @@ def main() -> None:
     )
     np.savez(
         args.out / "student_val_probs.npz",
-        P=np.zeros((0, len(classes.CLASSES)), np.float32),
+        P=np.zeros((0, n_classes), np.float32),
         rows=np.zeros(0, int),
         val_rows=np.zeros(0, int),
         labels="hdf5",

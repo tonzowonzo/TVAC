@@ -1,8 +1,11 @@
 import datetime
 import json
+import pathlib
+import subprocess
 import types
 
 import numpy as np
+import pytest
 
 from tvac.data import classes
 from tvac.data import cptv
@@ -130,3 +133,29 @@ def test_read_clip_skips_background_and_detects_ffc(tmp_path, monkeypatch):
     assert clip.tracks[0].human_tags == ("weka",)
     assert clip.tracks[0].human_confidence == 0.85
     assert clip.tracks[0].regions.shape == (1, 7)
+
+
+def test_classes_for_run_and_by_count(tmp_path):
+    assert classes.for_run(tmp_path) == classes.CLASSES
+    (tmp_path / "classes.json").write_text(json.dumps(list(classes.V8_CLASSES)))
+    assert classes.for_run(tmp_path) == classes.V8_CLASSES
+    assert classes.by_count(17) == classes.CLASSES
+    assert classes.by_count(19) == classes.V8_CLASSES
+    with pytest.raises(ValueError, match="unsupported class count"):
+        classes.by_count(12)
+
+
+def test_run_cloud_v8_help():
+    script = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "scripts"
+        / ("run_cloud_v8.sh")
+    )
+    res = subprocess.run(
+        ["bash", str(script), "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--stage" in res.stdout
+    assert "v8" in res.stdout.lower()

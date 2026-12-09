@@ -11,7 +11,6 @@ import pandas as pd
 import torch
 
 from tvac import device as device_lib
-from tvac.data import classes
 from tvac.data import splits
 from tvac.features import physics
 from tvac.models import augment
@@ -107,8 +106,9 @@ def main() -> None:
         if "layer_logits" in ckpt_head
         else 1
     )
+    n_classes = int(ckpt_head["head.2.weight"].shape[0])
     head = head_lib.TokenHead(
-        len(classes.CLASSES),
+        n_classes,
         n_tokens,
         encoder.embed_dim,
         n_physics=0 if phys is None else phys.shape[1],
@@ -122,7 +122,7 @@ def main() -> None:
         encoder = torch.compile(encoder)
         head = torch.compile(head)
     if len(rows) == 0:
-        p = np.zeros((0, len(classes.CLASSES)), np.float32)
+        p = np.zeros((0, n_classes), np.float32)
     else:
         p = np.concatenate(
             [
