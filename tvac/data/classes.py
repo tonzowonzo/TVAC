@@ -2,6 +2,8 @@
 
 import functools
 import json
+import os
+import pathlib
 import types
 from collections.abc import Iterable
 from collections.abc import Mapping
@@ -79,3 +81,29 @@ def track_class(
         return None
     (label,) = mapped
     return label if label in allowed else None
+
+
+def for_run(run_dir: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Returns the class vocabulary for a run directory.
+
+    Reads `<run_dir>/classes.json` when present (e.g. 19-class `V8_CLASSES`
+    written by `scripts/prepare_cptv.py`), falling back to the 17-class
+    `CLASSES` for LILA/v7 runs.
+    """
+    path = pathlib.Path(run_dir) / "classes.json"
+    if path.is_file():
+        return tuple(str(c) for c in json.loads(path.read_text()))
+    return CLASSES
+
+
+def by_count(n_classes: int) -> tuple[str, ...]:
+    """Returns the standard class tuple matching an output head width."""
+    if n_classes == len(CLASSES):
+        return CLASSES
+    if n_classes == len(V8_CLASSES):
+        return V8_CLASSES
+    if n_classes == len(CACOPHONY_V8_CLASSES):
+        return CACOPHONY_V8_CLASSES
+    if n_classes == len(CACOPHONY_CLASSES):
+        return CACOPHONY_CLASSES
+    raise ValueError(f"unsupported class count: {n_classes}")

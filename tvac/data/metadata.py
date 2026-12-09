@@ -259,7 +259,11 @@ def read_tag_file(path: str | os.PathLike, tracks: pd.DataFrame) -> pd.Series:
     return labels_from_tags(pd.Series(tags, index=tracks.index, dtype=object))
 
 
-def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
+def label_indices(
+    tracks: pd.DataFrame,
+    source: str = "metadata",
+    class_set: tuple[str, ...] = classes.CLASSES,
+) -> np.ndarray:
     """Each track's class index from one label column.
 
     Args:
@@ -267,13 +271,14 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
         source: "metadata" (LILA's labels, `label`) or "hdf5" (Cacophony's
             own tags, `label_hdf5`, from `build_tracks.py --hdf5-labels` or
             `--tag-file`).
+        class_set: Target class vocabulary (default: 17-class `CLASSES`).
 
     Returns:
         int array, -1 where the track has no label in that column.
 
     Raises:
         KeyError: If the table has no such column.
-        ValueError: If a label is not one of `classes.CLASSES`.
+        ValueError: If a label is not one of `class_set`.
     """
     column = LABEL_SOURCES[source]
     if column not in tracks:
@@ -283,9 +288,9 @@ def label_indices(tracks: pd.DataFrame, source: str = "metadata") -> np.ndarray:
         )
     labels = tracks[column]
     known = labels.notna().to_numpy()
-    unknown = set(labels[known]) - set(classes.CLASSES)
+    unknown = set(labels[known]) - set(class_set)
     if unknown:
         raise ValueError(f"labels outside the class list: {sorted(unknown)}")
     out = np.full(len(tracks), -1)
-    out[known] = labels[known].map(classes.CLASSES.index).to_numpy()
+    out[known] = labels[known].map(class_set.index).to_numpy()
     return out
