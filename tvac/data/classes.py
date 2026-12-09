@@ -5,6 +5,7 @@ import json
 import types
 from collections.abc import Iterable
 from collections.abc import Mapping
+from collections.abc import Sequence
 from importlib import resources
 
 CACOPHONY_CLASSES = (
@@ -27,6 +28,9 @@ CACOPHONY_CLASSES = (
 )
 CLASSES = tuple(sorted((*CACOPHONY_CLASSES, "insect")))
 ANIMALS = frozenset(CLASSES) - {"false-positive"}
+V8_EXTRA_CLASSES = ("chicken", "weka")
+CACOPHONY_V8_CLASSES = tuple(sorted((*CACOPHONY_CLASSES, *V8_EXTRA_CLASSES)))
+V8_CLASSES = tuple(sorted((*CACOPHONY_V8_CLASSES, "insect")))
 
 
 @functools.cache
@@ -40,23 +44,38 @@ def regroup() -> Mapping[str, str]:
     return types.MappingProxyType(json.loads(path.read_text()))
 
 
-def map_tag(tag: str) -> str:
-    """Maps one Cacophony tag to its class, or returns it unchanged."""
+def map_tag(tag: str, *, preserve: Iterable[str] = ()) -> str:
+    """Maps one Cacophony tag to its class, or returns it unchanged.
+
+    Args:
+        tag: Raw Cacophony human tag.
+        preserve: Optional class names kept as-is instead of regrouping
+            (e.g. `chicken` and `weka` in `V8_CLASSES`).
+    """
+    if tag in preserve:
+        return tag
     return regroup().get(tag, tag)
 
 
-def track_class(tags: Iterable[str]) -> str | None:
+def track_class(
+    tags: Iterable[str],
+    *,
+    class_set: Sequence[str] = CLASSES,
+) -> str | None:
     """Maps a track's human tags to a single modelled class.
 
     Args:
         tags: The raw human tags on one track.
+        class_set: Target class vocabulary (`CLASSES` for 17-class LILA/v7,
+            `V8_CLASSES` or `CACOPHONY_V8_CLASSES` for 18/19-class v8).
 
     Returns:
         The class, or None if the tags map to several classes, to an
         unmodelled class, or there are no tags.
     """
-    mapped = {map_tag(t) for t in tags}
+    allowed = frozenset(class_set)
+    mapped = {map_tag(t, preserve=allowed) for t in tags}
     if len(mapped) != 1:
         return None
     (label,) = mapped
-    return label if label in CLASSES else None
+    return label if label in allowed else None

@@ -338,11 +338,23 @@ wheels = [
 ]
 
 [[package]]
+name = "cptv"
+version = "1.5.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/33/3c3802242b34c74dfae07abd640b8a887e00dc3d1c625c497df5abeafba3/cptv-1.5.5.tar.gz", hash = "sha256:36a43033eed332b2d12d0f263ee2b4f5629473d20dc9118d3bb2c6679bc89ebc", size = 14659, upload-time = "2026-09-28T21:57:17.653Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/04/8cc40af30e7a667b73c046b2c6d24998ce99ec8bf7af1613632dcf2708b7/cptv-1.5.5-py3-none-any.whl", hash = "sha256:83aa95ad42e35811a235868d09a0241bf8298d2fa300ebae253c8d8b75910a4d", size = 13650, upload-time = "2026-09-28T21:56:00.596Z" },
+]
+
+[[package]]
 name = "cuda-bindings"
 version = "13.4.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cuda-pathfinder", marker = "python_full_version < '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d7/38/87909f62598d02d9e5c536326aed1755f6bfa190285507b962bb601e0005/cuda_bindings-13.4.4-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b346bfe1dda49537537c06cc4727b2210d949d8aee883cb591bca46581629d00", size = 6488222, upload-time = "2026-10-14T12:35:20.703Z" },
@@ -2198,6 +2210,7 @@ version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "av" },
+    { name = "cptv" },
     { name = "einops" },
     { name = "h5py" },
     { name = "lightgbm" },
@@ -2230,6 +2243,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=14" },
+    { name = "cptv", specifier = ">=1.5.5" },
     { name = "einops", specifier = ">=0.8" },
     { name = "h5py", specifier = ">=3.12" },
     { name = "lightgbm", specifier = ">=4.5" },

@@ -1,0 +1,132 @@
+import datetime
+import json
+import types
+
+import numpy as np
+
+from tvac.data import classes
+from tvac.data import cptv
+
+
+def test_v8_classes_preserve_chicken_and_weka_without_breaking_v7():
+    assert len(classes.CACOPHONY_CLASSES) == 16
+    assert len(classes.CLASSES) == 17
+    assert len(classes.CACOPHONY_V8_CLASSES) == 18
+    assert len(classes.V8_CLASSES) == 19
+    assert "chicken" in classes.CACOPHONY_V8_CLASSES
+    assert "weka" in classes.CACOPHONY_V8_CLASSES
+
+    # Default 17-class LILA parity unchanged.
+    assert classes.track_class(["chicken"]) == "bird"
+    assert classes.track_class(["stoat"]) == "mustelid"
+
+    # 18/19-class v8 preserves chicken and weka while still regrouping aliases.
+    assert (
+        classes.track_class(["chicken"], class_set=classes.V8_CLASSES)
+        == "chicken"
+    )
+    assert classes.track_class(["weka"], class_set=classes.V8_CLASSES) == "weka"
+    assert (
+        classes.track_class(["stoat"], class_set=classes.V8_CLASSES)
+        == "mustelid"
+    )
+
+
+def test_parse_positions_order_and_frame_number_and_blank():
+    pos = [
+        {"x": 10, "y": 20, "width": 8, "height": 6, "order": 5, "mass": 12},
+        {"x": 11, "y": 20, "width": 8, "height": 6, "order": 6, "blank": True},
+        {"x": 12, "y": 21, "width": 7, "height": 5, "frame_number": 3},
+        {"x": 0, "y": 0, "width": 0, "height": 5, "order": 7},
+    ]
+    arr = cptv._parse_positions(pos)
+    assert arr.dtype == np.int64
+    assert arr.shape == (2, 7)
+    # Sorted by frame index (3 then 5).
+    assert arr[0].tolist() == [12, 21, 19, 26, 3, 0, 0]
+    assert arr[1].tolist() == [10, 20, 18, 26, 5, 12, 0]
+
+
+def test_parse_human_tags_ignores_automatic():
+    raw_tags = [
+        {"automatic": True, "what": "possum", "confidence": 0.99},
+        {"automatic": False, "what": "Mustelid", "confidence": 0.8},
+        {"automatic": False, "what": "mustelid", "confidence": 0.9},
+    ]
+    tags, conf = cptv._parse_human_tags(raw_tags)
+    assert tags == ("mustelid",)
+    assert conf == 0.9
+
+
+def test_read_clip_skips_background_and_detects_ffc(tmp_path, monkeypatch):
+    def _fr(val, bg=False, on_s=100.0, ffc_s=0.0):
+        return types.SimpleNamespace(
+            pix=np.full((120, 160), val, dtype=np.uint16),
+            background_frame=bg,
+            time_on=datetime.timedelta(seconds=on_s),
+            last_ffc_time=datetime.timedelta(seconds=ffc_s),
+        )
+
+    fake_frames = [
+        _fr(29000, bg=True, on_s=0.0, ffc_s=0.0),
+        _fr(29100, bg=False, on_s=100.0, ffc_s=95.0),  # FFC (5s < 10s)
+        _fr(29200, bg=False, on_s=100.1, ffc_s=50.0),  # clean
+    ]
+
+    class _FakeReader:
+        model = b"lepton3.5"
+        timestamp = datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
+
+        def __init__(self, _fh):
+            pass
+
+        def __iter__(self):
+            return iter(fake_frames)
+
+    monkeypatch.setattr(cptv, "CPTVReader", _FakeReader)
+    clip_path = tmp_path / "12345-test.cptv"
+    clip_path.write_bytes(b"stub")
+    meta_path = tmp_path / "12345-test.txt"
+    meta_path.write_text(
+        json.dumps(
+            {
+                "id": 12345,
+                "model": "lepton3.5",
+                "recordingDateTime": "2024-01-02T03:04:05Z",
+                "Tracks": [
+                    {
+                        "id": 99,
+                        "positions": [
+                            {
+                                "x": 10,
+                                "y": 10,
+                                "width": 12,
+                                "height": 12,
+                                "order": 1,
+                                "mass": 20,
+                            }
+                        ],
+                        "tags": [
+                            {"automatic": True, "what": "rodent"},
+                            {
+                                "automatic": False,
+                                "what": "weka",
+                                "confidence": 0.85,
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+
+    clip = cptv.read_clip_any(clip_path)
+    assert clip.id == 12345
+    assert clip.model == "lepton3.5"
+    assert clip.thermals.shape == (2, 120, 160)
+    assert int(clip.thermals[0, 0, 0]) == 29100
+    assert clip.ffc_frames.tolist() == [0]
+    assert len(clip.tracks) == 1
+    assert clip.tracks[0].human_tags == ("weka",)
+    assert clip.tracks[0].human_confidence == 0.85
+    assert clip.tracks[0].regions.shape == (1, 7)
