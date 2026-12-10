@@ -32,8 +32,8 @@ class AttentionMap:
             `[0, grid - 1]`.
         offset_cells: Distance of `centroid_xy` from crop centre
             `((grid - 1) / 2, (grid - 1) / 2)` in patch-grid cells.
-        border_mass: Share of visual attention on the outermost 2-cell border
-            ring (high values indicate a too-tight crop that needs zoom-out).
+        border_mass: Share of visual attention on the outermost 1-cell border
+            rim (high values indicate a too-tight crop that needs zoom-out).
         phys_weight: Share of cross-attention placed on the physics token.
     """
 
@@ -115,7 +115,7 @@ def _spatial_centroid(heatmap: np.ndarray) -> tuple[float, float, float]:
     return cx, cy, dist
 
 
-def _border_mass(heatmap: np.ndarray, ring: int = 2) -> float:
+def _border_mass(heatmap: np.ndarray, ring: int = 1) -> float:
     mean_map = heatmap.mean(axis=0)
     tot = float(mean_map.sum())
     if tot <= 1e-12:
@@ -213,8 +213,8 @@ def refine_regions(
     frame_shape: tuple[int, int],
     *,
     min_window: int = classify.DEFAULT_MIN_WINDOW,
-    min_offset_cells: float = 0.5,
-    border_zoom_thresh: float = 0.30,
+    min_offset_cells: float = 2.0,
+    border_zoom_thresh: float = 0.45,
     zoom_out_scale: float = 1.35,
     active_thresh: float = 0.0,
 ) -> tuple[np.ndarray, tuple[int, int]]:
