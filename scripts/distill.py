@@ -195,10 +195,12 @@ def main() -> None:
 
     phys_all = None
     phys_tubes = None
+    phys_cols: tuple[str, ...] = ()
     n_physics = 0
     if not args.no_physics:
         phys_df = pd.read_parquet(args.run / "physics.parquet")
-        phys_all = phys_df[list(physics.TOKEN_COLUMNS)].to_numpy(np.float32)
+        phys_cols = physics.token_columns_for_frame(phys_df.columns)
+        phys_all = phys_df[list(phys_cols)].to_numpy(np.float32)
         phys_tubes = phys_all[tube_rows]
         n_physics = phys_all.shape[1]
 
@@ -328,9 +330,7 @@ def main() -> None:
         labels="hdf5",
         inputs="v3",
         physics_token=n_physics > 0,
-        physics_columns=np.array(
-            physics.TOKEN_COLUMNS if n_physics > 0 else (), dtype=str
-        ),
+        physics_columns=np.array(phys_cols, dtype=str),
     )
     np.savez(
         args.out / "student_test_probs.npz",

@@ -159,3 +159,50 @@ def test_run_cloud_v8_help():
     )
     assert "--stage" in res.stdout
     assert "v8" in res.stdout.lower()
+
+
+def test_v8_physics_token_columns_and_features():
+    from tvac.features import heat
+    from tvac.features import motion
+    from tvac.features import physics
+
+    assert len(physics.TOKEN_COLUMNS) == 71
+    assert len(physics.V8_TOKEN_COLUMNS) == 76
+    assert (
+        physics.token_columns_for_frame(physics.TOKEN_COLUMNS)
+        == physics.TOKEN_COLUMNS
+    )
+    assert (
+        physics.token_columns_for_frame(physics.V8_TOKEN_COLUMNS)
+        == physics.V8_TOKEN_COLUMNS
+    )
+    assert physics.token_columns_by_count(0) == ()
+    assert physics.token_columns_by_count(71) == physics.TOKEN_COLUMNS
+    assert physics.token_columns_by_count(76) == physics.V8_TOKEN_COLUMNS
+    with pytest.raises(ValueError, match="unsupported physics feature count"):
+        physics.token_columns_by_count(42)
+
+    # Synthetic 20-frame thermal clip with a pre-existing warm spot & cooling.
+    thermals = np.full((20, 40, 40), 29000, dtype=np.uint16)
+    thermals[0:6, 10:18, 10:18] = 29400  # +4 K pre-track heat
+    for t in range(6, 20):
+        thermals[t, 10:18, 10:18] = 29500 - 20 * (t - 6)
+    regs = np.array(
+        [[10, 10, 18, 18, f, 20, 0] for f in range(6, 20)], dtype=np.int64
+    )
+    hf = heat.track_heat_features(
+        thermals, regs, np.array([], dtype=np.int64), 100.0
+    )
+    assert np.isclose(hf["hdf_dt_pre_track"], 4.0, atol=0.1)
+    assert hf["hdf_dt_trend"] < 0.0
+
+    # Oscillating vertical motion triggers vy_sign_flips == 1.0.
+    pts = [
+        [10.0 + i, 10.0 + (2.0 if i % 2 else 0.0), float(i)] for i in range(8)
+    ]
+    mf = motion.point_features(pts, 9.0, 40, 40)
+    assert np.isclose(mf["vy_sign_flips"], 1.0)
+
+    merged = {**hf, **mf}
+    physics.add_v8_derived(merged)
+    assert np.isfinite(merged["v_body_len"]) and merged["v_body_len"] > 0.0

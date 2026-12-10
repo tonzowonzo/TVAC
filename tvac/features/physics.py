@@ -91,6 +91,49 @@ NOT_IN_TOKEN = NOT_IN_SIDE + (
     "hdf_ambient_c",
 )
 TOKEN_COLUMNS = tuple(c for c in PHYSICS_COLUMNS if c not in NOT_IN_TOKEN)
+V8_EXTRA_TOKEN_COLUMNS = (
+    "hdf_dt_pre_track",
+    "hdf_dt_trend",
+    "hdf_area_hf_power",
+    "vy_sign_flips",
+    "v_body_len",
+)
+V8_TOKEN_COLUMNS = TOKEN_COLUMNS + V8_EXTRA_TOKEN_COLUMNS
+
+
+def add_v8_derived(feats: dict[str, float]) -> dict[str, float]:
+    """Adds scale-invariant `v_body_len` from `v_med` and box/blob area."""
+    v_med = feats.get("v_med", np.nan)
+    bw = feats.get("hdf_box_w_med", np.nan)
+    bh = feats.get("hdf_box_h_med", np.nan)
+    if np.isfinite(v_med) and np.isfinite(bw) and np.isfinite(bh):
+        feats["v_body_len"] = float(v_med / np.sqrt(max(bw * bh, 1.0)))
+    else:
+        feats["v_body_len"] = np.nan
+    return feats
+
+
+def token_columns_for_frame(columns: Iterable[str]) -> tuple[str, ...]:
+    """Returns `V8_TOKEN_COLUMNS` if v8 extras exist, else `TOKEN_COLUMNS`."""
+    col_set = set(columns)
+    if all(c in col_set for c in V8_EXTRA_TOKEN_COLUMNS):
+        return V8_TOKEN_COLUMNS
+    return TOKEN_COLUMNS
+
+
+def token_columns_by_count(n_physics: int) -> tuple[str, ...]:
+    """Maps a checkpoint's physics input width (0, 71, 76) to column names.
+
+    Raises:
+        ValueError: If `n_physics` does not match a known vocabulary.
+    """
+    if n_physics == 0:
+        return ()
+    if n_physics == len(TOKEN_COLUMNS):
+        return TOKEN_COLUMNS
+    if n_physics == len(V8_TOKEN_COLUMNS):
+        return V8_TOKEN_COLUMNS
+    raise ValueError(f"unsupported physics feature count: {n_physics}")
 
 
 def recorded_token_columns(record: Any) -> tuple[str, ...]:

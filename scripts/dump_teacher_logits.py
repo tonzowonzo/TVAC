@@ -18,7 +18,6 @@ import pandas as pd
 import torch
 
 from tvac import device as device_lib
-from tvac.features import physics
 from tvac.models import augment
 from tvac.models import backbone
 from tvac.models import classify as classify_lib
@@ -90,9 +89,6 @@ def main() -> None:
     lengths = np.load(first / "tube_len.npy")
     tube_rows = np.load(first / "tube_rows.npy")
     phys_df = pd.read_parquet(first / "physics.parquet")
-    phys_all = phys_df[list(physics.TOKEN_COLUMNS)].to_numpy(np.float32)[
-        tube_rows
-    ]
 
     acc: np.ndarray | None = None
     for run_dir in args.runs:
@@ -103,11 +99,18 @@ def main() -> None:
         if args.compile:
             loaded.encoder = torch.compile(loaded.encoder)  # type: ignore[assignment]
             loaded.head = torch.compile(loaded.head)  # type: ignore[assignment]
+        phys_all = (
+            phys_df[list(loaded.physics_columns)].to_numpy(np.float32)[
+                tube_rows
+            ]
+            if loaded.has_physics
+            else None
+        )
         logits = _predict_logits_chunked(
             loaded,
             tubes,
             lengths,
-            phys_all if loaded.has_physics else None,
+            phys_all,
             args.device,
             args.batch_size,
         )

@@ -44,6 +44,7 @@ class LoadedModel:
     res: int = vjepa.INPUT_RES
     multilayer: bool = False
     class_names: tuple[str, ...] = classes.CLASSES
+    physics_columns: tuple[str, ...] = ()
 
 
 def resolve_checkpoint(
@@ -186,6 +187,7 @@ def load_model(
         res=res,
         multilayer=n_layers > 1,
         class_names=class_names,
+        physics_columns=physics.token_columns_by_count(n_physics),
     )
 
 
@@ -194,20 +196,23 @@ def track_physics_vector(
     regions: np.ndarray,
     scale: float,
     fps: float = DEFAULT_FPS,
+    columns: tuple[str, ...] = physics.TOKEN_COLUMNS,
 ) -> np.ndarray:
-    """Computes `physics.TOKEN_COLUMNS` from raw HDF5 frames and boxes.
+    """Computes physics token features from raw frames and track boxes.
 
     MP4-only blob features are left as NaN, which `TokenHead` masks with its
     learned missing-feature representation.
 
     Args:
-        clip: Loaded HDF5 clip.
+        clip: Loaded HDF5 or CPTV clip.
         regions: Usable track boxes `(n, 7)` from `crops.usable_regions`.
         scale: Raw units per kelvin.
         fps: Frame rate in frames per second.
+        columns: Feature column ordering (default `physics.TOKEN_COLUMNS`;
+            use `physics.V8_TOKEN_COLUMNS` for v8).
 
     Returns:
-        float32 vector of shape `(len(physics.TOKEN_COLUMNS),)`.
+        float32 vector of shape `(len(columns),)`.
     """
     height, width = clip.thermals.shape[1:]
     feats: dict[str, float] = {}
@@ -227,8 +232,9 @@ def track_physics_vector(
         )
         feats.update(motion.point_features(pts.tolist(), fps, width, height))
         feats["start_t"] = float(regions[0, 4]) / fps
+    physics.add_v8_derived(feats)
     return np.array(
-        [feats.get(col, np.nan) for col in physics.TOKEN_COLUMNS],
+        [feats.get(col, np.nan) for col in columns],
         dtype=np.float32,
     )
 
@@ -281,7 +287,10 @@ def classify_clip(
             )
         )
         if model.has_physics:
-            phys_list.append(track_physics_vector(clip, regions, scale, fps))
+            cols = model.physics_columns or physics.TOKEN_COLUMNS
+            phys_list.append(
+                track_physics_vector(clip, regions, scale, fps, columns=cols)
+            )
     if not kept:
         return []
 
