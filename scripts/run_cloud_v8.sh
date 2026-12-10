@@ -120,9 +120,15 @@ export TORCH_HOME="${TORCH_HOME:-$CACHE_ROOT/.cache/torch}"
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-$CACHE_ROOT/.cache/inductor}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$CACHE_ROOT/.cache/uv}"
 
-if [ -z "${RUNPOD_POD_ID:-}" ] && [ -f /etc/rp_environment ]; then
-  RUNPOD_POD_ID="$(sed -n "s/^export RUNPOD_POD_ID=//p; s/^RUNPOD_POD_ID=//p" /etc/rp_environment | tail -n 1 | tr -d "\"'")"
-  export RUNPOD_POD_ID
+if [ -f /etc/rp_environment ]; then
+  if [ -z "${RUNPOD_POD_ID:-}" ]; then
+    RUNPOD_POD_ID="$(sed -n "s/^export RUNPOD_POD_ID=//p; s/^RUNPOD_POD_ID=//p" /etc/rp_environment | tail -n 1 | tr -d "\"'")"
+    export RUNPOD_POD_ID
+  fi
+  if [ -z "${RUNPOD_API_KEY:-}" ]; then
+    RUNPOD_API_KEY="$(sed -n "s/^export RUNPOD_API_KEY=//p; s/^RUNPOD_API_KEY=//p" /etc/rp_environment | tail -n 1 | tr -d "\"'")"
+    export RUNPOD_API_KEY
+  fi
 fi
 
 runpod_rest_key() {
@@ -130,6 +136,8 @@ runpod_rest_key() {
     printf '%s' "$RUNPOD_REST_API_KEY"
   elif [ -f /root/.runpod_key ]; then
     tr -d '\r\n ' < /root/.runpod_key
+  elif [ -n "${RUNPOD_API_KEY:-}" ]; then
+    printf '%s' "$RUNPOD_API_KEY"
   fi
 }
 
@@ -139,9 +147,14 @@ stop_pod() {
     return
   fi
   echo "Stopping RunPod pod $RUNPOD_POD_ID..."
-  if command -v runpodctl >/dev/null 2>&1 \
-     && env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
-    return
+  if command -v runpodctl >/dev/null 2>&1; then
+    if runpodctl stop pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+      return
+    fi
+    if [ -f /root/.runpod/config.toml ] \
+       && env -u RUNPOD_API_KEY runpodctl stop pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+      return
+    fi
   fi
   local rest_key
   rest_key="$(runpod_rest_key)"
@@ -149,19 +162,17 @@ stop_pod() {
     local code
     code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
       -H "Authorization: Bearer $rest_key" \
-      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/stop" || echo 000)"
+      "https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID/stop" || echo 000)"
     if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
       return
     fi
     code="$(curl -sS -o /tmp/rp_stop.out -w '%{http_code}' -X POST \
       -H "Authorization: Bearer $rest_key" \
-      -H "Content-Type: application/json" \
-      -d '{"action":"stop"}' \
-      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" || echo 000)"
+      "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/stop" || echo 000)"
     if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
       return
     fi
-    echo "error: REST v2 stop returned HTTP $code; stop pod manually!" >&2
+    echo "error: RunPod stop failed (HTTP $code); stop pod manually!" >&2
   fi
 }
 
@@ -171,9 +182,14 @@ terminate_pod() {
     return
   fi
   echo "Removing RunPod pod $RUNPOD_POD_ID (R2 backup verified)..."
-  if command -v runpodctl >/dev/null 2>&1 \
-     && env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
-    return
+  if command -v runpodctl >/dev/null 2>&1; then
+    if runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+      return
+    fi
+    if [ -f /root/.runpod/config.toml ] \
+       && env -u RUNPOD_API_KEY runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1; then
+      return
+    fi
   fi
   local rest_key
   rest_key="$(runpod_rest_key)"
@@ -181,11 +197,17 @@ terminate_pod() {
     local code
     code="$(curl -sS -o /tmp/rp_del.out -w '%{http_code}' -X DELETE \
       -H "Authorization: Bearer $rest_key" \
+      "https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID" || echo 000)"
+    if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+      return
+    fi
+    code="$(curl -sS -o /tmp/rp_del.out -w '%{http_code}' -X DELETE \
+      -H "Authorization: Bearer $rest_key" \
       "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID" || echo 000)"
     if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
       return
     fi
-    echo "warning: REST v2 DELETE returned HTTP $code; falling back to stop..." >&2
+    echo "warning: RunPod DELETE returned HTTP $code; falling back to stop..." >&2
   fi
   stop_pod
 }
