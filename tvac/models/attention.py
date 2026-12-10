@@ -32,6 +32,8 @@ class AttentionMap:
             `[0, grid - 1]`.
         offset_cells: Distance of `centroid_xy` from crop centre
             `((grid - 1) / 2, (grid - 1) / 2)` in patch-grid cells.
+        border_mass: Share of visual attention on the outermost 2-cell border
+            ring (high values indicate a too-tight crop that needs zoom-out).
         phys_weight: Share of cross-attention placed on the physics token.
     """
 
@@ -40,6 +42,7 @@ class AttentionMap:
     temporal: np.ndarray
     centroid_xy: tuple[float, float]
     offset_cells: float
+    border_mass: float
     phys_weight: float
 
 
@@ -110,6 +113,16 @@ def _spatial_centroid(heatmap: np.ndarray) -> tuple[float, float, float]:
     cy = float((mean_map * ys).sum() / tot)
     dist = float(np.hypot(cx - centre, cy - centre))
     return cx, cy, dist
+
+
+def _border_mass(heatmap: np.ndarray, ring: int = 2) -> float:
+    mean_map = heatmap.mean(axis=0)
+    tot = float(mean_map.sum())
+    if tot <= 1e-12:
+        return 0.0
+    mask = np.ones_like(mean_map, dtype=bool)
+    mask[ring:-ring, ring:-ring] = False
+    return float(mean_map[mask].sum() / tot)
 
 
 @torch.no_grad()
@@ -189,6 +202,7 @@ def track_attention(
         temporal=temporal,
         centroid_xy=(cx, cy),
         offset_cells=dist,
+        border_mass=_border_mass(heatmap),
         phys_weight=phys_w,
     )
 
@@ -200,9 +214,11 @@ def refine_regions(
     *,
     min_window: int = classify.DEFAULT_MIN_WINDOW,
     min_offset_cells: float = 0.5,
+    border_zoom_thresh: float = 0.30,
+    zoom_out_scale: float = 1.35,
     active_thresh: float = 0.0,
 ) -> tuple[np.ndarray, tuple[int, int]]:
-    """Re-centres drifted bboxes and optionally trims empty edge frames.
+    """Re-centres drifted bboxes, zooms out tight crops, and trims dead edges.
 
     Args:
         regions: Track boxes `(n, 7)` as `[x0, y0, x1, y1, frame, mass, blank]`.
@@ -211,13 +227,17 @@ def refine_regions(
         min_window: Minimum crop window in pixels (matches `track_tube_v3`).
         min_offset_cells: Minimum centroid offset (in patch-grid cells) before
             applying a pixel shift.
+        border_zoom_thresh: When `attn.border_mass >= border_zoom_thresh` (and
+            `zoom_out_scale > 1`), expand boxes around their centre by
+            `zoom_out_scale` so animals touching the crop border get context.
+        zoom_out_scale: Symmetric box expansion factor when zooming out.
         active_thresh: When `> 0`, trim leading/trailing frames whose tubelet
             attention is below `active_thresh * mean(attn.temporal)` (always
             keeping at least 4 frames).
 
     Returns:
         `(refined_regions, (dx_px, dy_px))` where `refined_regions` is a copy
-        shifted inside frame bounds and optionally trimmed.
+        shifted/expanded inside frame bounds and optionally trimmed.
     """
     out = regions.copy()
     height, width = frame_shape
@@ -236,6 +256,16 @@ def refine_regions(
             out[:, [0, 2]] = np.clip(out[:, [0, 2]] + dx_px, 0, width)
         if dy_px != 0:
             out[:, [1, 3]] = np.clip(out[:, [1, 3]] + dy_px, 0, height)
+
+    if zoom_out_scale > 1.0 and attn.border_mass >= border_zoom_thresh:
+        cx_b = (out[:, 0] + out[:, 2]) / 2.0
+        cy_b = (out[:, 1] + out[:, 3]) / 2.0
+        half_w = (out[:, 2] - out[:, 0]) * (zoom_out_scale / 2.0)
+        half_h = (out[:, 3] - out[:, 1]) * (zoom_out_scale / 2.0)
+        out[:, 0] = np.clip(np.round(cx_b - half_w), 0, width).astype(np.int64)
+        out[:, 2] = np.clip(np.round(cx_b + half_w), 0, width).astype(np.int64)
+        out[:, 1] = np.clip(np.round(cy_b - half_h), 0, height).astype(np.int64)
+        out[:, 3] = np.clip(np.round(cy_b + half_h), 0, height).astype(np.int64)
 
     if active_thresh > 0.0 and len(out) > 4:
         mean_t = float(attn.temporal.mean())

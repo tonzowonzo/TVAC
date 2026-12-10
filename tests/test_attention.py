@@ -58,6 +58,7 @@ def test_refine_regions_shifts_and_trims_dead_edges():
         temporal=heat.sum(axis=(1, 2)),
         centroid_xy=(10.0, 3.0),
         offset_cells=float(np.hypot(10.0 - 6.5, 3.0 - 6.5)),
+        border_mass=0.0,
         phys_weight=0.0,
     )
     refined, (dx, dy) = attention.refine_regions(
@@ -67,6 +68,34 @@ def test_refine_regions_shifts_and_trims_dead_edges():
     assert len(refined) == 8
     assert refined[0, 4] == 4 and refined[-1, 4] == 11
     assert refined[0, 0] == 40 + dx and refined[0, 1] == 40 + dy
+
+
+def test_refine_regions_zooms_out_when_border_mass_high():
+    regs = np.array(
+        [[40, 40, 60, 60, f, 20, 0] for f in range(8)], dtype=np.int64
+    )
+    heat = np.zeros((16, 14, 14), dtype=np.float32)
+    heat[:, 0, 7] = 0.5 / 16.0
+    heat[:, 13, 7] = 0.5 / 16.0
+    attn = attention.AttentionMap(
+        probs=np.ones(17, np.float32) / 17.0,
+        heatmap=heat,
+        temporal=heat.sum(axis=(1, 2)),
+        centroid_xy=(6.5, 6.5),
+        offset_cells=0.0,
+        border_mass=1.0,
+        phys_weight=0.0,
+    )
+    refined, (dx, dy) = attention.refine_regions(
+        regs,
+        attn,
+        (120, 160),
+        border_zoom_thresh=0.3,
+        zoom_out_scale=1.5,
+    )
+    assert (dx, dy) == (0, 0)
+    assert int(refined[0, 2] - refined[0, 0]) == 30
+    assert int(refined[0, 3] - refined[0, 1]) == 30
 
 
 def test_track_attention_runs_end_to_end_with_token_head():
