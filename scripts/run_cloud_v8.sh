@@ -294,9 +294,15 @@ if [ "$STAGE" = "train" ] || [ "$STAGE" = "all" ]; then
   )
   if [ ! -f "$V8L/lp1.pt" ]; then
     uv run python scripts/train.py "${common[@]}" --phase lp1
+    if [ "$SYNC_R2" -eq 1 ]; then
+      "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    fi
   fi
   if [ ! -f "$V8L/ft1.pt" ]; then
     uv run python scripts/train.py "${common[@]}" --phase ft1 --keep-tokens 0.5
+    if [ "$SYNC_R2" -eq 1 ]; then
+      "$SCRIPT_DIR/r2_sync.sh" push-runs "$RUNS" "$R2_PREFIX"
+    fi
   fi
   if [ ! -f "$V8L/ft2.pt" ]; then
     uv run python scripts/train.py "${common[@]}" --phase ft2 --keep-tokens 1.0
