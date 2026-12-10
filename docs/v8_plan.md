@@ -105,6 +105,67 @@ possible teacher and all downstream distilled students:
      via `uv run tvac export-onnx` and benchmarked with
      `uv run tvac benchmark`.
 
+## Phase 2.5 — SSL & Semi-Supervised Expansion (~800k Tracks)
+
+Auditing the 500-clip Cacophony `.cptv` sample (`data/cptv_sample/00/`) showed
+that **~43% of tracks have no human tag** (`642/1,495`, scaling to **~340,000+
+unlabelled tracks** across the full ~271,600-clip drop, out of ~800k total
+tracks). Visual inspection of live `v7_s0` predictions on unlabelled
+disagreements confirmed that TVAC already recovers real animals marked
+`unidentified`, catches missed `mustelid`s, and rejects `0.99`-confidence
+horizon-glare `possum` false alarms.
+
+### Metadata Guardrails (Core vs Optional Ablations)
+
+- **No geographic priors (`location` lat/lng) in core models:** core `v8_L` and
+  distilled students must remain location-agnostic so they generalise to new NZ
+  reserves and traps. Geographic priors may only be tested as a clearly
+  separated, optional post-hoc ablation at the end.
+- **No YOLO features (`yolo_positions` / `yolo_bb`) in core models:** because
+  TVAC is designed as a standalone thermal classifier (and potential detector
+  replacement), core models must not depend on Cacophony's YOLO outputs. If ever
+  tested, YOLO-derived features must be an isolated ablation with heavy feature
+  dropout (e.g. `p = 0.5–0.8`) to verify standalone degradation is zero.
+
+### Staged SSL & Semi-Supervised Roadmap
+
+1. **Semi-supervised distillation (Phase 2 — wired now):**
+   `scripts/dump_teacher_logits.py` scores **all** training tubes (human-labelled
+   + ~340k unlabelled, strictly excluding `cacophony-dev`, `cacophony-heldout`,
+   and `test-tracks.json`). Distilling `convnext-atto` (`T=16`) and
+   `convnext-nano` (`T=32`) over all ~700k+ tubes provides ~1.8× more training
+   tracks for free. Compare labelled-only vs labelled+unlabelled in the Phase 2
+   ablation.
+2. **Domain-adaptive continued V-JEPA 2.1 SSL pretraining (LWIR thermal):**
+   With ~800k real thermal tracks (94%+ Lepton 3.5, 2017–2025), run continued
+   masked latent prediction directly on 3-channel `v3` thermal tubes (`48×48`,
+   32–48 frames) before supervised `lp1`/`ft2`:
+   - Start from Meta's pretrained V-JEPA 2.1 ViT-L weights (do **not** train from
+     scratch — our earlier scratch `LeVJEPA` ablation underperformed).
+   - Use an EMA target encoder (`τ = 0.996 → 0.9995`), lightweight narrow
+     predictor, multi-block 3D tubelet masking (`~75–85%` masked), and L1/smooth-L1
+     feature prediction on unlabelled + labelled **train-only** clips (zero
+     overlap with dev/heldout/test).
+   - Gate on `cacophony-dev` paired bootstrap against standard `v8_L`: keep only
+     if continued thermal SSL improves fine-tuned unseen-camera F1 (especially
+     small/low-contrast `rodent` vs `mustelid` and `weka` vs `bird`).
+3. **Noisy-Student / self-training round for `v8_L`:**
+   - Score the ~340k unlabelled training tracks with `v8_L` (using temperature-
+     calibrated probabilities from `cacophony-dev`).
+   - Filter pseudo-labels by **per-class confidence margin** (`p_top1 - p_top2`)
+     and minimum track length (`>= 12` frames) so rare tail classes (`weka`,
+     `deer`, `wallaby`, `dog`, `sheep`, `mustelid`) are mined cleanly without
+     flooding the set with easy `false-positive`s.
+   - Retrain `v8_L` from pretrained/SSL init on human-labelled tracks (`w = 1.0`)
+     + soft/hard pseudo-labelled tracks (`w = 0.5`) with full `v3` tube
+     augmentation and stochastic depth; accept only if paired camera-unit
+     bootstrap improves on `cacophony-dev`.
+4. **Active-learning disagreement queue for The Cacophony Project:**
+   - Export top high-confidence `v8_L` vs Cacophony `ai_tag` disagreements (plus
+     high-entropy `weka`/`mustelid`/`deer` candidates) from the unlabelled pool
+     as a lightweight review CSV/JSONL so human taggers can verify the highest-
+     leverage clips first for future `v9` drops.
+
 ## Paper & Benchmark Artefacts (Capture Before Deleting Network Volume)
 
 Before deleting the 2 TB Network Volume after `v8` completes, generate and sync
