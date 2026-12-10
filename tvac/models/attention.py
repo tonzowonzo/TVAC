@@ -15,6 +15,7 @@ import torch
 from tvac.data import crops
 from tvac.data import hdf5
 from tvac.data import thermal
+from tvac.features import physics
 from tvac.models import augment
 from tvac.models import classify
 from tvac.models import vjepa
@@ -173,7 +174,10 @@ def track_attention(
         tok = (tok * lw.view(1, -1, 1, 1)).sum(dim=1)
     h = hd.inp(tok) + hd.pos
     if model.has_physics:
-        phys = classify.track_physics_vector(clip, regions, scale, fps)
+        cols = model.physics_columns or physics.TOKEN_COLUMNS
+        phys = classify.track_physics_vector(
+            clip, regions, scale, fps, columns=cols
+        )
         ph = torch.from_numpy(phys[None]).to(dev)
         h = torch.cat([h, hd._physics_token(ph, 1)], 1)
     h = hd.enc(h)
