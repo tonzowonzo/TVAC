@@ -45,6 +45,14 @@ def point_features(
     def edge(q: np.ndarray) -> float:
         return min(q[0], width - 1 - q[0], q[1], height - 1 - q[1])
 
+    dy = d[:, 1]
+    nz_dy = dy[np.abs(dy) >= 0.25]
+    vy_sign_flips = (
+        float(np.mean(np.sign(nz_dy[1:]) != np.sign(nz_dy[:-1])))
+        if len(nz_dy) >= 2
+        else 0.0
+    )
+
     return dict(
         n_points=len(p),
         duration=(frames[-1] - frames[0]) / fps,
@@ -70,4 +78,5 @@ def point_features(
         start_edge=edge(xy[0]),
         end_edge=edge(xy[-1]),
         start_t=frames[0] / fps,
+        vy_sign_flips=vy_sign_flips,
     )

@@ -91,15 +91,18 @@ def main() -> None:
                 f"features for {args.checkpoint}"
             )
         feats = pd.read_parquet(args.run / "physics.parquet")
-        cols = list(physics.TOKEN_COLUMNS)
-        if recorded != physics.TOKEN_COLUMNS:
+        n_ckpt_phys = int(ckpt_head["phys_center"].shape[0])
+        expected_cols = physics.token_columns_by_count(n_ckpt_phys)
+        cols = list(expected_cols)
+        if recorded != expected_cols:
             ap.error(
                 f"{args.checkpoint} was trained on another physics token "
-                f"feature set ({ckpt_head['phys_center'].shape[0]} features, "
-                f"now {len(cols)}); retrain it"
+                f"feature set ({n_ckpt_phys} features); retrain it"
             )
         if len(feats) != len(tracks):
             ap.error("physics.parquet does not match the track table")
+        if any(c not in feats for c in cols):
+            ap.error("physics.parquet is missing required physics columns")
         phys = feats[cols].to_numpy(np.float32)
     n_layers = (
         int(ckpt_head["layer_logits"].shape[0])

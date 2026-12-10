@@ -484,7 +484,10 @@ def main() -> None:
             if flags:
                 ap.error(f"{flags[0]} differs from the one {previous} used")
             if args.physics_token and (
-                physics.recorded_token_columns(z) != physics.TOKEN_COLUMNS
+                physics.recorded_token_columns(z)
+                != physics.token_columns_for_frame(
+                    pd.read_parquet(args.run / "physics.parquet").columns
+                )
             ):
                 ap.error(
                     f"{previous} used another physics token feature set; "
@@ -518,12 +521,14 @@ def main() -> None:
         vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
     n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res, cfg.pool)
     phys = None
+    phys_cols: tuple[str, ...] = ()
     if args.physics_token:
         feats = pd.read_parquet(args.run / "physics.parquet")
-        missing = [c for c in physics.TOKEN_COLUMNS if c not in feats]
-        if missing or feats[list(physics.TOKEN_COLUMNS)].isna().all().all():
+        phys_cols = physics.token_columns_for_frame(feats.columns)
+        missing = [c for c in phys_cols if c not in feats]
+        if missing or feats[list(phys_cols)].isna().all().all():
             ap.error("physics.parquet has no physics features")
-        phys = feats[list(physics.TOKEN_COLUMNS)].to_numpy(np.float32)[rows]
+        phys = feats[list(phys_cols)].to_numpy(np.float32)[rows]
     head = head_lib.TokenHead(
         len(run_classes),
         n_tokens,
@@ -673,9 +678,7 @@ def main() -> None:
             train_stem=args.train_stem,
             planned_epochs=args.planned_epochs,
             physics_token=args.physics_token,
-            physics_columns=np.array(
-                physics.TOKEN_COLUMNS if args.physics_token else (), dtype=str
-            ),
+            physics_columns=np.array(phys_cols, dtype=str),
             physics_dropout=head.physics_dropout,
             size=args.size,
             backbone=args.backbone,

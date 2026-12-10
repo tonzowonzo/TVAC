@@ -127,7 +127,11 @@ def _process_one_clip(
             else None
         )
         phys = classify.track_physics_vector(
-            clip, usable, scale, classify.DEFAULT_FPS
+            clip,
+            usable,
+            scale,
+            classify.DEFAULT_FPS,
+            columns=physics.V8_TOKEN_COLUMNS,
         )
         results.append((row_idx, tube, crop, n, phys))
     return results, None
@@ -260,7 +264,7 @@ def main() -> None:
     tube_len = np.zeros(n_tubes, dtype=np.int64)
     matched = np.zeros(n_total, dtype=bool)
     phys_arr = np.full(
-        (n_total, len(physics.TOKEN_COLUMNS)), np.nan, dtype=np.float32
+        (n_total, len(physics.V8_TOKEN_COLUMNS)), np.nan, dtype=np.float32
     )
 
     by_clip: dict[str, list[tuple[int, int, bool, bool]]] = {}
@@ -323,7 +327,7 @@ def main() -> None:
     np.save(args.run / "tube_len.npy", tube_len)
     np.save(args.run / "tube_rows.npy", tube_rows)
     np.save(args.run / "matched.npy", matched)
-    pd.DataFrame(phys_arr, columns=list(physics.TOKEN_COLUMNS)).to_parquet(
+    pd.DataFrame(phys_arr, columns=list(physics.V8_TOKEN_COLUMNS)).to_parquet(
         args.run / "physics.parquet"
     )
     (args.run / "crop_rows.json").write_text(
