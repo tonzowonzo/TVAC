@@ -165,6 +165,15 @@ horizon-glare `possum` false alarms.
      high-entropy `weka`/`mustelid`/`deer` candidates) from the unlabelled pool
      as a lightweight review CSV/JSONL so human taggers can verify the highest-
      leverage clips first for future `v9` drops.
+5. **Attention-refined box cleaning ablation on distilled students (post-`v8_L`):**
+   - Keep the flagship `v8_L` + baseline distilled student runs completely clean
+     first. Afterwards, run `tvac.models.attention.track_attention` +
+     `refine_regions` (`min_offset_cells=2.0`, `border_zoom_thresh=0.45`) over
+     drifted/unlabelled tracks to re-centre off-centre crops and trim dead edge
+     frames, and ablate on `convnext-atto` (`T=16`, ~20 min reusing cached
+     `teacher_logits.npz`) plus optional 2-pass test-time TTA on extreme
+     outliers (`offset >= 2.0`, keeping original `regions` for physics). Also
+     feeds cleaner ground-truth boxes into Phase 3's thermal detector.
 
 ## Paper & Benchmark Artefacts (Capture Before Deleting Network Volume)
 
