@@ -32,7 +32,6 @@ import torch
 
 from tvac import device as device_lib
 from tvac.models import augment
-from tvac.models import ema as ema_lib
 from tvac.models import pretrain
 from tvac.models import vjepa
 from tvac.models import vjepa_ssl
@@ -271,7 +270,12 @@ def main() -> None:
         decay = vjepa_ssl.ema_decay(
             step, args.steps, args.ema_start, args.ema_end
         )
-        ema_lib.update(target_encoder, encoder, decay)
+        with torch.no_grad():
+            torch._foreach_lerp_(
+                list(target_encoder.parameters()),
+                [p.detach() for p in encoder.parameters()],
+                1.0 - decay,
+            )
         step += 1
 
         if step % args.log_every == 0 or step == 1 or step == args.steps:
