@@ -206,9 +206,13 @@ def test_levjepa_flags_are_checked(tmp_path, monkeypatch, capsys):
     )
     assert "pass --inputs v3" in err
     err = _refused(
-        monkeypatch, capsys, *base, "--backbone-checkpoint", str(snapshot)
+        monkeypatch,
+        capsys,
+        *base,
+        "--backbone-checkpoint",
+        str(tmp_path / "missing.pt"),
     )
-    assert "is for --backbone levjepa" in err
+    assert "backbone checkpoint not found" in err
 
 
 def test_batch_flags_are_checked(tmp_path, monkeypatch, capsys):

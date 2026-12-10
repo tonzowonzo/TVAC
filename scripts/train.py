@@ -323,7 +323,8 @@ def main() -> None:
     ap.add_argument(
         "--backbone-checkpoint",
         type=pathlib.Path,
-        help="with --backbone levjepa: a step_<N>.pt of pretrain_levjepa.py",
+        help="snapshot from pretrain_vjepa.py (with --backbone vjepa2.1) or "
+        "pretrain_levjepa.py (with --backbone levjepa)",
     )
     ap.add_argument(
         "--batch-size",
@@ -423,7 +424,11 @@ def main() -> None:
             )
         args.backbone_checkpoint = str(args.backbone_checkpoint.resolve())
     elif args.backbone_checkpoint is not None:
-        ap.error("--backbone-checkpoint is for --backbone levjepa")
+        if not args.backbone_checkpoint.is_file():
+            ap.error(
+                f"backbone checkpoint not found: {args.backbone_checkpoint}"
+            )
+        args.backbone_checkpoint = str(args.backbone_checkpoint.resolve())
     else:
         args.backbone_checkpoint = ""
     crop_info = args.run / "crop_rows.json"
@@ -518,7 +523,8 @@ def main() -> None:
         levjepa.load_pretrained(encoder, args.backbone_checkpoint)
     else:
         encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
-        vjepa.load_pretrained(encoder, vjepa.checkpoint_path(args.size))
+        ckpt = args.backbone_checkpoint or vjepa.checkpoint_path(args.size)
+        vjepa.load_pretrained(encoder, ckpt)
     n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res, cfg.pool)
     phys = None
     phys_cols: tuple[str, ...] = ()
