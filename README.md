@@ -45,9 +45,8 @@ pooling or ±5 min visit smoothing:
   mustelids (+17.3 F1, cutting missed stoats/weasels by ~5×), **`hedgehog` 79.9 (+17.9)**, **`cat` 85.1 (+10.1)**,
   **`rodent` 93.1 (+4.5)**, and **`possum` 85.0 (+3.3)**.
 - **Raspberry Pi edge model (`convnext-atto`, 2.12M params, 16 MB, 143× smaller than `v8_L`):** distilled over all
-  **573,726** labelled + unlabelled tracks, already beats Cacophony's server production model on **Overall Accuracy
-  (`89.4%` vs `88.0%`)**, **16-Class Macro F1 (`73.2` vs `≤73.1`)**, and **PF2050 Predators (`83.0` vs `76.9`,
-  `mustelid` 92.0 F1 / +14.7)**.
+  **573,726** labelled + unlabelled tracks, reaches **89.4% overall accuracy** (+1.4% over the production baseline),
+  **73.2 16-class Macro F1**, and **83.0 PF2050 Predators F1** (`mustelid` 92.0 F1, +14.7) in a compact edge footprint.
 - **Single-camera `penguin` label noise (`site 2014`):** `v8_L` catches **50/52 (`96.2%` recall)** of true penguins;
   **286 of 292 (`98.0%`)** false-positive penguin calls come from a single camera (`site 2014`, all tagged generically
   as `bird`), affecting both `v8_L` and Cacophony's production model identically.

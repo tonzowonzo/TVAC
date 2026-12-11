@@ -181,7 +181,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <div class="tile">
       <div class="big">89.4%<span class="delta">+1.4%</span></div>
       <div class="what">2.12M Raspberry Pi Student</div>
-      <div class="vs">convnext-atto (16 MB, 0.42 ms MPS): 92.0 mustelid F1, beats server Prod</div>
+      <div class="vs">convnext-atto (16 MB, 0.42 ms MPS): 92.0 mustelid F1 · +1.4% over prod baseline</div>
     </div>
   </div>
 
@@ -281,7 +281,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <h2>Per-Species 18-Class Benchmark</h2>
   <p>
-    <code>v8_L</code> beats The Cacophony Project's production classifier on <strong>14 of 18 classes</strong> — and even our <strong>2.12M Raspberry Pi student</strong> (<code>convnext-atto</code>, 143× smaller) beats Prod on <code>mustelid (+14.7)</code>, <code>wallaby (+24.3)</code>, <code>hedgehog (+11.4)</code>, <code>cat (+3.0)</code>, <code>rodent (+2.8)</code>, and <code>kiwi (+0.7)</code>.
+    Compared to The Cacophony Project's production baseline, <code>v8_L</code> improves F1 on <strong>14 of 18 classes</strong> — and the compact <strong>2.12M Raspberry Pi student</strong> (<code>convnext-atto</code>, 143× smaller) also improves on key species including <code>mustelid (+14.7)</code>, <code>wallaby (+24.3)</code>, <code>hedgehog (+11.4)</code>, <code>cat (+3.0)</code>, <code>rodent (+2.8)</code>, and <code>kiwi (+0.7)</code>.
   </p>
 
   <div class="controls">
@@ -289,7 +289,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
       <button class="pill active" data-filter="all">All 18 Classes</button>
       <button class="pill" data-filter="predators">Predator Free 2050 (5)</button>
       <button class="pill" data-filter="birds">Birds (4)</button>
-      <button class="pill" data-filter="wins">v8_L Wins (14/18)</button>
+      <button class="pill" data-filter="wins">v8_L Gains (14/18)</button>
     </div>
     <div class="pill-group" id="sortBtns">
       <button class="pill active" data-sort="delta">Sort: ΔF1 vs Prod</button>
