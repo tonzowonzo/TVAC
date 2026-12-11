@@ -4,6 +4,7 @@ The model code comes from Meta's repository, pinned as the git submodule
 `third_party/vjepa2`.
 """
 
+import contextlib
 import functools
 import pathlib
 import sys
@@ -29,6 +30,35 @@ POOL = 2
 POOLING = ("grid", "foveated")
 
 
+_ORIG_SDP_KERNEL = getattr(torch.backends.cuda, "sdp_kernel", None)
+_SDP_PATCHED = False
+
+
+def _sdp_kernel_no_break(
+    *args: object, **kwargs: object
+) -> contextlib.AbstractContextManager[None]:
+    """No-op for zero-arg `sdp_kernel()` calls to avoid dynamo graph breaks."""
+    if not args and not kwargs:
+        return contextlib.nullcontext()
+    assert _ORIG_SDP_KERNEL is not None
+    return _ORIG_SDP_KERNEL(*args, **kwargs)
+
+
+def _patch_sdp_kernel() -> None:
+    """Avoids 24 dynamo graph breaks in vendored `vjepa2` attention blocks.
+
+    `third_party/vjepa2` wraps every SDPA call in the deprecated zero-arg
+    `with torch.backends.cuda.sdp_kernel():`, which `torch.compile` cannot
+    trace and hits `recompile_limit`. PyTorch already enables Flash/MemEff
+    SDPA by default, so a zero-arg call can safely return `nullcontext()`.
+    """
+    global _SDP_PATCHED
+    if _SDP_PATCHED or _ORIG_SDP_KERNEL is None:
+        return
+    torch.backends.cuda.sdp_kernel = _sdp_kernel_no_break  # type: ignore[assignment]
+    _SDP_PATCHED = True
+
+
 def _vit() -> ModuleType:
     if not (VJEPA_ROOT / "app").is_dir():
         raise ImportError(
@@ -37,6 +67,7 @@ def _vit() -> ModuleType:
         )
     if str(VJEPA_ROOT) not in sys.path:
         sys.path.insert(0, str(VJEPA_ROOT))
+    _patch_sdp_kernel()
     from app.vjepa_2_1.models import vision_transformer
 
     return vision_transformer
