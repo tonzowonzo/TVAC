@@ -113,3 +113,19 @@ def test_evaluate_v8_cli_end_to_end(tmp_path):
     assert (out_dir / "v8_summary.md").is_file()
     assert (out_dir / "v8_L_cm18.png").is_file()
     assert (out_dir / "atto_cm18.png").is_file()
+
+
+def test_prior_tau_rescales_balanced_probs():
+    mod = _load_script()
+    probs = np.full((2, 19), 1.0 / 19.0, dtype=np.float64)
+    prior = np.ones(19, dtype=np.float64)
+    prior[0] = 100.0
+    prior /= prior.sum()
+
+    unchanged = mod.apply_prior_tau(probs, prior, 0.0)
+    assert np.allclose(unchanged, probs)
+
+    rescaled = mod.apply_prior_tau(probs, prior, 1.0)
+    assert np.allclose(rescaled.sum(axis=1), 1.0)
+    assert np.allclose(rescaled[0], prior)
+    assert rescaled.argmax(axis=1).tolist() == [0, 0]

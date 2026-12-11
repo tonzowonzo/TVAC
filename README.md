@@ -187,7 +187,7 @@ If you use TVAC in your work, please cite it using [CITATION.cff](CITATION.cff):
 ```bibtex
 @software{tvac,
   title   = {TVAC: Thermal Video Animal Classifier},
-  author  = {tonzowonzo},
+  author  = {Iles, Tim},
   year    = {2026},
   version = {0.7.0},
   url     = {https://github.com/tonzowonzo/TVAC}

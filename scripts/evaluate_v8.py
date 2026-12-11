@@ -39,9 +39,9 @@ from tvac.data import classes
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Reconstructed from Giampaolo's production 18-class confusion matrix
-# (39,117 test tracks; cells rounded to integer %, so Macro P/F1 are slight
-# upper bounds). Keys match `classes.CACOPHONY_V8_CLASSES`.
+# Reconstructed from The Cacophony Project's production 18-class confusion
+# matrix (39,117 test tracks; cells rounded to integer %, so Macro P/F1 are
+# slight upper bounds). Keys match `classes.CACOPHONY_V8_CLASSES`.
 CACOPHONY_PROD_18_RECALL: dict[str, float] = {
     "bird": 89.8,
     "cat": 68.0,
@@ -89,6 +89,32 @@ CACOPHONY_PROD_SUMMARY = {
     "acc_18": 88.0,
     "macro_f1_16": 73.1,
 }
+
+
+def training_prior_19(tracks: pd.DataFrame) -> np.ndarray:
+    """Natural 19-class training prior from non-test labelled tracks."""
+    is_test = tracks["official"].to_numpy() == "test"
+    if "cacophony_test" in tracks.columns:
+        is_test = is_test | tracks["cacophony_test"].fillna(False).to_numpy(
+            dtype=bool
+        )
+    lbls = tracks.loc[~is_test, "label_hdf5"].dropna().astype(str)
+    counts = np.array(
+        [(lbls == c).sum() for c in classes.V8_CLASSES], dtype=np.float64
+    )
+    if counts.sum() == 0:
+        raise ValueError("no labelled training tracks found for prior")
+    return np.maximum(counts, 1.0) / np.maximum(counts, 1.0).sum()
+
+
+def apply_prior_tau(
+    probs: np.ndarray, prior: np.ndarray, tau: float
+) -> np.ndarray:
+    """Rescales class-balanced probs by `prior ** tau` (Bayes' rule at 1.0)."""
+    if tau == 0.0:
+        return probs.astype(np.float64, copy=True)
+    adj = probs.astype(np.float64, copy=True) * (prior[None, :] ** tau)
+    return adj / np.maximum(adj.sum(axis=1, keepdims=True), 1e-12)
 
 
 def fold_19_to_18(probs: np.ndarray) -> np.ndarray:
@@ -271,9 +297,31 @@ def main() -> None:
         help="Evaluate on Cacophony test-tracks.json or all official-test rows",
     )
     ap.add_argument("--bootstrap", type=int, default=1000)
+    ap.add_argument(
+        "--prior-tau",
+        type=float,
+        default=0.0,
+        help="Training-prior exponent (0.0=raw balanced, 1.0=natural Bayes)",
+    )
+    ap.add_argument(
+        "--prior-tracks",
+        type=pathlib.Path,
+        default=None,
+        help="Optional tracks.parquet to compute training prior from "
+        "(defaults to --tracks)",
+    )
     args = ap.parse_args()
 
     tracks = pd.read_parquet(args.tracks)
+    prior19 = (
+        training_prior_19(
+            pd.read_parquet(args.prior_tracks)
+            if args.prior_tracks is not None
+            else tracks
+        )
+        if args.prior_tau != 0.0
+        else None
+    )
     runs = [_parse_run_spec(s) for s in args.run]
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -328,6 +376,7 @@ def main() -> None:
 
     results: dict[str, Any] = {
         "split": args.split,
+        "prior_tau": args.prior_tau,
         "n_tracks": len(eval_rows),
         "n_units": int(len(np.unique(units))),
         "cacophony_prod_ref": CACOPHONY_PROD_SUMMARY,
@@ -339,6 +388,8 @@ def main() -> None:
     for name, (probs, rows) in loaded.items():
         row_pos = {int(r): i for i, r in enumerate(rows)}
         sub_p = np.stack([probs[row_pos[r]] for r in eval_rows])
+        if prior19 is not None:
+            sub_p = apply_prior_tau(sub_p, prior19, args.prior_tau)
         p18 = fold_19_to_18(sub_p)
         p16 = fold_18_to_16(p18)
         yhat18 = np.argmax(p18, axis=1)
@@ -372,9 +423,10 @@ def main() -> None:
             )
 
     # Render clean Markdown summary ready for docs/paper_draft.md.
+    tau_note = f", τ={args.prior_tau:g}" if args.prior_tau != 0.0 else ""
     md = [
-        f"# TVAC v8 Evaluation ({args.split}, {len(eval_rows)} tracks, "
-        f"{results['n_units']} camera units)",
+        f"# TVAC v8 Evaluation ({args.split}{tau_note}, {len(eval_rows)} "
+        f"tracks, {results['n_units']} camera units)",
         "",
         "## Headline Comparison (18-Class & 16-Class)",
         "",
