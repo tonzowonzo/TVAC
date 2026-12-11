@@ -34,8 +34,8 @@ R2_PREFIX="runs_v8"
 SYNC_R2=0
 PREP_WORKERS=32
 TRAIN_WORKERS=10
-BATCH_SIZE=16
-ACCUMULATE=2
+BATCH_SIZE=32
+ACCUMULATE=1
 DISTILL_EPOCHS=15
 STOP_POD=0
 TERMINATE_POD=0
@@ -62,8 +62,8 @@ Options:
   --lila-tracks PATH                Optional LILA tracks.parquet for leakage check
   --prep-workers INT                Workers for prepare_cptv.py (default: 32)
   --train-workers INT               DataLoader workers (default: 10)
-  --batch-size INT                  Per-step micro-batch size (default: 16)
-  --accumulate INT                  Gradient accumulation steps (default: 2)
+  --batch-size INT                  Per-step micro-batch size (default: 32)
+  --accumulate INT                  Gradient accumulation steps (default: 1)
   --distill-epochs INT              Distillation epochs (default: 15)
   --r2-prefix PREFIX                Remote R2 prefix (default: runs_v8)
   --sync-r2                         Push runs/ to R2 & verify checkpoints

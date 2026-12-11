@@ -960,3 +960,10 @@ def test_tube_dataset_pickles_a_memmap_by_path(tmp_path):
     assert isinstance(back.tubes, np.memmap)
     np.testing.assert_array_equal(back.tubes, tubes)
     torch.testing.assert_close(back[2][0], ds[2][0])
+
+
+def test_vjepa_patches_zero_arg_sdp_kernel_to_nullcontext(tiny):
+    import contextlib
+
+    ctx = torch.backends.cuda.sdp_kernel()
+    assert isinstance(ctx, contextlib.nullcontext)
