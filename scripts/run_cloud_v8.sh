@@ -305,7 +305,10 @@ if [ "$STAGE" = "train" ] || [ "$STAGE" = "all" ]; then
     fi
   fi
   if [ ! -f "$V8L/ft2.pt" ]; then
-    uv run python scripts/train.py "${common[@]}" --phase ft2 --keep-tokens 1.0
+    # Keep 95% of tokens in ft2 to avoid an H100 PyTorch 2.8 FlashAttention
+    # bfloat16 backward NaN at full seq_len=3136 while preserving full speed.
+    uv run python scripts/train.py "${common[@]}" \
+      --phase ft2 --keep-tokens 0.95 --save-every 2000
   fi
   if [ ! -f "$V8L/ft2_test_probs.npz" ]; then
     uv run python scripts/predict.py --run "$V8L" --checkpoint ft2 \

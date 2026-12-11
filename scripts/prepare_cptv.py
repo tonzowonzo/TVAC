@@ -3,8 +3,8 @@
 Performs two memory-safe passes:
   1. Metadata pass: scans companion `.txt`/`.json` files to build
      `tracks.parquet` and `classes.json`, enforcing strict leakage exclusion
-     against Giampaolo's `test-tracks.json` and LILA's `cacophony-dev` /
-     `cacophony-heldout` clip IDs.
+     against The Cacophony Project's `test-tracks.json` and LILA's
+     `cacophony-dev` / `cacophony-heldout` clip IDs.
   2. Frame pass: decodes `.cptv` clips in parallel (`ProcessPoolExecutor`)
      and writes `tubes.npy` (training pool, including unlabelled tracks for
      semi-supervised distillation), `crops.npy` (inference views), and
