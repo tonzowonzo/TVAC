@@ -32,13 +32,15 @@ Core models are **location-agnostic** (no GPS/lat-lng) and **YOLO-free** for bio
 All v8 numbers below are **pure per-track** with untuned Bayes training-prior rescaling (`τ = 1.0`) — before clip
 pooling or ±5 min visit smoothing:
 
-| Model | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** | Latency |
-|---|---:|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft2`, ViT-L)** | 304M | **79.2** / **79.1** / **76.2** | **79.5** | **87.5** (+10.6) | **91.3%** | Cloud / GPU |
-| **TVAC `v8_L` + 0.2·`atto`** | 306M | **82.7** / 77.6 / **76.7** | — | — | **91.6%** | Cloud / GPU |
-| **TVAC `v8` `convnext-nano` ($T=32$)** | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **2.12M** | 73.3 / 73.0 / 70.5 | **73.2** | **83.0** (+6.1) | **89.4%** | **0.42 ms** MPS / 128 ms CPU |
-| Cacophony Prod (CM ref, 39,117 tracks) | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
+| Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** | Latency |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 79.2 / 79.1 / **76.2** | **79.5** | **87.5** (+10.6) | **91.3%** | Cloud / GPU |
+| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 78.2 / **82.6** / **78.1** | **80.4** | **89.7** (+12.8) | **92.4%** | Cloud / GPU |
+| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **80.5** / 82.2 / **78.8** | **81.2** | **90.1** (+13.2) | **92.7%** | Cloud / GPU |
+| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** (+6.0) | **89.4%** | **0.42 ms** MPS / 128 ms CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** (+8.6) | **90.8%** | **0.42 ms** MPS / 128 ms CPU |
+| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):
   `v8_L` reaches **87.5 Macro F1 (+10.6 over Prod)** led by **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen

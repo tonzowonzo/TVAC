@@ -164,24 +164,24 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="tiles">
     <div class="tile highlight">
-      <div class="big">87.5<span class="delta">+10.6 F1</span></div>
-      <div class="what">Predator Free 2050 Core Predators</div>
-      <div class="vs">Mustelid, rodent, possum, cat, hedgehog (14,181 tracks vs Prod 76.9)</div>
+      <div class="big">89.7<span class="delta">+12.8 F1</span></div>
+      <div class="what">Predator Free 2050 Predators (v8_L + clip_pool)</div>
+      <div class="vs">87.5 per-track · 90.1 w/ ensemble (14,181 tracks vs 76.9 prod baseline)</div>
     </div>
     <div class="tile">
       <div class="big">94.6<span class="delta">+17.3 F1</span></div>
-      <div class="what">Mustelid F1 (92.8% Recall)</div>
-      <div class="vs">2,649 unseen test mustelids vs Prod 66.3% R / 77.3 F1 (~5× fewer misses)</div>
+      <div class="what">Mustelid F1 (92.8% Recall, per-track)</div>
+      <div class="vs">2,649 unseen test mustelids vs 66.3% R / 77.3 F1 baseline (~5× fewer misses)</div>
     </div>
     <div class="tile">
-      <div class="big">91.3%<span class="delta">+3.3%</span></div>
-      <div class="what">v8_L Overall Accuracy (76.2 F1)</div>
-      <div class="vs">38,308 unseen test tracks, 140 cameras vs Prod 88.0% / ≤71.5 F1</div>
+      <div class="big">92.4%<span class="delta">+4.4%</span></div>
+      <div class="what">v8_L + clip_pool Acc (78.1 18-cls F1)</div>
+      <div class="vs">91.3% / 76.2 F1 per-track across 38,308 tracks, 140 cameras (vs 88.0% / ≤71.5)</div>
     </div>
     <div class="tile">
-      <div class="big">89.4%<span class="delta">+1.4%</span></div>
-      <div class="what">2.12M Raspberry Pi Student</div>
-      <div class="vs">convnext-atto (16 MB, 0.42 ms MPS): 92.0 mustelid F1 · +1.4% over prod baseline</div>
+      <div class="big">90.8%<span class="delta">+2.8%</span></div>
+      <div class="what">2.12M Raspberry Pi Student (+ clip_pool)</div>
+      <div class="vs">convnext-atto (16 MB, 0.42 ms MPS): 72.8 18-cls F1 · 85.5 PF2050 F1</div>
     </div>
   </div>
 
@@ -231,7 +231,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
       <tbody>
         <tr>
           <td>Cacophony Prod (CM ref)</td>
-          <td>Production</td>
+          <td>Per-track</td>
           <td class="num">Server</td>
           <td class="num">≤76.8 / 75.7 / ≤71.5</td>
           <td class="num">≤73.1</td>
@@ -241,7 +241,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         </tr>
         <tr class="ours">
           <td>TVAC v8_L (ft2, τ=1.0)</td>
-          <td>Teacher / Cloud</td>
+          <td>Per-track</td>
           <td class="num">304M</td>
           <td class="num">79.2 / 79.1 / <b>76.2</b></td>
           <td class="num"><b>79.5</b></td>
@@ -250,13 +250,23 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num">GPU</td>
         </tr>
         <tr class="ours">
-          <td>TVAC v8_L + 0.2·atto</td>
-          <td>ViT-L + CNN</td>
+          <td>TVAC v8_L (ft2, + clip_pool)</td>
+          <td>Same-clip</td>
+          <td class="num">304M</td>
+          <td class="num">78.2 / <b>82.6</b> / <b>78.1</b></td>
+          <td class="num"><b>80.4</b></td>
+          <td class="num"><b>89.7</b></td>
+          <td class="num"><b>92.4%</b></td>
+          <td class="num">GPU</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC v8_L + 0.2·atto (+ clip_pool)</td>
+          <td>Same-clip</td>
           <td class="num">306M</td>
-          <td class="num"><b>82.7</b> / 77.6 / <b>76.7</b></td>
-          <td class="num">—</td>
-          <td class="num">—</td>
-          <td class="num"><b>91.6%</b></td>
+          <td class="num"><b>80.5</b> / 82.2 / <b>78.8</b></td>
+          <td class="num"><b>81.2</b></td>
+          <td class="num"><b>90.1</b></td>
+          <td class="num"><b>92.7%</b></td>
           <td class="num">GPU</td>
         </tr>
         <tr>
@@ -267,12 +277,22 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         </tr>
         <tr class="ours">
           <td>TVAC v8 convnext-atto (T=16)</td>
-          <td>Raspberry Pi / Edge</td>
+          <td>Per-track (Pi)</td>
           <td class="num">2.12M</td>
-          <td class="num">73.3 / 73.0 / 70.5</td>
+          <td class="num">73.4 / 73.0 / 70.5</td>
           <td class="num"><b>73.2</b></td>
-          <td class="num"><b>83.0</b></td>
+          <td class="num"><b>82.9</b></td>
           <td class="num"><b>89.4%</b></td>
+          <td class="num">0.42 ms MPS · 128 ms CPU</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC v8 convnext-atto (+ clip_pool)</td>
+          <td>Same-clip (Pi)</td>
+          <td class="num">2.12M</td>
+          <td class="num">73.8 / <b>76.9</b> / <b>72.8</b></td>
+          <td class="num"><b>75.0</b></td>
+          <td class="num"><b>85.5</b></td>
+          <td class="num"><b>90.8%</b></td>
           <td class="num">0.42 ms MPS · 128 ms CPU</td>
         </tr>
       </tbody>

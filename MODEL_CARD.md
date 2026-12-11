@@ -39,13 +39,15 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
 Pure per-track evaluation with untuned Bayes training prior (`τ = 1.0`, zero clip/visit
 smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
 
-| Model | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
-|---|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft2`)** | 304M | **79.2 / 79.1 / 76.2** | **79.5** | **87.5** | **91.3%** |
-| **TVAC `v8_L` + 0.2·`atto`** | 306M | **82.7 / 77.6 / 76.7** | — | — | **91.6%** |
-| **TVAC `v8` `convnext-nano` ($T=32$)** | 9.15M | *TBD (training Sunday)* | *TBD* | *TBD* | *TBD* |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | 2.12M | 73.3 / 73.0 / 70.5 | **73.2** | **83.0** | **89.4%** |
-| Cacophony Prod (CM ref, 39,117 tracks) | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
+| Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
+|---|---|---:|---:|---:|---:|---:|
+| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 79.2 / 79.1 / **76.2** | **79.5** | **87.5** | **91.3%** |
+| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 78.2 / **82.6** / **78.1** | **80.4** | **89.7** | **92.4%** |
+| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **80.5** / 82.2 / **78.8** | **81.2** | **90.1** | **92.7%** |
+| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *TBD (training Sunday)* | *TBD* | *TBD* | *TBD* |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | 2.12M | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** | **89.4%** |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | 2.12M | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** | **90.8%** |
+| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 
 ### TVAC v7 on LILA Held-Out Half (15,034 Tracks / 14,739 Non-Insect, 16 Classes)
 

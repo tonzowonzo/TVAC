@@ -15,14 +15,21 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 
 ### Headline Comparison
 
-| Model | Params | 18-cls Macro P | 18-cls Macro R | **18-cls Macro F1** | **16-cls Macro F1** | **PF2050 Predators F1** | **Overall Acc** |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Cacophony Prod (CM ref, 39,117) | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
-| **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | 304M | **79.2** | **79.1** | **76.2** (+4.7) | **79.5** (+6.4) | **87.5** (+10.6) | **91.3%** (+3.3%) |
-| **TVAC `v8_L` (`ft2`, `τ = 0.0` bal.)** | 304M | 63.2 | **83.6** | 68.7 | 72.7 | — | 88.4% |
-| **TVAC `v8_L` + 0.2·`atto` (`τ = 1.0`)** | 306M | **82.7** | 77.6 | **76.7** (+5.2) | — | — | **91.6%** (+3.6%) |
-| **TVAC `v8` `convnext-nano` ($T=32$)** | 9.15M | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **2.12M** | 73.3 | 73.0 | 70.5 | **73.2** (+0.1) | **83.0** (+6.1) | **89.4%** (+1.4%) |
+| Model | Context | Params | 18-cls Macro P | 18-cls Macro R | **18-cls Macro F1** | **16-cls Macro F1** | **PF2050 Predators F1** | **Overall Acc** |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
+| **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | Per-track | 304M | 79.2 | 79.1 | **76.2** (+4.7) | **79.5** (+6.4) | **87.5** (+10.6) | **91.3%** (+3.3%) |
+| **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | **+ `clip_pool`** | 304M | 78.2 | **82.6** | **78.1** (+6.6) | **80.4** (+7.3) | **89.7** (+12.8) | **92.4%** (+4.4%) |
+| **TVAC `v8_L` (`ft2`, `τ = 0.0` bal.)** | Per-track | 304M | 63.2 | **83.6** | 68.7 | 72.7 | — | 88.4% |
+| **TVAC `v8_L` + 0.2·`atto` (`τ = 1.0`)** | Per-track | 306M | **82.7** | 77.6 | **76.7** (+5.2) | **80.0** (+6.9) | **88.0** (+11.1) | **91.6%** (+3.6%) |
+| **TVAC `v8_L` + 0.2·`atto` (`τ = 1.0`)** | **+ `clip_pool`** | 306M | 80.5 | 82.2 | **78.8** (+7.3) | **81.2** (+8.1) | **90.1** (+13.2) | **92.7%** (+4.7%) |
+| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 | 73.0 | 70.5 | **73.2** (+0.1) | **82.9** (+6.0) | **89.4%** (+1.4%) |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 | **76.9** | **72.8** (+1.3) | **75.0** (+1.9) | **85.5** (+8.6) | **90.8%** (+2.8%) |
+
+- **Same-clip pooling (`clip_pool`, `b=1.0`, `trust=0.8`):** Pools balanced log-probabilities across animal tracks
+  within the same clip *before* applying `τ = 1.0` (matching `v7`'s order), keeping high-confidence tracks (`≥ 0.8`)
+  unchanged. Uses only single-clip context (no cross-clip visit smoothing).
 
 - **Paired camera-unit bootstrap (140 units, `τ = 1.0`):** `convnext-atto` vs `v8_L` is `-5.68` F1 (95% CI
   `[-6.72, -3.09]`); at `τ = 0.0` balanced, `-3.19` F1 (`[-4.42, -1.53]`).
