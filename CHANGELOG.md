@@ -2,6 +2,30 @@
 
 All notable model and codebase milestones for TVAC.
 
+## [0.8.0] - 2026-12-11
+
+### Added
+- **TVAC v8 (`v8_L`, ViT-L 304M):** Full 24-block + stem fine-tuning of Meta
+  V-JEPA 2.1 ViT-L on The Cacophony Project's 288,281-clip (2017–2026) `.cptv`
+  archive (663,375 tracks; 19 classes). Achieves **91.3% overall accuracy**,
+  **76.2 18-class Macro F1** (+4.7 over Cacophony Prod), **79.5 16-class F1**
+  (+6.4), and **87.5 Predator Free 2050 Core Predators F1** (+10.6; `mustelid`
+  **94.6 F1 / 92.8% recall** across 2,649 unseen test tracks) with untuned
+  Bayes prior `τ = 1.0` and zero clip/visit smoothing.
+- **Semi-supervised Raspberry Pi student (`v8` `convnext-atto`, 2.12M, $T=16$):**
+  Distilled from cached `v8_L` soft logits over all **573,726** labelled +
+  170,675 unlabelled training tracks. Reaches **89.4% accuracy** (+1.4% over
+  Cacophony's server production model), **73.2 16-class F1**, and **83.0 PF2050
+  Predators F1** (`mustelid` **92.0 F1**) at **0.42 ms/track** on MPS.
+- **Native `.cptv` pipeline & 76-feature zero-leakage physics token:**
+  `tvac/data/cptv.py`, `scripts/prepare_cptv.py`, and 5 new raw-thermal physics
+  features (`V8_TOKEN_COLUMNS`), strictly excluding GPS/season proxies and YOLO.
+- **Evaluation, attention diagnostics & performance:**
+  `scripts/evaluate_v8.py` (with `--prior-tau` and paired camera-unit bootstrap),
+  `tvac/models/attention.py` (`TokenHead` attention heatmaps & bbox refiner),
+  continued V-JEPA 2.1 SSL (`scripts/pretrain_vjepa.py`), `sdp_kernel`
+  `torch.compile` graph-break fix, and CUDA BF16 autocast in `scripts/distill.py`.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

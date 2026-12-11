@@ -20,11 +20,39 @@ camera clips, published on LILA as
 ledger recording every label change and the reason for it.
 
 The [project page](https://tonzowonzo.github.io/TVAC/) ([docs/index.html](docs/index.html)) has the full interactive
-summary and animated examples of what TVAC v7 sees.
+summary, per-species benchmark, and animated attention-guided tracking repair examples for TVAC v8.
 
 ## Results
 
-### TVAC v7 (held-out half of Cacophony's official test split)
+### TVAC v8 (2017–2026 Cacophony archive, 18 classes, 38,308 official test tracks)
+
+Trained on The Cacophony Project's expanded **288,281-clip** `.cptv` archive (**663,375** tracks: `403,051` human-labelled
++ `170,675` unlabelled train, strictly excluding every clip overlapping `test-tracks.json` or LILA held-out splits).
+Core models are **location-agnostic** (no GPS/lat-lng) and **YOLO-free** for biosecurity incursion safety.
+All v8 numbers below are **pure per-track** with untuned Bayes training-prior rescaling (`τ = 1.0`) — before clip
+pooling or ±5 min visit smoothing:
+
+| Model | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** | Latency |
+|---|---:|---:|---:|---:|---:|---:|
+| **TVAC `v8_L` (`ft2`, ViT-L)** | 304M | **79.2** / **79.1** / **76.2** | **79.5** | **87.5** (+10.6) | **91.3%** | Cloud / GPU |
+| **TVAC `v8_L` + 0.2·`atto`** | 306M | **82.7** / 77.6 / **76.7** | — | — | **91.6%** | Cloud / GPU |
+| **TVAC `v8` `convnext-nano` ($T=32$)** | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **2.12M** | 73.3 / 73.0 / 70.5 | **73.2** | **83.0** (+6.1) | **89.4%** | **0.42 ms** MPS / 128 ms CPU |
+| Cacophony Prod (CM ref, 39,117 tracks) | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
+
+- **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):
+  `v8_L` reaches **87.5 Macro F1 (+10.6 over Prod)** led by **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen
+  mustelids (+17.3 F1, cutting missed stoats/weasels by ~5×), **`hedgehog` 79.9 (+17.9)**, **`cat` 85.1 (+10.1)**,
+  **`rodent` 93.1 (+4.5)**, and **`possum` 85.0 (+3.3)**.
+- **Raspberry Pi edge model (`convnext-atto`, 2.12M params, 16 MB, 143× smaller than `v8_L`):** distilled over all
+  **573,726** labelled + unlabelled tracks, already beats Cacophony's server production model on **Overall Accuracy
+  (`89.4%` vs `88.0%`)**, **16-Class Macro F1 (`73.2` vs `≤73.1`)**, and **PF2050 Predators (`83.0` vs `76.9`,
+  `mustelid` 92.0 F1 / +14.7)**.
+- **Single-camera `penguin` label noise (`site 2014`):** `v8_L` catches **50/52 (`96.2%` recall)** of true penguins;
+  **286 of 292 (`98.0%`)** false-positive penguin calls come from a single camera (`site 2014`, all tagged generically
+  as `bird`), affecting both `v8_L` and Cacophony's production model identically.
+
+### TVAC v7 (LILA held-out half, 16 classes, 15,034 tracks)
 
 Post-processing is tuned on the `cacophony-dev` half (halves split by camera group) and scored on the held-out half
 (15,034 labelled tracks; 14,739 non-insect for precision/F1). Sensor columns average the 14 classes with at least 10
