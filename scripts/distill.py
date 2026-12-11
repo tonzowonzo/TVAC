@@ -107,21 +107,29 @@ def _predict_crops(
 ) -> np.ndarray:
     model.eval()
     dev = torch.device(device)
+    amp = (
+        torch.autocast("cuda", dtype=torch.bfloat16)
+        if dev.type == "cuda" and torch.cuda.is_bf16_supported()
+        else torch.autocast("cpu", enabled=False)
+    )
     out = []
-    for lo in range(0, len(rows), batch_size):
-        chunk = rows[lo : lo + batch_size]
-        x = np.ascontiguousarray(crops[chunk])
-        if n_frames < x.shape[1]:
-            pick = np.linspace(0, x.shape[1] - 1, n_frames).round().astype(int)
-            x = x[:, pick]
-        xt = torch.from_numpy(x).to(dev)
-        ph = (
-            None
-            if phys is None
-            else torch.from_numpy(np.ascontiguousarray(phys[chunk])).to(dev)
-        )
-        logits = model(xt, ph)
-        out.append(logits.float().softmax(dim=-1).cpu().numpy())
+    with amp:
+        for lo in range(0, len(rows), batch_size):
+            chunk = rows[lo : lo + batch_size]
+            x = np.ascontiguousarray(crops[chunk])
+            if n_frames < x.shape[1]:
+                pick = (
+                    np.linspace(0, x.shape[1] - 1, n_frames).round().astype(int)
+                )
+                x = x[:, pick]
+            xt = torch.from_numpy(x).to(dev)
+            ph = (
+                None
+                if phys is None
+                else torch.from_numpy(np.ascontiguousarray(phys[chunk])).to(dev)
+            )
+            logits = model(xt, ph)
+            out.append(logits.float().softmax(dim=-1).cpu().numpy())
     if not out:
         return np.zeros((0, model.n_classes), np.float32)
     return np.concatenate(out, axis=0)
@@ -256,6 +264,11 @@ def main() -> None:
     opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
     total_steps = max(1, args.epochs * len(loader))
     ema = ema_lib.Ema(model.parameters(), decay=0.999)
+    amp = (
+        torch.autocast("cuda", dtype=torch.bfloat16)
+        if dev.type == "cuda" and torch.cuda.is_bf16_supported()
+        else torch.autocast("cpu", enabled=False)
+    )
     step = 0
 
     for epoch in range(1, args.epochs + 1):
@@ -271,15 +284,16 @@ def main() -> None:
             y_t = y.to(dev)
             tl_t = tl.to(dev)
             opt.zero_grad(set_to_none=True)
-            logits = model(x, ph_t)
-            loss = distill_lib.distill_loss(
-                logits,
-                tl_t,
-                y_t,
-                log_prior,
-                alpha=args.alpha,
-                temperature=args.temperature,
-            )
+            with amp:
+                logits = model(x, ph_t)
+                loss = distill_lib.distill_loss(
+                    logits.float(),
+                    tl_t,
+                    y_t,
+                    log_prior,
+                    alpha=args.alpha,
+                    temperature=args.temperature,
+                )
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
