@@ -9,9 +9,100 @@ from the full unmasked clip.
 
 import math
 
+import numpy as np
+import pandas as pd
 import torch
 import torch.nn.functional as F
 from torch import nn
+
+from tvac.models import augment
+from tvac.models import train
+
+
+def pretraining_rows(tracks: pd.DataFrame, rows: np.ndarray) -> np.ndarray:
+    """Checks that no tube to pretrain on comes from the official test split.
+
+    Args:
+        tracks: Track table with the `official` split column.
+        rows: Track-table rows of the tubes.
+
+    Returns:
+        `rows`, unchanged.
+
+    Raises:
+        ValueError: If any row is an official-test track.
+    """
+    test = tracks["official"].to_numpy()[rows] == "test"
+    if test.any():
+        raise ValueError(
+            f"{int(test.sum())} tubes are official-test tracks; pretrain on "
+            "a run prepared with --pool official-train"
+        )
+    return rows
+
+
+def centre(frames: np.ndarray) -> np.ndarray:
+    """The centre `augment.CROP` px of (..., side, side) frames."""
+    lo = (frames.shape[-1] - augment.CROP) // 2
+    return frames[..., lo : lo + augment.CROP, lo : lo + augment.CROP]
+
+
+class TubeClips(train.MemmapByPath, torch.utils.data.Dataset):
+    """Training clips of v3 tubes: `N_FRAMES` frames of the centre window."""
+
+    def __init__(
+        self, tubes: np.ndarray, lengths: np.ndarray, index: np.ndarray
+    ) -> None:
+        """Initialises the dataset.
+
+        Args:
+            tubes: uint8 (n, frames, 3, side, side), may be a memmap.
+            lengths: Real frames per tube.
+            index: Rows of `tubes` in this dataset.
+
+        Raises:
+            ValueError: If `tubes` are not three-channel, are narrower than
+                the centre window, or an indexed tube is empty.
+        """
+        if tubes.ndim != 5 or tubes.shape[2] != 3:
+            raise ValueError(f"tubes have shape {tubes.shape}, not v3 tubes")
+        if tubes.shape[-1] < augment.CROP:
+            raise ValueError(f"tubes are narrower than {augment.CROP} px")
+        if (lengths[index] < 1).any():
+            raise ValueError("empty tubes in index; filter lengths > 0")
+        self.tubes, self.lengths, self.index = tubes, lengths, index
+        self.rng: np.random.Generator | None = None
+
+    def __len__(self) -> int:
+        """Returns the number of tubes."""
+        return len(self.index)
+
+    def __getitem__(self, k: int) -> torch.Tensor:
+        """uint8 (N_FRAMES, 3, CROP, CROP)."""
+        if self.rng is None:
+            self.rng = np.random.default_rng(torch.initial_seed())
+        i = self.index[k]
+        n = int(self.lengths[i])
+        pos = augment.train_frames(n, self.rng)
+        clip = centre(np.asarray(self.tubes[i, :n])[pos])
+        return torch.from_numpy(np.ascontiguousarray(clip))
+
+
+def wsd(
+    step: int,
+    total: int,
+    warmup: int,
+    start_factor: float = 0.25,
+    decay_frac: float = 0.1,
+) -> float:
+    """Warmup-stable-decay learning-rate factor."""
+    if step < warmup:
+        return start_factor + (1 - start_factor) * step / warmup
+    decay = round(decay_frac * total)
+    start = total - decay
+    if decay == 0 or step < start:
+        return 1.0
+    return 1 - math.sqrt(min(1.0, (step - start) / decay))
 
 
 def ema_decay(

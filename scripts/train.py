@@ -23,7 +23,6 @@ Usage:
 import argparse
 import json
 import pathlib
-import pickle
 import sys
 from typing import Any
 
@@ -41,7 +40,6 @@ from tvac.models import augment
 from tvac.models import backbone
 from tvac.models import head as head_lib
 from tvac.models import infer
-from tvac.models import levjepa
 from tvac.models import train
 from tvac.models import vjepa
 
@@ -317,14 +315,12 @@ def main() -> None:
         "--backbone",
         choices=backbone.BACKBONES,
         default="vjepa2.1",
-        help="vjepa2.1: Meta's checkpoint (--size); levjepa: an encoder from "
-        "pretrain_levjepa.py (--backbone-checkpoint, which sets the size)",
+        help="encoder backbone (vjepa2.1)",
     )
     ap.add_argument(
         "--backbone-checkpoint",
         type=pathlib.Path,
-        help="snapshot from pretrain_vjepa.py (with --backbone vjepa2.1) or "
-        "pretrain_levjepa.py (with --backbone levjepa)",
+        help="optional V-JEPA 2.1 encoder checkpoint path",
     )
     ap.add_argument(
         "--batch-size",
@@ -406,24 +402,7 @@ def main() -> None:
             "the published 32; learning rates are not rescaled",
             file=sys.stderr,
         )
-    if args.backbone == "levjepa":
-        if args.backbone_checkpoint is None:
-            ap.error("--backbone levjepa needs --backbone-checkpoint")
-        if args.size != "base":
-            ap.error("a LeVJEPA encoder's size comes from its checkpoint")
-        if args.inputs != "v3":
-            ap.error(
-                "LeVJEPA encoders are pretrained on v3 tubes; pass --inputs v3"
-            )
-        try:
-            args.size = levjepa.saved_size(args.backbone_checkpoint)
-        except (OSError, KeyError, RuntimeError, pickle.UnpicklingError) as e:
-            ap.error(
-                f"{args.backbone_checkpoint} is not a pretrain_levjepa.py "
-                f"snapshot: {e!r}"
-            )
-        args.backbone_checkpoint = str(args.backbone_checkpoint.resolve())
-    elif args.backbone_checkpoint is not None:
+    if args.backbone_checkpoint is not None:
         if not args.backbone_checkpoint.is_file():
             ap.error(
                 f"backbone checkpoint not found: {args.backbone_checkpoint}"
@@ -518,13 +497,9 @@ def main() -> None:
         )
     tr = np.where(~is_val & (lengths > 0) & labelled)[0]
     va = np.where(is_val & (lengths > 0) & labelled)[0]
-    if args.backbone == "levjepa":
-        encoder = levjepa.build_encoder(args.size, checkpointing=fine_tune)
-        levjepa.load_pretrained(encoder, args.backbone_checkpoint)
-    else:
-        encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
-        ckpt = args.backbone_checkpoint or vjepa.checkpoint_path(args.size)
-        vjepa.load_pretrained(encoder, ckpt)
+    encoder = vjepa.build_encoder(args.size, trainable=fine_tune)
+    ckpt = args.backbone_checkpoint or vjepa.checkpoint_path(args.size)
+    vjepa.load_pretrained(encoder, ckpt)
     n_tokens = vjepa.n_cells(augment.N_FRAMES, cfg.res, cfg.pool)
     phys = None
     phys_cols: tuple[str, ...] = ()

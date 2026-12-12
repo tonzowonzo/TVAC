@@ -22,7 +22,7 @@ def predict_proba(
     """Softmax class probabilities.
 
     Args:
-        encoder: V-JEPA 2.1 or LeVJEPA encoder.
+        encoder: V-JEPA 2.1 encoder.
         head: Classification head.
         crops: uint8 (n, frames, side, side) ΔT crops, may be a memmap.
         batch_size: Tracks per forward pass.

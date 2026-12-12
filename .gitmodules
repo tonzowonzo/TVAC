@@ -2,6 +2,3 @@
 	path = third_party/vjepa2
 	url = https://github.com/facebookresearch/vjepa2.git
 	ignore = dirty
-[submodule "third_party/levjepa"]
-	path = third_party/levjepa
-	url = https://github.com/MLO-lab/LeVJEPA.git

@@ -260,8 +260,8 @@ Zero-GPU post-processing checks on `runs/v7_s0/ft2_test_probs.npz` resolving thr
 - Cut training tubes so that their centre 48 px is the direct test crop (padding past the frame edge instead of
   shifting the window) and retrain. Section 8's framing test suggests, but does not show, that this framing is better
   for training too.
-- Pretrain a ViT-B with LeVJEPA on TVAC's own thermal tubes and fine-tune it with the v6 recipe; pre-registered in
-  [levjepa_plan.md](levjepa_plan.md).
+- Scratch thermal SSL pretraining (LeVJEPA) was explored and subsequently removed after underperforming V-JEPA 2.1
+  fine-tuning.
 - Run Stage 2 of TVAC v7: train seeds 1 and 2 (`runs/v7_s1`, `runs/v7_s2`) with the same `v7_s0` recipe and
   combine them via `scripts/ensemble.py` into `runs/v7_ens` (single-seed `v7_s0` results are in section 11 and
   [v7_plan.md](v7_plan.md)).

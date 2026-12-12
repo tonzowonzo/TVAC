@@ -224,27 +224,7 @@ clips cover all but one v2 candidate) plus enough training-split clips to train 
 17,309 clips (≈ 4 h on an RTX 3090). Pieces without features get no flips (`clip-animal-unverified`). The paths
 above are suggestions; the published research artefacts are listed in [labels.md](labels.md).
 
-## 7. LeVJEPA pretraining (experiment)
-
-Stage 0 of [levjepa_plan.md](levjepa_plan.md). The LeVJEPA model code is the pinned submodule `third_party/levjepa`
-(only its MIT `model.py` and `loss.py` are loaded).
-
-```bash
-uv run python scripts/pretrain_levjepa.py --run runs/v6 --out runs/levjepa_a
-uv run python scripts/pretrain_levjepa.py --run runs/v6 --out runs/levjepa_b --keep 0.25 --local-scale 0.1 0.5
-```
-
-It pretrains on the run's v3 training tubes without labels and refuses official-test tubes. `step_<N>.pt` holds the
-EMA encoder every `--save-every` steps; `pretrain.log` has the loss and, every `--eval-every` steps, the held-out
-tubes' loss and readout spread (falling towards 0 means collapse). Re-running with the same flags resumes from
-`last.pt`; other flags are refused there.
-
-To fine-tune from a snapshot, add `--backbone levjepa --backbone-checkpoint runs/levjepa_a/step_<N>.pt` to every
-phase of the v6 command line (the checkpoint sets the encoder size; `--size` stays V-JEPA 2.1's). The encoder's tokens
-are averaged over frame pairs, so the head sees the same 784 tokens as with V-JEPA 2.1. `predict.py` recognises the
-encoder from the checkpoint, and `evaluate.py` records it and refuses `--params-from` a run with the other one.
-
-## 8. TVAC v7
+## 7. TVAC v7
 
 Pre-registered in [v7_plan.md](v7_plan.md); single-seed `v7_s0` is published in [results.md](results.md) (Stage 2's 3-seed ensemble remains to be run). Three additions to the v6 pipeline:
 
