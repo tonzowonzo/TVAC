@@ -230,3 +230,31 @@ def test_compat_cptv_reader_decodes_both_endianness_bw16(endian):
     current = np.zeros(n_pix, dtype=np.int16)
     decoded = reader._decompress_frame(current, source, packed_bit_width=16)
     np.testing.assert_array_equal(decoded, expected_pix)
+
+
+def test_patch_bw16_crops_affected_rows_and_help():
+    import sys
+
+    import pandas as pd
+
+    from scripts import patch_bw16_crops
+
+    phys = pd.DataFrame(
+        {"hdf_dt_max_med": [2.5, 325.0, float("nan"), 12.0, 318.4]}
+    )
+    rows = patch_bw16_crops.affected_rows(phys, threshold_k=100.0)
+    np.testing.assert_array_equal(rows, np.array([1, 4]))
+
+    script = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "patch_bw16_crops.py"
+    )
+    res = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--dt-threshold" in res.stdout
+    assert "--dry-run" in res.stdout
