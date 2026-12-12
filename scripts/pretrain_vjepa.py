@@ -4,7 +4,7 @@ Initialises from Meta's pretrained V-JEPA 2.1 weights (never from scratch)
 and adapts the encoder to LWIR thermal track tubes via 3D multi-block masked
 latent prediction with an EMA target encoder and narrow Transformer predictor.
 
-Tubes of official-test tracks are refused via `pretrain.pretraining_rows`, so
+Tubes of official-test tracks are refused via `vjepa_ssl.pretraining_rows`, so
 nothing scored later is ever seen during SSL.
 
 Writes to `--out`:
@@ -32,7 +32,6 @@ import torch
 
 from tvac import device as device_lib
 from tvac.models import augment
-from tvac.models import pretrain
 from tvac.models import vjepa
 from tvac.models import vjepa_ssl
 
@@ -155,7 +154,7 @@ def main() -> None:
 
     tracks = pd.read_parquet(args.run / "tracks.parquet")
     tube_rows = np.load(args.run / "tube_rows.npy")
-    pretrain.pretraining_rows(tracks, tube_rows)
+    vjepa_ssl.pretraining_rows(tracks, tube_rows)
     tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
     lengths = np.load(args.run / "tube_len.npy")
     valid = np.flatnonzero(lengths > 0)
@@ -164,7 +163,7 @@ def main() -> None:
             f"only {len(valid)} valid tubes, fewer than batch {args.batch_size}"
         )
 
-    ds = pretrain.TubeClips(tubes, lengths, valid)
+    ds = vjepa_ssl.TubeClips(tubes, lengths, valid)
     gen = torch.Generator().manual_seed(args.seed)
     loader = torch.utils.data.DataLoader(
         ds,
@@ -228,7 +227,7 @@ def main() -> None:
     log_path = args.out / "pretrain.log"
 
     while step < args.steps:
-        lr_scale = pretrain.wsd(step, args.steps, args.warmup)
+        lr_scale = vjepa_ssl.wsd(step, args.steps, args.warmup)
         opt.param_groups[0]["lr"] = args.lr * lr_scale
         opt.param_groups[1]["lr"] = args.lr * 3.0 * lr_scale
         opt.zero_grad(set_to_none=True)
