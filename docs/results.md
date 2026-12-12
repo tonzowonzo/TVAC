@@ -33,8 +33,8 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 
 - **Paired camera-unit bootstrap (140 units, `τ = 1.0`):** `convnext-atto` vs `v8_L` is `-5.68` F1 (95% CI
   `[-6.72, -3.09]`); at `τ = 0.0` balanced, `-3.19` F1 (`[-4.42, -1.53]`).
-- **Latency (`convnext-atto`, 2.12M, 16 MB):** **0.42 ms/track** batched on Apple MPS (`bs=64`) and **127.7 ms/track**
-  on 4-thread laptop CPU (FP32, `bs=1`).
+- **Latency (`convnext-atto`, 2.12M):** **0.42 ms/track** batched on Apple MPS (`bs=64`), **9.5 ms/track** on 4-thread
+  CPU via ONNX Runtime FP32 (`8.6 MB`, 105 tracks/s; `2.4 MB` INT8), and **127.7 ms/track** in uncompiled PyTorch CPU.
 
 ### Per-Class 18-Class Breakdown (`τ = 1.0`, 38,308 Tracks)
 
