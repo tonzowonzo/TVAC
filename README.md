@@ -34,21 +34,25 @@ pooling or ±5 min visit smoothing:
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 79.2 / 79.1 / **76.2** | **79.5** | **87.5** (+10.6) | **91.3%** | Cloud / GPU |
-| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 78.2 / **82.6** / **78.1** | **80.4** | **89.7** (+12.8) | **92.4%** | Cloud / GPU |
-| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **80.5** / 82.2 / **78.8** | **81.2** | **90.1** (+13.2) | **92.7%** | Cloud / GPU |
+| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** (+11.9) | **92.3%** | Cloud / GPU |
+| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** (+13.9) | **93.3%** | Cloud / GPU |
+| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **83.2** / 83.5 / **80.6** | **82.3** | **91.1** (+14.2) | **93.6%** | Cloud / GPU |
 | **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** (+6.0) | **89.4%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** (+8.6) | **90.8%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 77.0 / 75.1 / **72.5** | **74.4** | **84.3** (+7.4) | **90.4%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 78.1 / **78.4** / **74.6** | **76.0** | **87.1** (+10.2) | **91.7%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):
-  `v8_L` reaches **87.5 Macro F1 (+10.6 over Prod)** led by **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen
-  mustelids (+17.3 F1, cutting missed stoats/weasels by ~5×), **`hedgehog` 79.9 (+17.9)**, **`cat` 85.1 (+10.1)**,
-  **`rodent` 93.1 (+4.5)**, and **`possum` 85.0 (+3.3)**.
-- **Raspberry Pi edge model (`convnext-atto`, 2.12M params, 16 MB, 143× smaller than `v8_L`):** distilled over all
-  **573,726** labelled + unlabelled tracks, reaches **89.4% overall accuracy** (+1.4% over the production baseline),
-  **73.2 16-class Macro F1**, and **83.0 PF2050 Predators F1** (`mustelid` 92.0 F1, +14.7) in a compact edge footprint.
+  `v8_L` reaches **88.8 Macro F1 per-track (+11.9 over Prod)** and **90.8 with `clip_pool` (+13.9)**, led by
+  **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen mustelids (+17.3 F1, cutting missed stoats/weasels by ~5×),
+  **`hedgehog` 80.8 (+18.8)**, **`cat` 87.6 (+12.6)**, **`possum` 87.3 (+5.6)**, and **`rodent` 93.9 (+5.3)**.
+- **Raspberry Pi edge model (`convnext-atto`, 2.12M params, 8.6 MB ONNX FP32 / 2.4 MB INT8, 143× smaller than `v8_L`):**
+  distilled over all **573,726** labelled + unlabelled tracks, reaches **72.5 18-class F1 / 90.4% accuracy per-track**
+  (**74.6 F1 / 91.7% accuracy with `clip_pool`**) and **84.3 PF2050 F1** (`mustelid` 92.0 F1, +14.7) at **9.5 ms/track**
+  on 4-thread CPU.
+- **CPTV `bit_width == 16` endianness fix (PR #115):** `tvac.data.cptv.CPTVReader` auto-detects little-endian `<i2`
+  16-bit delta frames emitted by late-2024/2025 TC2 camera firmware (`2,955` of `38,308` test tracks, 7.7%), lifting
+  accuracy on those tracks from 80.3% → 93.4% (+1.8 18-class Macro F1 overall with zero retraining).
 - **Single-camera `penguin` label noise (`site 2014`):** `v8_L` catches **50/52 (`96.2%` recall)** of true penguins;
   **286 of 292 (`98.0%`)** false-positive penguin calls come from a single camera (`site 2014`, all tagged generically
   as `bird`), affecting both `v8_L` and Cacophony's production model identically.

@@ -182,24 +182,24 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="tiles">
     <div class="tile highlight">
-      <div class="big">89.7<span class="delta">+12.8 F1</span></div>
+      <div class="big">90.8<span class="delta">+13.9 F1</span></div>
       <div class="what">Predator Free 2050 Predators (v8_L + clip_pool)</div>
-      <div class="vs">87.5 per-track · 90.1 w/ ensemble (14,181 tracks vs 76.9 prod baseline)</div>
+      <div class="vs">88.8 per-track · 91.1 w/ ensemble (14,181 tracks vs 76.9 prod baseline)</div>
     </div>
     <div class="tile">
       <div class="big">94.6<span class="delta">+17.3 F1</span></div>
       <div class="what">Mustelid F1 (92.8% Recall, per-track)</div>
-      <div class="vs">2,649 unseen test mustelids vs 66.3% R / 77.3 F1 baseline (~5× fewer misses)</div>
+      <div class="vs">95.9 w/ clip_pool · 2,649 unseen test mustelids vs 77.3 F1 baseline (~5× fewer misses)</div>
     </div>
     <div class="tile">
-      <div class="big">92.4%<span class="delta">+4.4%</span></div>
-      <div class="what">v8_L + clip_pool Acc (78.1 18-cls F1)</div>
-      <div class="vs">91.3% / 76.2 F1 per-track across 38,308 tracks, 140 cameras (vs 88.0% / ≤71.5)</div>
+      <div class="big">93.3%<span class="delta">+5.3%</span></div>
+      <div class="what">v8_L + clip_pool Acc (80.0 18-cls F1)</div>
+      <div class="vs">92.3% / 78.0 F1 per-track across 38,308 tracks, 140 cameras (vs 88.0% / ≤71.5)</div>
     </div>
     <div class="tile">
-      <div class="big">90.8%<span class="delta">+2.8%</span></div>
+      <div class="big">91.7%<span class="delta">+3.7%</span></div>
       <div class="what">2.12M Raspberry Pi Student (+ clip_pool)</div>
-      <div class="vs">convnext-atto (8.6 MB ONNX · 9.5 ms CPU · 0.42 ms MPS): 72.8 F1 · 85.5 PF2050</div>
+      <div class="vs">convnext-atto (8.6 MB ONNX · 9.5 ms CPU · 0.42 ms MPS): 74.6 F1 · 87.1 PF2050</div>
     </div>
   </div>
 
@@ -261,30 +261,30 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td>TVAC v8_L (ft2, τ=1.0)</td>
           <td>Per-track</td>
           <td class="num">304M</td>
-          <td class="num">79.2 / 79.1 / <b>76.2</b></td>
-          <td class="num"><b>79.5</b></td>
-          <td class="num"><b>87.5</b></td>
-          <td class="num"><b>91.3%</b></td>
+          <td class="num">81.2 / 81.2 / <b>78.0</b></td>
+          <td class="num"><b>80.7</b></td>
+          <td class="num"><b>88.8</b></td>
+          <td class="num"><b>92.3%</b></td>
           <td class="num">GPU</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8_L (ft2, + clip_pool)</td>
           <td>Same-clip</td>
           <td class="num">304M</td>
-          <td class="num">78.2 / <b>82.6</b> / <b>78.1</b></td>
-          <td class="num"><b>80.4</b></td>
-          <td class="num"><b>89.7</b></td>
-          <td class="num"><b>92.4%</b></td>
+          <td class="num">81.1 / <b>84.2</b> / <b>80.0</b></td>
+          <td class="num"><b>81.6</b></td>
+          <td class="num"><b>90.8</b></td>
+          <td class="num"><b>93.3%</b></td>
           <td class="num">GPU</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8_L + 0.2·atto (+ clip_pool)</td>
           <td>Same-clip</td>
           <td class="num">306M</td>
-          <td class="num"><b>80.5</b> / 82.2 / <b>78.8</b></td>
-          <td class="num"><b>81.2</b></td>
-          <td class="num"><b>90.1</b></td>
-          <td class="num"><b>92.7%</b></td>
+          <td class="num"><b>83.2</b> / 83.5 / <b>80.6</b></td>
+          <td class="num"><b>82.3</b></td>
+          <td class="num"><b>91.1</b></td>
+          <td class="num"><b>93.6%</b></td>
           <td class="num">GPU</td>
         </tr>
         <tr>
@@ -297,20 +297,20 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td>TVAC v8 convnext-atto (T=16)</td>
           <td>Per-track (Pi)</td>
           <td class="num">2.12M</td>
-          <td class="num">73.4 / 73.0 / 70.5</td>
-          <td class="num"><b>73.2</b></td>
-          <td class="num"><b>82.9</b></td>
-          <td class="num"><b>89.4%</b></td>
+          <td class="num">77.0 / 75.1 / <b>72.5</b></td>
+          <td class="num"><b>74.4</b></td>
+          <td class="num"><b>84.3</b></td>
+          <td class="num"><b>90.4%</b></td>
           <td class="num">0.42 ms MPS · 9.5 ms ONNX</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8 convnext-atto (+ clip_pool)</td>
           <td>Same-clip (Pi)</td>
           <td class="num">2.12M</td>
-          <td class="num">73.8 / <b>76.9</b> / <b>72.8</b></td>
-          <td class="num"><b>75.0</b></td>
-          <td class="num"><b>85.5</b></td>
-          <td class="num"><b>90.8%</b></td>
+          <td class="num">78.1 / <b>78.4</b> / <b>74.6</b></td>
+          <td class="num"><b>76.0</b></td>
+          <td class="num"><b>87.1</b></td>
+          <td class="num"><b>91.7%</b></td>
           <td class="num">0.42 ms MPS · 9.5 ms ONNX</td>
         </tr>
       </tbody>
@@ -319,7 +319,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <h2>Per-Species 18-Class Benchmark</h2>
   <p>
-    Compared to The Cacophony Project's production baseline, <code>v8_L</code> improves F1 on <strong>14 of 18 classes</strong> — and the compact <strong>2.12M Raspberry Pi student</strong> (<code>convnext-atto</code>, 143× smaller) also improves on key species including <code>mustelid (+14.7)</code>, <code>wallaby (+24.3)</code>, <code>hedgehog (+11.4)</code>, <code>cat (+3.0)</code>, <code>rodent (+2.8)</code>, and <code>kiwi (+0.7)</code>.
+    Compared to The Cacophony Project's production baseline, <code>v8_L</code> improves F1 on <strong>14 of 18 classes</strong> — and the compact <strong>2.12M Raspberry Pi student</strong> (<code>convnext-atto</code>, 143× smaller) also improves on <strong>13 of 18 classes</strong> including <code>mustelid (+14.7)</code>, <code>wallaby (+24.3)</code>, <code>hedgehog (+13.0)</code>, <code>cat (+5.1)</code>, <code>rodent (+3.7)</code>, and <code>kiwi (+2.1)</code>.
   </p>
 
   <div class="controls">
@@ -379,7 +379,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         <span class="chip ok">v8_L: kiwi (0.76)</span>
         <span class="chip ok">atto Pi: kiwi (0.82)</span>
       </div>
-      <p class="cap">Foraging posture and ground-bird thermal profile cleanly separated from generic birds (87.7 F1 for <code>v8_L</code>, 87.6 for <code>atto</code>).</p>
+      <p class="cap">Foraging posture and ground-bird thermal profile cleanly separated from generic birds (89.5 F1 for <code>v8_L</code>, 89.0 for <code>atto</code>).</p>
     </div>
 
     <div class="demo-card" data-kind="ok">
@@ -390,7 +390,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         <span class="chip ok">v8_L: cat (0.73)</span>
         <span class="chip ok">atto Pi: cat (0.82)</span>
       </div>
-      <p class="cap">Feral cat on an unseen camera site — both teacher and Raspberry Pi student agree cleanly (<code>v8_L</code> reaches 85.1 F1 across 1,050 test cats).</p>
+      <p class="cap">Feral cat on an unseen camera site — both teacher and Raspberry Pi student agree cleanly (<code>v8_L</code> reaches 87.6 F1 across 1,050 test cats).</p>
     </div>
 
     <div class="demo-card" data-kind="ok">
@@ -523,23 +523,23 @@ uv run tvac classify --checkpoint runs/v8_L/ft2.pt clip.cptv</pre>
 <script>
 const DATA = [
   { cls: "wallaby",        n: 41,   prod: 47.3, v8: 82.3, atto: 71.6, r: 85.4, group: "other" },
-  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 79.9, atto: 73.4, r: 82.1, group: "predators" },
+  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 80.8, atto: 75.0, r: 83.7, group: "predators" },
   { cls: "mustelid",       n: 2649, prod: 77.3, v8: 94.6, atto: 92.0, r: 92.8, group: "predators" },
-  { cls: "sheep",          n: 52,   prod: 50.6, v8: 67.3, atto: 49.5, r: 67.3, group: "other" },
-  { cls: "cat",            n: 1050, prod: 75.0, v8: 85.1, atto: 78.0, r: 80.1, group: "predators" },
-  { cls: "dog",            n: 143,  prod: 70.1, v8: 76.5, atto: 68.0, r: 72.7, group: "other" },
-  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 80.6, atto: 77.9, r: 90.7, group: "other" },
-  { cls: "rodent",         n: 8352, prod: 88.6, v8: 93.1, atto: 91.4, r: 93.6, group: "predators" },
-  { cls: "human",          n: 2102, prod: 89.1, v8: 93.2, atto: 90.2, r: 93.5, group: "other" },
-  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 89.2, atto: 84.7, r: 87.3, group: "other" },
-  { cls: "possum",         n: 1622, prod: 81.7, v8: 85.0, atto: 80.0, r: 85.9, group: "predators" },
+  { cls: "sheep",          n: 52,   prod: 50.6, v8: 66.0, atto: 48.6, r: 67.3, group: "other" },
+  { cls: "dog",            n: 143,  prod: 70.1, v8: 82.8, atto: 74.2, r: 82.5, group: "other" },
+  { cls: "cat",            n: 1050, prod: 75.0, v8: 87.6, atto: 80.1, r: 82.8, group: "predators" },
+  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 81.7, atto: 79.8, r: 92.1, group: "other" },
+  { cls: "possum",         n: 1622, prod: 81.7, v8: 87.3, atto: 82.2, r: 88.7, group: "predators" },
+  { cls: "rodent",         n: 8352, prod: 88.6, v8: 93.9, atto: 92.3, r: 94.0, group: "predators" },
+  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 90.3, atto: 85.8, r: 89.0, group: "other" },
+  { cls: "human",          n: 2102, prod: 89.1, v8: 93.9, atto: 90.8, r: 94.2, group: "other" },
+  { cls: "bird",           n: 8230, prod: 88.4, v8: 91.4, atto: 89.7, r: 91.1, group: "birds" },
+  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 89.5, atto: 89.0, r: 91.3, group: "birds" },
   { cls: "penguin",        n: 52,   prod: 23.0, v8: 25.4, atto: 26.2, r: 96.2, group: "birds" },
-  { cls: "bird",           n: 8230, prod: 88.4, v8: 90.5, atto: 88.9, r: 89.8, group: "birds" },
-  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 87.7, atto: 87.6, r: 89.2, group: "birds" },
-  { cls: "false-positive", n: 9341, prod: 97.8, v8: 96.1, atto: 96.2, r: 95.7, group: "other" },
-  { cls: "weka",           n: 69,   prod: 36.4, v8: 32.6, atto: 31.6, r: 21.7, group: "birds" },
-  { cls: "chicken",        n: 490,  prod: 83.2, v8: 69.7, atto: 68.4, r: 71.0, group: "birds" },
-  { cls: "deer",           n: 24,   prod: 70.1, v8: 42.4, atto: 13.3, r: 29.2, group: "other" },
+  { cls: "false-positive", n: 9341, prod: 97.8, v8: 96.7, atto: 96.8, r: 95.9, group: "other" },
+  { cls: "weka",           n: 69,   prod: 36.4, v8: 34.8, atto: 35.8, r: 23.2, group: "birds" },
+  { cls: "chicken",        n: 490,  prod: 83.2, v8: 80.8, atto: 79.8, r: 82.9, group: "birds" },
+  { cls: "deer",           n: 24,   prod: 70.1, v8: 43.8, atto: 14.8, r: 29.2, group: "other" },
 ];
 
 let curFilter = "all";
@@ -584,54 +584,7 @@ document.querySelectorAll("#filterBtns .pill").forEach(btn => {
     document.querySelectorAll("#filterBtns .pill").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     curFilter = btn.dataset.filter;
-    const TAU_POINTS = [
-  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 63.2, r: 83.6, f1: 68.7, acc: 88.4, pf: 83.6, must_r: 96.5, kiwi_r: 93.4 },
-  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 66.5, r: 82.9, f1: 71.4, acc: 89.6, pf: 85.0, must_r: 96.0, kiwi_r: 92.7 },
-  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 69.8, r: 82.2, f1: 73.4, acc: 90.4, pf: 86.1, must_r: 95.0, kiwi_r: 92.2 },
-  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 74.2, r: 81.5, f1: 75.5, acc: 91.0, pf: 87.0, must_r: 94.1, kiwi_r: 91.6 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 79.2, r: 79.1, f1: 76.2, acc: 91.3, pf: 87.5, must_r: 92.8, kiwi_r: 89.2 },
-];
-
-function renderTau(idx) {
-  const t = TAU_POINTS[idx];
-  document.getElementById("tauMode").textContent = t.mode;
-  document.getElementById("tauVal").textContent = `τ = ${t.tau.toFixed(2)}`;
-  document.getElementById("tauStats").innerHTML = `
-    <div class="tau-stat"><b>${t.f1.toFixed(1)}</b><span>18-cls Macro F1</span></div>
-    <div class="tau-stat"><b>${t.acc.toFixed(1)}%</b><span>Overall Accuracy</span></div>
-    <div class="tau-stat"><b>${t.r.toFixed(1)}%</b><span>18-cls Macro Recall</span></div>
-    <div class="tau-stat"><b>${t.p.toFixed(1)}%</b><span>18-cls Macro Precision</span></div>
-    <div class="tau-stat"><b>${t.must_r.toFixed(1)}%</b><span>Mustelid Recall</span></div>
-    <div class="tau-stat"><b>${t.kiwi_r.toFixed(1)}%</b><span>Kiwi Recall</span></div>
-  `;
-}
-
-document.getElementById("tauSlider").addEventListener("input", e => renderTau(Number(e.target.value)));
-
-document.querySelectorAll("#cmBtns .pill").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#cmBtns .pill").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    const isL = btn.dataset.cm === "v8_L";
-    document.getElementById("cmImg").src = isL ? "assets/v8_L_cm18.png" : "assets/v8_atto_cm18.png";
-    document.getElementById("cmCap").innerHTML = isL
-      ? 'Row-normalized 18-class confusion matrix for <code>v8_L</code> (304M ViT-L, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).'
-      : 'Row-normalized 18-class confusion matrix for <code>convnext-atto</code> (2.12M Raspberry Pi student, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).';
-  });
-});
-
-document.querySelectorAll(".copy-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const txt = document.getElementById(btn.dataset.copy).textContent;
-    navigator.clipboard?.writeText(txt);
-    const orig = btn.textContent;
-    btn.textContent = "Copied!";
-    setTimeout(() => { btn.textContent = orig; }, 1400);
-  });
-});
-
-renderTau(4);
-render();
+    render();
   });
 });
 document.querySelectorAll("#sortBtns .pill").forEach(btn => {
@@ -639,54 +592,7 @@ document.querySelectorAll("#sortBtns .pill").forEach(btn => {
     document.querySelectorAll("#sortBtns .pill").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     curSort = btn.dataset.sort;
-    const TAU_POINTS = [
-  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 63.2, r: 83.6, f1: 68.7, acc: 88.4, pf: 83.6, must_r: 96.5, kiwi_r: 93.4 },
-  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 66.5, r: 82.9, f1: 71.4, acc: 89.6, pf: 85.0, must_r: 96.0, kiwi_r: 92.7 },
-  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 69.8, r: 82.2, f1: 73.4, acc: 90.4, pf: 86.1, must_r: 95.0, kiwi_r: 92.2 },
-  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 74.2, r: 81.5, f1: 75.5, acc: 91.0, pf: 87.0, must_r: 94.1, kiwi_r: 91.6 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 79.2, r: 79.1, f1: 76.2, acc: 91.3, pf: 87.5, must_r: 92.8, kiwi_r: 89.2 },
-];
-
-function renderTau(idx) {
-  const t = TAU_POINTS[idx];
-  document.getElementById("tauMode").textContent = t.mode;
-  document.getElementById("tauVal").textContent = `τ = ${t.tau.toFixed(2)}`;
-  document.getElementById("tauStats").innerHTML = `
-    <div class="tau-stat"><b>${t.f1.toFixed(1)}</b><span>18-cls Macro F1</span></div>
-    <div class="tau-stat"><b>${t.acc.toFixed(1)}%</b><span>Overall Accuracy</span></div>
-    <div class="tau-stat"><b>${t.r.toFixed(1)}%</b><span>18-cls Macro Recall</span></div>
-    <div class="tau-stat"><b>${t.p.toFixed(1)}%</b><span>18-cls Macro Precision</span></div>
-    <div class="tau-stat"><b>${t.must_r.toFixed(1)}%</b><span>Mustelid Recall</span></div>
-    <div class="tau-stat"><b>${t.kiwi_r.toFixed(1)}%</b><span>Kiwi Recall</span></div>
-  `;
-}
-
-document.getElementById("tauSlider").addEventListener("input", e => renderTau(Number(e.target.value)));
-
-document.querySelectorAll("#cmBtns .pill").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#cmBtns .pill").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    const isL = btn.dataset.cm === "v8_L";
-    document.getElementById("cmImg").src = isL ? "assets/v8_L_cm18.png" : "assets/v8_atto_cm18.png";
-    document.getElementById("cmCap").innerHTML = isL
-      ? 'Row-normalized 18-class confusion matrix for <code>v8_L</code> (304M ViT-L, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).'
-      : 'Row-normalized 18-class confusion matrix for <code>convnext-atto</code> (2.12M Raspberry Pi student, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).';
-  });
-});
-
-document.querySelectorAll(".copy-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const txt = document.getElementById(btn.dataset.copy).textContent;
-    navigator.clipboard?.writeText(txt);
-    const orig = btn.textContent;
-    btn.textContent = "Copied!";
-    setTimeout(() => { btn.textContent = orig; }, 1400);
-  });
-});
-
-renderTau(4);
-render();
+    render();
   });
 });
 
@@ -709,11 +615,11 @@ document.getElementById("themeBtn").addEventListener("click", () => {
 });
 
 const TAU_POINTS = [
-  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 63.2, r: 83.6, f1: 68.7, acc: 88.4, pf: 83.6, must_r: 96.5, kiwi_r: 93.4 },
-  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 66.5, r: 82.9, f1: 71.4, acc: 89.6, pf: 85.0, must_r: 96.0, kiwi_r: 92.7 },
-  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 69.8, r: 82.2, f1: 73.4, acc: 90.4, pf: 86.1, must_r: 95.0, kiwi_r: 92.2 },
-  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 74.2, r: 81.5, f1: 75.5, acc: 91.0, pf: 87.0, must_r: 94.1, kiwi_r: 91.6 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 79.2, r: 79.1, f1: 76.2, acc: 91.3, pf: 87.5, must_r: 92.8, kiwi_r: 89.2 },
+  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 66.5, r: 86.2, f1: 72.0, acc: 89.7, pf: 85.1, must_r: 96.4, kiwi_r: 95.6 },
+  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 70.3, r: 85.4, f1: 74.6, acc: 90.8, pf: 86.5, must_r: 96.0, kiwi_r: 95.0 },
+  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 73.5, r: 84.5, f1: 76.3, acc: 91.5, pf: 87.6, must_r: 95.0, kiwi_r: 94.3 },
+  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 77.7, r: 83.5, f1: 77.8, acc: 92.0, pf: 88.4, must_r: 94.1, kiwi_r: 93.6 },
+  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 81.2, r: 81.2, f1: 78.0, acc: 92.3, pf: 88.8, must_r: 92.8, kiwi_r: 91.3 },
 ];
 
 function renderTau(idx) {
