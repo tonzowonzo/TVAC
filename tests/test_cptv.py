@@ -206,3 +206,27 @@ def test_v8_physics_token_columns_and_features():
     merged = {**hf, **mf}
     physics.add_v8_derived(merged)
     assert np.isfinite(merged["v_body_len"]) and merged["v_body_len"] > 0.0
+
+
+@pytest.mark.parametrize("endian", [">i2", "<i2"])
+def test_compat_cptv_reader_decodes_both_endianness_bw16(endian):
+    import struct
+
+    reader = object.__new__(cptv.CPTVReader)
+    reader.x_resolution = 8
+    reader.y_resolution = 6
+    n_pix = reader.x_resolution * reader.y_resolution
+    rng = np.random.default_rng(7)
+    # Realistic smooth thermal frame in centi-kelvin around 29,000 (~17 C)
+    deltas = rng.integers(-40, 41, size=n_pix - 1, dtype=np.int16)
+    s0 = 29100
+    expected_linear = np.cumsum(
+        np.concatenate(([s0], deltas.astype(np.int32)))
+    ).astype(np.int16)
+    expected_pix = expected_linear[reader._get_snake()].astype(np.uint16)
+
+    payload = struct.pack("<i", s0) + deltas.astype(endian).tobytes()
+    source = np.frombuffer(payload, dtype=np.uint8)
+    current = np.zeros(n_pix, dtype=np.int16)
+    decoded = reader._decompress_frame(current, source, packed_bit_width=16)
+    np.testing.assert_array_equal(decoded, expected_pix)

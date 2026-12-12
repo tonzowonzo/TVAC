@@ -12,15 +12,66 @@ import json
 import os
 import pathlib
 import re
+import struct
 from typing import Any
 
 import numpy as np
-from cptv import CPTVReader
+from cptv import CPTVReader as _BaseCPTVReader
 
 from tvac.data import hdf5
 
 FFC_PERIOD_S = 10.0
 _LEADING_INT = re.compile(r"^(\d+)")
+
+
+class CPTVReader(_BaseCPTVReader):
+    """`CPTVReader` with automatic endianness detection for 16-bit frames.
+
+    Some Cacophony TC2 camera firmware releases (late 2024 through late 2025,
+    plus un-updated devices) packed `bit_width == 16` delta-delta streams as
+    little-endian `<i2`, whereas upstream `python-cptv` always decodes them as
+    big-endian `>i2`, causing ~327 K horizontal striping across the frame. For
+    `bit_width == 16`, comparing the cumulative-sum dynamic range separates the
+    correct endianness (~200-5,000 counts) from the byte-swapped stream
+    (~2,000,000 counts) by three orders of magnitude.
+    """
+
+    def _decompress_frame(
+        self,
+        current_frame: np.ndarray,
+        source: np.ndarray,
+        packed_bit_width: int,
+    ) -> np.ndarray:
+        if packed_bit_width != 16:
+            result: np.ndarray = super()._decompress_frame(
+                current_frame, source, packed_bit_width
+            )
+            return result
+        n_pix = int(self.x_resolution * self.y_resolution)
+        expected = 4 + 2 * (n_pix - 1)
+        if len(source) < expected:
+            result = super()._decompress_frame(
+                current_frame, source, packed_bit_width
+            )
+            return result
+        s0 = struct.unpack("<i", bytes(source[:4]))[0]
+        raw_deltas = memoryview(source[4:expected])
+        be = np.empty(n_pix, dtype=np.int32)
+        be[0] = s0
+        be[1:] = np.frombuffer(raw_deltas, dtype=">i2")
+        be_cs = np.cumsum(be)
+
+        le = np.empty(n_pix, dtype=np.int32)
+        le[0] = s0
+        le[1:] = np.frombuffer(raw_deltas, dtype="<i2")
+        le_cs = np.cumsum(le)
+
+        be_span = int(be_cs.max() - be_cs.min())
+        le_span = int(le_cs.max() - le_cs.min())
+        chosen = le_cs if le_span < be_span else be_cs
+        current_frame += chosen.astype(current_frame.dtype)
+        pix_signed: np.ndarray = current_frame[self._get_snake()]
+        return pix_signed.astype(np.uint16)
 
 
 def _decode_bytes(value: object) -> str:
