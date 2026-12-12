@@ -35,6 +35,7 @@ from sklearn.metrics import precision_score
 from sklearn.metrics import recall_score
 
 from tvac.data import classes
+from tvac.fusion import pooling
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -310,6 +311,20 @@ def main() -> None:
         help="Optional tracks.parquet to compute training prior from "
         "(defaults to --tracks)",
     )
+    ap.add_argument(
+        "--clip-beta",
+        type=float,
+        default=0.0,
+        help="Same-clip pooling strength on balanced log-probs before prior "
+        "rescaling (0.0 disables; v8 default when enabled: 1.0)",
+    )
+    ap.add_argument(
+        "--trust",
+        type=float,
+        default=0.8,
+        help="Confidence gate for --clip-beta: tracks with own confidence >= "
+        "trust keep their own prediction (default: 0.8)",
+    )
     args = ap.parse_args()
 
     tracks = pd.read_parquet(args.tracks)
@@ -377,6 +392,8 @@ def main() -> None:
     results: dict[str, Any] = {
         "split": args.split,
         "prior_tau": args.prior_tau,
+        "clip_beta": args.clip_beta,
+        "trust": args.trust,
         "n_tracks": len(eval_rows),
         "n_units": int(len(np.unique(units))),
         "cacophony_prod_ref": CACOPHONY_PROD_SUMMARY,
@@ -384,12 +401,38 @@ def main() -> None:
         "paired_bootstrap_18": {},
     }
     preds18: dict[str, np.ndarray] = {}
+    fp19 = classes.V8_CLASSES.index("false-positive")
 
     for name, (probs, rows) in loaded.items():
-        row_pos = {int(r): i for i, r in enumerate(rows)}
-        sub_p = np.stack([probs[row_pos[r]] for r in eval_rows])
-        if prior19 is not None:
-            sub_p = apply_prior_tau(sub_p, prior19, args.prior_tau)
+        if args.clip_beta > 0.0:
+            sub_df = tracks.iloc[rows].reset_index(drop=True)
+            logp = np.log(np.clip(probs.astype(np.float64), 1e-12, 1.0))
+            pooled_all = np.exp(
+                pooling.clip_pool(
+                    logp, sub_df, beta=args.clip_beta, fp_class=fp19
+                )
+            )
+            p_own_all = (
+                apply_prior_tau(probs, prior19, args.prior_tau)
+                if prior19 is not None
+                else probs.astype(np.float64)
+            )
+            p_pool_all = (
+                apply_prior_tau(pooled_all, prior19, args.prior_tau)
+                if prior19 is not None
+                else pooled_all
+            )
+            own_conf = p_own_all.max(axis=1)
+            eff_all = np.where(
+                (own_conf >= args.trust)[:, None], p_own_all, p_pool_all
+            )
+            row_pos = {int(r): i for i, r in enumerate(rows)}
+            sub_p = np.stack([eff_all[row_pos[r]] for r in eval_rows])
+        else:
+            row_pos = {int(r): i for i, r in enumerate(rows)}
+            sub_p = np.stack([probs[row_pos[r]] for r in eval_rows])
+            if prior19 is not None:
+                sub_p = apply_prior_tau(sub_p, prior19, args.prior_tau)
         p18 = fold_19_to_18(sub_p)
         p16 = fold_18_to_16(p18)
         yhat18 = np.argmax(p18, axis=1)
@@ -424,9 +467,12 @@ def main() -> None:
 
     # Render clean Markdown summary ready for docs/paper_draft.md.
     tau_note = f", τ={args.prior_tau:g}" if args.prior_tau != 0.0 else ""
+    clip_note = (
+        f", clip_beta={args.clip_beta:g}" if args.clip_beta > 0.0 else ""
+    )
     md = [
-        f"# TVAC v8 Evaluation ({args.split}{tau_note}, {len(eval_rows)} "
-        f"tracks, {results['n_units']} camera units)",
+        f"# TVAC v8 Evaluation ({args.split}{tau_note}{clip_note}, "
+        f"{len(eval_rows)} tracks, {results['n_units']} camera units)",
         "",
         "## Headline Comparison (18-Class & 16-Class)",
         "",

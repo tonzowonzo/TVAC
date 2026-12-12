@@ -129,3 +129,60 @@ def test_track_attention_runs_end_to_end_with_token_head():
     assert res.heatmap.shape == (16, 14, 14)
     assert res.temporal.shape == (16,)
     assert 0.0 <= res.phys_weight <= 1.0
+
+
+def test_snap_to_thermal_blob_expands_fragment_to_full_animal():
+    # Cold background (290.0 K) with a warm 30x24 animal blob (+5.0 K) present
+    # in the first 4 of 12 frames so the clip median background stays at 290 K.
+    thermals = np.full((12, 120, 160), 29000, dtype=np.uint16)
+    thermals[:4, 40:64, 70:100] = 29500
+    clip = hdf5.Clip(
+        id=2,
+        start_time="2024-01-01T00:00:00Z",
+        model="lepton3.5",
+        thermals=thermals,
+        ffc_frames=np.array([], dtype=np.int64),
+        tracks=[],
+    )
+    # Tiny box latched only onto the bottom-right corner of the animal
+    regs = np.array(
+        [[94, 58, 102, 66, f, 20, 0] for f in range(4)], dtype=np.int64
+    )
+    snapped = attention.snap_to_thermal_blob(clip, regs, pad_px=2)
+    assert int(snapped[0, 0]) == 68
+    assert int(snapped[0, 1]) == 38
+    assert int(snapped[0, 2]) == 102
+    assert int(snapped[0, 3]) == 66
+
+
+def test_iterative_refine_returns_regions_and_attention_map():
+    enc = _TinyEncoder(embed_dim=16).eval()
+    n_tokens = vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "foveated")
+    hd = head_lib.TokenHead(
+        len(classes.CLASSES),
+        n_tokens,
+        d_in=16,
+        d=16,
+        n_physics=len(physics.TOKEN_COLUMNS),
+    ).eval()
+    model = classify.LoadedModel(
+        encoder=enc, head=hd, pool="foveated", has_physics=True
+    )
+    thermals = np.full((16, 120, 160), 29000, dtype=np.uint16)
+    thermals[:, 40:60, 50:70] = 29400
+    regs = np.array(
+        [[50, 40, 66, 56, f, 20, 0] for f in range(12)], dtype=np.int64
+    )
+    clip = hdf5.Clip(
+        id=3,
+        start_time="2024-01-01T00:00:00Z",
+        model="lepton3.5",
+        thermals=thermals,
+        ffc_frames=np.array([], dtype=np.int64),
+        tracks=[],
+    )
+    refined, amap = attention.iterative_refine(
+        model, clip, regs, max_steps=2, snap_blob=True
+    )
+    assert refined.shape == regs.shape
+    assert amap.probs.shape == (len(classes.CLASSES),)

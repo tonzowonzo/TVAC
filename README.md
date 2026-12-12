@@ -38,8 +38,8 @@ pooling or ±5 min visit smoothing:
 | **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 78.2 / **82.6** / **78.1** | **80.4** | **89.7** (+12.8) | **92.4%** | Cloud / GPU |
 | **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **80.5** / 82.2 / **78.8** | **81.2** | **90.1** (+13.2) | **92.7%** | Cloud / GPU |
 | **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** (+6.0) | **89.4%** | **0.42 ms** MPS / 128 ms CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** (+8.6) | **90.8%** | **0.42 ms** MPS / 128 ms CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** (+6.0) | **89.4%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** (+8.6) | **90.8%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):

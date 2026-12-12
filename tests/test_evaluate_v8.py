@@ -129,3 +129,72 @@ def test_prior_tau_rescales_balanced_probs():
     assert np.allclose(rescaled.sum(axis=1), 1.0)
     assert np.allclose(rescaled[0], prior)
     assert rescaled.argmax(axis=1).tolist() == [0, 0]
+
+
+def test_evaluate_v8_cli_with_clip_pool(tmp_path):
+    # Two tracks in the same clip: track 0 is confident mustelid, track 1 is
+    # uncertain rodent (0.45) vs mustelid (0.40) -> clip_pool flips track 1 to
+    # mustelid!
+    must19 = classes.V8_CLASSES.index("mustelid")
+    rod19 = classes.V8_CLASSES.index("rodent")
+    rows = [
+        {
+            "clip": 777,
+            "track": 0,
+            "track_id": 1,
+            "label_hdf5": "mustelid",
+            "site": "cam_0",
+            "official": "test",
+            "cacophony_test": True,
+        },
+        {
+            "clip": 777,
+            "track": 1,
+            "track_id": 2,
+            "label_hdf5": "mustelid",
+            "site": "cam_0",
+            "official": "test",
+            "cacophony_test": True,
+        },
+    ]
+    tracks_path = tmp_path / "tracks.parquet"
+    pd.DataFrame(rows).to_parquet(tracks_path, index=False)
+
+    p = np.full((2, 19), 0.005, dtype=np.float32)
+    p[0, must19] = 0.90
+    p[1, rod19] = 0.45
+    p[1, must19] = 0.40
+    p /= p.sum(axis=1, keepdims=True)
+    npz = tmp_path / "m.npz"
+    np.savez(npz, P=p, rows=np.array([0, 1], dtype=np.int64))
+
+    script = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "evaluate_v8.py"
+    )
+    out_raw = tmp_path / "raw"
+    out_pool = tmp_path / "pool"
+    for out_d, extra in [(out_raw, []), (out_pool, ["--clip-beta", "1.0"])]:
+        subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--tracks",
+                str(tracks_path),
+                "--run",
+                f"m={npz}",
+                "--out",
+                str(out_d),
+                "--bootstrap",
+                "10",
+                *extra,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    s_raw = json.loads((out_raw / "v8_scores.json").read_text())
+    s_pool = json.loads((out_pool / "v8_scores.json").read_text())
+    assert s_raw["models"]["m"]["cls18"]["acc"] == 50.0
+    assert s_pool["models"]["m"]["cls18"]["acc"] == 100.0

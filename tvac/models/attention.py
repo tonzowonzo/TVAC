@@ -11,6 +11,7 @@ import dataclasses
 
 import numpy as np
 import torch
+from scipy import ndimage
 
 from tvac.data import crops
 from tvac.data import hdf5
@@ -284,3 +285,131 @@ def refine_regions(
                 out = out[lo_r:hi_r]
 
     return out, (dx_px, dy_px)
+
+
+def snap_to_thermal_blob(
+    clip: hdf5.Clip,
+    regions: np.ndarray,
+    *,
+    min_delta_k: float = 1.0,
+    peak_frac: float = 0.25,
+    pad_px: int = 2,
+    search_pad_px: int = 4,
+    max_area_frac: float = 0.35,
+) -> np.ndarray:
+    """Snaps each track box to the full warm thermal connected component.
+
+    Useful after attention-guided shifting when the original tracker latched
+    onto a fragmented tail or paw of a larger close-up animal.
+
+    Args:
+        clip: Loaded HDF5 or CPTV clip.
+        regions: Track boxes `(n, 7)` as `[x0, y0, x1, y1, frame, mass, blank]`.
+        min_delta_k: Minimum foreground warmth above background (Kelvin).
+        peak_frac: Fraction of the local peak ΔT used as adaptive threshold.
+        pad_px: Padding (pixels) around the snapped connected component.
+        search_pad_px: Search margin (pixels) around each input box.
+        max_area_frac: Guardrail rejecting noisy components covering more than
+            this fraction of the frame.
+
+    Returns:
+        Copy of `regions` with snapped bounding boxes.
+    """
+    out = regions.copy()
+    if len(out) == 0:
+        return out
+    scale = thermal.kelvin_scale(clip.thermals[0])
+    bg = crops.clip_background(clip.thermals, clip.ffc_frames).astype(
+        np.float32
+    )
+    height, width = clip.thermals.shape[1:]
+    max_pixels = int(max_area_frac * height * width)
+
+    for i in range(len(out)):
+        fr = int(out[i, 4])
+        if not (0 <= fr < len(clip.thermals)):
+            continue
+        dt = (clip.thermals[fr].astype(np.float32) - bg) / scale
+        x0, y0, x1, y1 = (
+            int(out[i, 0]),
+            int(out[i, 1]),
+            int(out[i, 2]),
+            int(out[i, 3]),
+        )
+        bx0 = max(0, x0 - search_pad_px)
+        by0 = max(0, y0 - search_pad_px)
+        bx1 = min(width, x1 + search_pad_px)
+        by1 = min(height, y1 + search_pad_px)
+        if bx1 <= bx0 or by1 <= by0:
+            continue
+        local_peak = float(dt[by0:by1, bx0:bx1].max())
+        thresh = max(min_delta_k, peak_frac * local_peak)
+        labeled, n_comp = ndimage.label(dt >= thresh)
+        if n_comp == 0:
+            continue
+        comp_ids = [
+            int(c) for c in np.unique(labeled[by0:by1, bx0:bx1]) if c > 0
+        ]
+        if not comp_ids:
+            continue
+        best_c = max(comp_ids, key=lambda c: int((labeled == c).sum()))
+        ys, xs = np.where(labeled == best_c)
+        if 0 < len(ys) < max_pixels:
+            out[i, 0] = max(0, int(xs.min()) - pad_px)
+            out[i, 1] = max(0, int(ys.min()) - pad_px)
+            out[i, 2] = min(width, int(xs.max()) + pad_px + 1)
+            out[i, 3] = min(height, int(ys.max()) + pad_px + 1)
+    return out
+
+
+@torch.no_grad()
+def iterative_refine(
+    model: classify.LoadedModel,
+    clip: hdf5.Clip,
+    regions: np.ndarray,
+    *,
+    max_steps: int = 3,
+    snap_blob: bool = True,
+    min_window: int = classify.DEFAULT_MIN_WINDOW,
+    min_offset_cells: float = 2.0,
+    border_zoom_thresh: float = 0.45,
+    zoom_out_scale: float = 1.35,
+    fps: float = classify.DEFAULT_FPS,
+) -> tuple[np.ndarray, AttentionMap]:
+    """Runs multi-step attention refinement and optional thermal blob snapping.
+
+    Walks drifted or fragmented boxes onto the animal's torso over up to
+    `max_steps` passes (stopping early once centred), then optionally snaps to
+    the full warm thermal connected component and returns the final
+    `AttentionMap` on the repaired boxes.
+    """
+    cur = regions.copy()
+    frame_shape = clip.thermals.shape[1:]
+    amap: AttentionMap | None = None
+    moved = False
+    for _ in range(max(1, max_steps)):
+        amap = track_attention(model, clip, cur, min_window=min_window, fps=fps)
+        if (
+            amap.offset_cells < min_offset_cells
+            and amap.border_mass < border_zoom_thresh
+        ):
+            break
+        nxt, (dx, dy) = refine_regions(
+            cur,
+            amap,
+            frame_shape,
+            min_window=min_window,
+            min_offset_cells=min_offset_cells,
+            border_zoom_thresh=border_zoom_thresh,
+            zoom_out_scale=zoom_out_scale,
+        )
+        if dx == 0 and dy == 0 and np.array_equal(nxt, cur):
+            break
+        cur = nxt
+        moved = True
+
+    if snap_blob and moved:
+        cur = snap_to_thermal_blob(clip, cur)
+        amap = track_attention(model, clip, cur, min_window=min_window, fps=fps)
+    assert amap is not None
+    return cur, amap

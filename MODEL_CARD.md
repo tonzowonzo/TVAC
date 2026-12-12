@@ -10,11 +10,11 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
   blocks + patch stem fine-tuned with layer-wise LR decay 0.85, `--keep-tokens 0.5`
   in `ft1` and `0.95` in `ft2`), 1,216-token foveated attentive head (`--pool foveated`),
   and a **76-feature zero-leakage physics token** (`tvac.features.physics.V8_TOKEN_COLUMNS`).
-- **Edge / Raspberry Pi Student (`v8` `convnext-atto`, 2.12M params, 16 MB):**
+- **Edge / Raspberry Pi Student (`v8` `convnext-atto`, 2.12M params, 8.6 MB ONNX FP32 / 2.4 MB INT8):**
   Pretrained `convnext_atto` backbone over $T=16$ frames + 76-feature physics token,
   semi-supervised distilled from cached `v8_L` soft logits over **573,726** training
   tracks (`403,051` labelled + `170,675` unlabelled). Runs at **0.42 ms/track** (MPS
-  batched) and **127.7 ms/track** (4-thread CPU FP32).
+  batched) and **9.5 ms/track** on 4-thread CPU via ONNX Runtime (**105 tracks/s**).
 - **Server Student (`v8` `convnext-nano`, 9.15M params, $T=32$):** *Scheduled for training.*
 - **Inputs:** 32-frame 3-channel 48×48 px track tubes (`--inputs v3`, `--min-window 32`)
   decoded directly from raw `.cptv` / HDF5 frames (fixed-scale ΔT, per-track stretched
