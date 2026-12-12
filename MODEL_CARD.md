@@ -41,12 +41,12 @@ smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 79.2 / 79.1 / **76.2** | **79.5** | **87.5** | **91.3%** |
-| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 78.2 / **82.6** / **78.1** | **80.4** | **89.7** | **92.4%** |
-| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **80.5** / 82.2 / **78.8** | **81.2** | **90.1** | **92.7%** |
+| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** | **92.3%** |
+| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** | **93.3%** |
+| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **83.2** / 83.5 / **80.6** | **82.3** | **91.1** | **93.6%** |
 | **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *TBD (training Sunday)* | *TBD* | *TBD* | *TBD* |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | 2.12M | 73.4 / 73.0 / 70.5 | **73.2** | **82.9** | **89.4%** |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | 2.12M | 73.8 / **76.9** / **72.8** | **75.0** | **85.5** | **90.8%** |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | 2.12M | 77.0 / 75.1 / **72.5** | **74.4** | **84.3** | **90.4%** |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | 2.12M | 78.1 / **78.4** / **74.6** | **76.0** | **87.1** | **91.7%** |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 
 ### TVAC v7 on LILA Held-Out Half (15,034 Tracks / 14,739 Non-Insect, 16 Classes)
