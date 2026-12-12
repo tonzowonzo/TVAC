@@ -28,7 +28,7 @@ class ExportableTVAC(nn.Module):
         """Initialises the export wrapper.
 
         Args:
-            encoder: V-JEPA 2.1 or LeVJEPA encoder.
+            encoder: V-JEPA 2.1 encoder.
             head: Attentive classification head.
             pool: Token pooling layout (`"grid"` or `"foveated"`).
             res: Spatial input resolution.

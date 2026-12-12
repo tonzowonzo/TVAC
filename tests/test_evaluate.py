@@ -435,11 +435,11 @@ def test_params_from_refuses_another_backbone(tmp_path, capsys):
     _evaluate(validated, "--no-physics")
     scores = json.loads((validated / "ft1_scores.json").read_text())
     assert scores["conventions"]["backbone"] == "vjepa2.1"
-    scores["conventions"]["backbone"] = "levjepa"
-    donor = validated / "levjepa_scores.json"
+    scores["conventions"]["backbone"] = "other"
+    donor = validated / "other_scores.json"
     donor.write_text(json.dumps(scores))
     err = _refused(final, capsys, "--no-physics", "--params-from", str(donor))
-    assert "levjepa encoder; this run is vjepa2.1" in " ".join(err.split())
+    assert "other encoder; this run is vjepa2.1" in " ".join(err.split())
 
 
 def test_params_from_refuses_other_token_fractions(tmp_path, capsys):

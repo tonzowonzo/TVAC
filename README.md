@@ -188,7 +188,7 @@ auto-shutdown.
 |---|---|
 | `tvac.data` | LILA metadata, HDF5 track reading, v3 track tubes, class mapping, splits |
 | `tvac.features` | track motion, blob, heat and physics token features |
-| `tvac.models` | V-JEPA 2.1 & LeVJEPA loading, foveated attentive head, training, inference, single-clip classify, ONNX/benchmark |
+| `tvac.models` | V-JEPA 2.1 loading, foveated attentive head, edge students, training, inference, single-clip classify, ONNX/benchmark |
 | `tvac.fusion` | late fusion, prior correction (`--objective f1` / `recall`), clip & visit pooling |
 | `tvac.evaluation` | balanced accuracy, macro P/R/F1, camera-unit bootstrap, clip/visit scoring |
 | `tvac.labels` | track repair, label transfer, provenance ledger |

@@ -38,7 +38,6 @@ from tvac.features import physics
 from tvac.models import augment
 from tvac.models import backbone
 from tvac.models import head as head_lib
-from tvac.models import levjepa
 from tvac.models import train
 from tvac.models import vjepa
 
@@ -784,24 +783,12 @@ def _render_showcase(
             tok_w = w[:, 0, :n_tokens].float().cpu()
             attn_map = _attention_to_patch_grid(tok_w, n_tubelets, grid, pool)
 
-            if levjepa.is_levjepa(encoder):
-                _, raw_p, _ = encoder(
-                    vjepa.input_clips(x_cpu, res, torch.device(device))
-                )
-                raw_p = (
-                    raw_p.float()
-                    .view(len(x_cpu), n_tubelets, vjepa.TUBELET, grid, grid, -1)
-                    .mean(2)
-                )
-            else:
-                xc = vjepa.input_clips(
-                    x_cpu, res, torch.device(device)
-                ).transpose(1, 2)
-                raw_p = (
-                    encoder(xc)
-                    .float()
-                    .view(len(x_cpu), n_tubelets, grid, grid, -1)
-                )
+            xc = vjepa.input_clips(x_cpu, res, torch.device(device)).transpose(
+                1, 2
+            )
+            raw_p = (
+                encoder(xc).float().view(len(x_cpu), n_tubelets, grid, grid, -1)
+            )
             norm_p = torch.nn.functional.normalize(raw_p, dim=-1)
             lo = max(0, grid // 2 - 1)
             hi = min(grid, lo + 2)

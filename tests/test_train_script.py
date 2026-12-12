@@ -133,13 +133,13 @@ def test_a_phase_refuses_another_encoder_size(tmp_path):
 def test_a_phase_refuses_another_backbone(tmp_path):
     script = _script()
     args = argparse.Namespace(**dict(script.RECORDED_SETTINGS))
-    np.savez(tmp_path / "lev.npz", backbone="levjepa")
+    np.savez(tmp_path / "other.npz", backbone="other")
     np.savez(tmp_path / "old.npz", labels="metadata")
-    lev, old = np.load(tmp_path / "lev.npz"), np.load(tmp_path / "old.npz")
-    assert script.changed_flags(lev, args, "lp1") == ["--backbone"]
+    other, old = np.load(tmp_path / "other.npz"), np.load(tmp_path / "old.npz")
+    assert script.changed_flags(other, args, "lp1") == ["--backbone"]
     assert script.changed_flags(old, args, "lp1") == []
-    args.backbone = "levjepa"
-    assert script.changed_flags(lev, args, "lp1") == []
+    args.backbone = "other"
+    assert script.changed_flags(other, args, "lp1") == []
     assert script.changed_flags(old, args, "lp1") == ["--backbone"]
 
 
@@ -175,36 +175,8 @@ def _refused(monkeypatch, capsys, *argv) -> str:
     return capsys.readouterr().err
 
 
-def test_levjepa_flags_are_checked(tmp_path, monkeypatch, capsys):
+def test_backbone_checkpoint_flag_is_checked(tmp_path, monkeypatch, capsys):
     base = ["--run", str(tmp_path), "--phase", "lp1", "--val", "none"]
-    snapshot = tmp_path / "step_1.pt"
-    torch.save({"ema_encoder": {}, "config": {"size": "tiny"}}, snapshot)
-    (tmp_path / "junk.pt").write_bytes(b"not a checkpoint")
-    lev = [*base, "--backbone", "levjepa", "--inputs", "v3"]
-    err = _refused(monkeypatch, capsys, *lev)
-    assert "needs --backbone-checkpoint" in err
-    err = _refused(
-        monkeypatch, capsys, *lev, "--backbone-checkpoint", str(tmp_path / "x")
-    )
-    assert "not a pretrain_levjepa.py snapshot" in err
-    err = _refused(
-        monkeypatch,
-        capsys,
-        *lev,
-        "--backbone-checkpoint",
-        str(tmp_path / "junk.pt"),
-    )
-    assert "not a pretrain_levjepa.py snapshot" in err
-    err = _refused(
-        monkeypatch,
-        capsys,
-        *base,
-        "--backbone",
-        "levjepa",
-        "--backbone-checkpoint",
-        str(snapshot),
-    )
-    assert "pass --inputs v3" in err
     err = _refused(
         monkeypatch,
         capsys,
@@ -276,16 +248,6 @@ def test_keep_tokens_is_checked(tmp_path, monkeypatch, capsys):
         monkeypatch, capsys, *base, "--phase", "lp1", "--keep-tokens", "0.5"
     )
     assert "fine-tuning phases" in err
-    err = _refused(
-        monkeypatch,
-        capsys,
-        *ft,
-        "--keep-tokens",
-        "0.5",
-        "--backbone",
-        "levjepa",
-    )
-    assert "--backbone vjepa2.1" in err
 
 
 def test_a_partial_checkpoint_keeps_its_token_fraction(tmp_path):

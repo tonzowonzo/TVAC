@@ -348,7 +348,7 @@ def param_groups(
     """Optimiser groups; freezes everything the phase does not train.
 
     Args:
-        encoder: V-JEPA 2.1 or LeVJEPA encoder.
+        encoder: V-JEPA 2.1 encoder.
         head: Classification head.
         cfg: Training config. With `cfg.decay_1d=False`, 1D parameters
             (biases, norms) and learned head tokens (`pos`, `q`, `phys_*`)
@@ -443,7 +443,7 @@ def train_steps(
     """Runs `n_steps` optimiser steps, each over `cfg.accumulate` batches.
 
     Args:
-        encoder: V-JEPA 2.1 or LeVJEPA encoder.
+        encoder: V-JEPA 2.1 encoder.
         head: Classification head.
         loader: Yields (uint8 views, labels); must not run out early.
         state: Optimiser, EMA, phase and global step; updated in place.
