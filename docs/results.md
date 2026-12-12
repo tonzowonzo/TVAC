@@ -1,6 +1,74 @@
 # Results
 
-## Metrics and splits
+## TVAC v8 (2017–2026 Cacophony Archive, 18 Classes, 38,308 Tracks)
+
+TVAC v8 trains directly on The Cacophony Project's expanded **288,281-clip** `.cptv` archive (**663,375** tracks:
+`403,051` human-labelled + `170,675` unlabelled training tracks; `89,649` test tracks including all `38,890` tracks of
+`test-tracks.json`). Every clip overlapping `test-tracks.json` or LILA's `cacophony-dev` / `cacophony-heldout` is
+excluded from training at the clip level. Models use 19 classes (`V8_CLASSES`: Cacophony's 18 production classes plus
+`insect`, folded into `false-positive` under 18-class and 16-class scoring) and the 76-feature zero-leakage physics
+token (`V8_TOKEN_COLUMNS`, no GPS or YOLO features).
+
+All v8 numbers below are **pure per-track** predictions with untuned Bayes training-prior rescaling (`τ = 1.0`, zero
+test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,308** non-insect labelled tracks across
+**140 unseen camera units** (`scripts/evaluate_v8.py --prior-tau 1.0`):
+
+### Headline Comparison
+
+| Model | Context | Params | 18-cls Macro P | 18-cls Macro R | **18-cls Macro F1** | **16-cls Macro F1** | **PF2050 Predators F1** | **Overall Acc** |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
+| **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | Per-track | 304M | 79.2 | 79.1 | **76.2** (+4.7) | **79.5** (+6.4) | **87.5** (+10.6) | **91.3%** (+3.3%) |
+| **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | **+ `clip_pool`** | 304M | 78.2 | **82.6** | **78.1** (+6.6) | **80.4** (+7.3) | **89.7** (+12.8) | **92.4%** (+4.4%) |
+| **TVAC `v8_L` (`ft2`, `τ = 0.0` bal.)** | Per-track | 304M | 63.2 | **83.6** | 68.7 | 72.7 | — | 88.4% |
+| **TVAC `v8_L` + 0.2·`atto` (`τ = 1.0`)** | Per-track | 306M | **82.7** | 77.6 | **76.7** (+5.2) | **80.0** (+6.9) | **88.0** (+11.1) | **91.6%** (+3.6%) |
+| **TVAC `v8_L` + 0.2·`atto` (`τ = 1.0`)** | **+ `clip_pool`** | 306M | 80.5 | 82.2 | **78.8** (+7.3) | **81.2** (+8.1) | **90.1** (+13.2) | **92.7%** (+4.7%) |
+| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 73.4 | 73.0 | 70.5 | **73.2** (+0.1) | **82.9** (+6.0) | **89.4%** (+1.4%) |
+| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 73.8 | **76.9** | **72.8** (+1.3) | **75.0** (+1.9) | **85.5** (+8.6) | **90.8%** (+2.8%) |
+
+- **Same-clip pooling (`clip_pool`, `b=1.0`, `trust=0.8`):** Pools balanced log-probabilities across animal tracks
+  within the same clip *before* applying `τ = 1.0` (matching `v7`'s order), keeping high-confidence tracks (`≥ 0.8`)
+  unchanged. Uses only single-clip context (no cross-clip visit smoothing).
+
+- **Paired camera-unit bootstrap (140 units, `τ = 1.0`):** `convnext-atto` vs `v8_L` is `-5.68` F1 (95% CI
+  `[-6.72, -3.09]`); at `τ = 0.0` balanced, `-3.19` F1 (`[-4.42, -1.53]`).
+- **Latency (`convnext-atto`, 2.12M, 16 MB):** **0.42 ms/track** batched on Apple MPS (`bs=64`) and **127.7 ms/track**
+  on 4-thread laptop CPU (FP32, `bs=1`).
+
+### Per-Class 18-Class Breakdown (`τ = 1.0`, 38,308 Tracks)
+
+| Class | N | Prod F1 | `v8_L` R | **`v8_L` F1** | Δ vs Prod | `atto` R | **`atto` F1** | Δ vs Prod |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `wallaby` | 41 | 47.3 | 85.4 | **82.3** | **+35.0** | 70.7 | **71.6** | **+24.3** |
+| `hedgehog` | 508 | 62.0 | 82.1 | **79.9** | **+17.9** | 75.4 | **73.4** | **+11.4** |
+| `mustelid` | 2,649 | 77.3 | 92.8 | **94.6** | **+17.3** | 86.9 | **92.0** | **+14.7** |
+| `sheep` | 52 | 50.6 | 67.3 | **67.3** | **+16.7** | 51.9 | 49.5 | -1.1 |
+| `cat` | 1,050 | 75.0 | 80.1 | **85.1** | **+10.1** | 71.0 | **78.0** | **+3.0** |
+| `dog` | 143 | 70.1 | 72.7 | **76.5** | **+6.4** | 58.0 | 68.0 | -2.1 |
+| `vehicle` | 407 | 75.4 | 90.7 | **80.6** | **+5.2** | 91.2 | **77.9** | **+2.5** |
+| `rodent` | 8,352 | 88.6 | 93.6 | **93.1** | **+4.5** | 92.5 | **91.4** | **+2.8** |
+| `human` | 2,102 | 89.1 | 93.5 | **93.2** | **+4.1** | 90.2 | **90.2** | **+1.1** |
+| `leporidae` | 2,454 | 85.1 | 87.3 | **89.2** | **+4.1** | 81.3 | 84.7 | -0.4 |
+| `possum` | 1,622 | 81.7 | 85.9 | **85.0** | **+3.3** | 83.2 | 80.0 | -1.7 |
+| `penguin` | 52 | 23.0 | 96.2 | **25.4** | **+2.4** | 92.3 | **26.2** | **+3.2** |
+| `bird` | 8,230 | 88.4 | 89.8 | **90.5** | **+2.1** | 89.4 | **88.9** | **+0.5** |
+| `kiwi` | 722 | 86.9 | 89.2 | **87.7** | **+0.8** | 85.3 | **87.6** | **+0.7** |
+| `false-positive` | 9,341 | 97.8 | 95.7 | 96.1 | -1.7 | 96.0 | 96.2 | -1.6 |
+| `weka` | 69 | 36.4 | 21.7 | 32.6 | -3.8 | 21.7 | 31.6 | -4.8 |
+| `chicken` | 490 | 83.2 | 71.0 | 69.7 | -13.5 | 69.4 | 68.4 | -14.8 |
+| `deer` | 24 | 70.1 | 29.2 | 42.4 | -27.7 | 8.3 | 13.3 | -56.8 |
+
+**Error-analysis notes:**
+- **Single-camera `penguin` label noise (`site 2014`):** `v8_L` catches **50/52 (96.2% recall)** of true penguins; **286
+  of 292 (98.0%)** false-positive penguin calls originate from a single camera (`site 2014`), where upright
+  penguin-shaped coastal birds are tagged generically as `bird`. Across the other 139 cameras, `v8_L` makes only 6
+  false penguin calls out of ~38,000 tracks (>99.98% specificity).
+- **`deer`:** Rarest class (`363` training tracks, `24` test tracks); 12 of 24 test deer are predicted as `sheep`.
+
+---
+
+## Metrics and splits (LILA v2–v7)
 
 All scores are **mean per-class recall** (balanced accuracy) over tracks, in percent, after fusion and pooling.
 Intervals are 95% site-bootstrap intervals: test sites are resampled with replacement, 300 times.
