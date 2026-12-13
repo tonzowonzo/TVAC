@@ -1,6 +1,7 @@
 # TVAC
 
 [![Project page](https://img.shields.io/badge/project-page-1d63b8)](https://tonzowonzo.github.io/TVAC/)
+[![Hugging Face Models](https://img.shields.io/badge/Hugging%20Face-models-ffd21e?logo=huggingface&logoColor=000)](https://huggingface.co/tonzowonzo/TVAC)
 [![Model Card](https://img.shields.io/badge/model-card-4c72b0)](MODEL_CARD.md)
 [![Results](https://img.shields.io/badge/results-TVAC%20v8-22683c)](docs/results.md)
 [![Dataset](https://img.shields.io/badge/data-Cacophony%20NZ%20thermal-eb6834)](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
@@ -17,7 +18,8 @@ TVAC classifies tracked animals in [The Cacophony Project](https://cacophony.org
 clips (FLIR Lepton 3 & 3.5, 160×120 px, ~9 fps) — supporting both raw `.cptv` field recordings and LILA `.hdf5` clips.
 The [project page](https://tonzowonzo.github.io/TVAC/) ([docs/index.html](docs/index.html)) has the interactive
 per-species benchmark, `τ` operating-point slider, confusion matrices, and animated attention-guided tracking repair
-examples.
+examples. Pretrained weights (`safetensors` + ONNX FP32/INT8 + Raspberry Pi `pi_infer.py`) are hosted on
+[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC).
 
 ## Results (TVAC v8)
 
@@ -118,8 +120,9 @@ The V-JEPA 2.1 model code lives in the pinned submodule `third_party/vjepa2`; pr
 ### Quick inference, evaluation & ONNX export
 
 ```bash
-# Score a raw .cptv or .hdf5 clip directly
+# Score a raw .cptv or .hdf5 clip directly (local path, hf:// Hub URI, or private r2: URI)
 uv run tvac classify --checkpoint runs/v8_L/ft2.pt clip.cptv
+uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
 
 # Evaluate predictions on cacophony-test (with Bayes prior τ=1.0 and optional clip pooling)
 uv run python scripts/evaluate_v8.py \

@@ -126,6 +126,59 @@ def test_resolve_checkpoint_handles_local_and_cached_r2(tmp_path, monkeypatch):
         )
 
 
+def test_resolve_checkpoint_handles_hf_uri(tmp_path, monkeypatch):
+    import sys
+
+    calls: list[dict[str, object]] = []
+    fake_file = tmp_path / "model.onnx"
+    fake_file.write_bytes(b"onnx")
+
+    def _fake_download(
+        *,
+        repo_id: str,
+        filename: str,
+        revision: str | None = None,
+        cache_dir: str | None = None,
+    ) -> str:
+        calls.append(
+            {
+                "repo_id": repo_id,
+                "filename": filename,
+                "revision": revision,
+                "cache_dir": cache_dir,
+            }
+        )
+        return str(fake_file)
+
+    fake_mod = types.SimpleNamespace(hf_hub_download=_fake_download)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_mod)
+
+    out = classify.resolve_checkpoint(
+        "hf://tonzowonzo/TVAC@v0.8.1/student_atto_pi/model.onnx",
+        cache_dir=tmp_path / "cache",
+    )
+    assert out == fake_file
+    assert calls == [
+        {
+            "repo_id": "tonzowonzo/TVAC",
+            "filename": "student_atto_pi/model.onnx",
+            "revision": "v0.8.1",
+            "cache_dir": str(tmp_path / "cache" / "hf"),
+        }
+    ]
+
+    out_default = classify.resolve_checkpoint(
+        "hf://tonzowonzo/TVAC/teacher_v8_L/model.safetensors",
+        cache_dir=tmp_path / "cache",
+    )
+    assert out_default == fake_file
+    assert calls[-1]["revision"] is None
+    assert calls[-1]["filename"] == "teacher_v8_L/model.safetensors"
+
+    with pytest.raises(ValueError, match="invalid hf:// URI"):
+        classify.resolve_checkpoint("hf://tonzowonzo/TVAC")
+
+
 def test_exportable_wrapper_and_benchmark_on_cpu():
     enc = _TinyEncoder(embed_dim=16).eval()
     n_tokens = vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "grid")
