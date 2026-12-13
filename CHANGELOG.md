@@ -2,6 +2,26 @@
 
 All notable model and codebase milestones for TVAC.
 
+## [0.8.1] - 2026-12-13
+
+### Added
+- **Fast Server Student (`v8.1` `convnext-nano`, 9.16M, $T=32$):** BF16-compiled
+  distillation on 100%-clean decoded tracks (`573,726` tracks, 15 epochs in
+  1h39m on H100 NVL). Reaches **76.2 18-cls F1 / 78.0 16-cls F1 / 86.5 PF2050
+  F1 / 91.6% Acc** per-track and **77.9 18-cls F1 / 79.3 16-cls F1 / 88.8
+  PF2050 F1 / 92.6% Acc** with `clip_pool` at **2.15 ms/track** (MPS) and
+  **52.8 ms/track** (4-thread ONNX CPU) — improving over the production
+  baseline on 15/18 classes.
+- **Clean `v8.1` `convnext-atto` (2.12M Pi) + semi-supervised ablation:**
+  Retrained on 100%-clean decoded tracks; reaches **74.3 / 76.7 18-cls F1**
+  (403k labelled-only) and **90.7% / 91.9% Acc, 84.4 / 86.9 PF2050 F1** (573k
+  semi-supervised). Ensemble `v8_L + 0.35·nano` + `clip_pool` reaches **81.0
+  18-cls F1 / 82.6 16-cls F1 / 91.2 PF2050 F1 / 93.7% Acc**.
+- **Pipeline speedups:** `scripts/distill.py` adds `--compile`,
+  `--labelled-only`, `persistent_workers=True`, `non_blocking=True`, and
+  subset row alignment (~5.4× faster on H100); `scripts/prepare_cptv.py`
+  switches metadata scanning to `ProcessPoolExecutor` (`chunksize=256`).
+
 ## [0.8.0] - 2026-12-11
 
 ### Added

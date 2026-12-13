@@ -15,6 +15,7 @@ Usage:
 import argparse
 import math
 import pathlib
+import time
 
 import numpy as np
 import pandas as pd
@@ -85,13 +86,13 @@ class _DistillDataset(Dataset):
         ph = (
             np.zeros(0, np.float32)
             if self.phys is None
-            else self.phys[k].astype(np.float32)
+            else self.phys[i].astype(np.float32)
         )
         return (
             view,
             ph,
-            int(self.labels[k]),
-            self.teacher_logits[k].astype(np.float32),
+            int(self.labels[i]),
+            self.teacher_logits[i].astype(np.float32),
         )
 
 
@@ -166,6 +167,8 @@ def main() -> None:
     ap.add_argument("--alpha", type=float, default=0.6)
     ap.add_argument("--temperature", type=float, default=2.5)
     ap.add_argument("--no-physics", action="store_true")
+    ap.add_argument("--labelled-only", action="store_true")
+    ap.add_argument("--compile", action="store_true")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default=device_lib.default())
@@ -185,14 +188,33 @@ def main() -> None:
     with np.load(args.teacher) as z:
         t_logits = z["logits"]
         t_rows = z["rows"]
-    if not np.array_equal(t_rows, tube_rows):
-        raise ValueError("teacher_logits.npz rows do not match tube_rows.npy")
+    if np.array_equal(t_rows, tube_rows):
+        tube_pos = np.arange(len(tube_rows))
+        sel_rows = tube_rows
+    else:
+        row_to_ti = {int(r): int(i) for i, r in enumerate(tube_rows)}
+        keep = [
+            (j, row_to_ti[int(r)], int(r))
+            for j, r in enumerate(t_rows)
+            if int(r) in row_to_ti
+        ]
+        if not keep:
+            raise ValueError("teacher_logits.npz rows do not overlap tube_rows")
+        t_logits = t_logits[[k[0] for k in keep]]
+        tube_pos = np.asarray([k[1] for k in keep], dtype=np.int64)
+        sel_rows = np.asarray([k[2] for k in keep], dtype=np.int64)
 
     run_classes = classes.for_run(args.run)
     n_classes = len(run_classes)
     y_all = metadata.label_indices(tracks, "hdf5", class_set=run_classes)
-    y_tubes = y_all[tube_rows]
+    y_tubes = y_all[sel_rows]
     labelled = y_tubes >= 0
+    if args.labelled_only:
+        t_logits = t_logits[labelled]
+        tube_pos = tube_pos[labelled]
+        sel_rows = sel_rows[labelled]
+        y_tubes = y_tubes[labelled]
+        labelled = y_tubes >= 0
     counts = np.bincount(y_tubes[labelled], minlength=n_classes).astype(
         np.float64
     )
@@ -209,7 +231,7 @@ def main() -> None:
         phys_df = pd.read_parquet(args.run / "physics.parquet")
         phys_cols = physics.token_columns_for_frame(phys_df.columns)
         phys_all = phys_df[list(phys_cols)].to_numpy(np.float32)
-        phys_tubes = phys_all[tube_rows]
+        phys_tubes = phys_all[sel_rows]
         n_physics = phys_all.shape[1]
 
     model = student_lib.build_student(
@@ -225,7 +247,7 @@ def main() -> None:
     ds = _DistillDataset(
         tubes,
         lengths,
-        np.arange(len(tube_rows)),
+        tube_pos,
         y_tubes,
         t_logits,
         phys_tubes,
@@ -239,6 +261,7 @@ def main() -> None:
         shuffle=True,
         num_workers=args.workers,
         pin_memory=dev.type == "cuda",
+        persistent_workers=args.workers > 0,
         drop_last=True,
     )
     if isinstance(model, student_lib.PretrainedThermalStudent):
@@ -264,6 +287,7 @@ def main() -> None:
     opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
     total_steps = max(1, args.epochs * len(loader))
     ema = ema_lib.Ema(model.parameters(), decay=0.999)
+    run_model = torch.compile(model) if args.compile else model
     amp = (
         torch.autocast("cuda", dtype=torch.bfloat16)
         if dev.type == "cuda" and torch.cuda.is_bf16_supported()
@@ -274,18 +298,19 @@ def main() -> None:
     for epoch in range(1, args.epochs + 1):
         model.train()
         running = 0.0
+        t_ep = time.time()
         for x, ph, y, tl in loader:
             step += 1
             scale = 0.5 * (1.0 + math.cos(math.pi * step / max(total_steps, 1)))
             for pg in opt.param_groups:
                 pg["lr"] = pg["base_lr"] * scale
-            x = x.to(dev)
-            ph_t = None if n_physics == 0 else ph.to(dev)
-            y_t = y.to(dev)
-            tl_t = tl.to(dev)
+            x = x.to(dev, non_blocking=True)
+            ph_t = None if n_physics == 0 else ph.to(dev, non_blocking=True)
+            y_t = y.to(dev, non_blocking=True)
+            tl_t = tl.to(dev, non_blocking=True)
             opt.zero_grad(set_to_none=True)
             with amp:
-                logits = model(x, ph_t)
+                logits = run_model(x, ph_t)
                 loss = distill_lib.distill_loss(
                     logits.float(),
                     tl_t,
@@ -300,7 +325,13 @@ def main() -> None:
             ema.update(step)
             running += float(loss.item())
         mean_loss = running / max(1, len(loader))
-        print(f"[epoch {epoch}/{args.epochs}] loss={mean_loss:.4f}")
+        dt = time.time() - t_ep
+        rate = len(ds) / max(dt, 1e-6)
+        print(
+            f"[epoch {epoch}/{args.epochs}] loss={mean_loss:.4f} "
+            f"({dt:.1f}s, {rate:.0f} tracks/s)",
+            flush=True,
+        )
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name in (

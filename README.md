@@ -32,20 +32,26 @@ training-prior rescaling `τ = 1.0`, zero test-set tuning):
 |---|---|---:|---:|---:|---:|---:|---:|
 | **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** (+11.9) | **92.3%** | Cloud / GPU |
 | **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** (+13.9) | **93.3%** | Cloud / GPU |
-| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **83.2** / 83.5 / **80.6** | **82.3** | **91.1** (+14.2) | **93.6%** | Cloud / GPU |
-| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *training Sunday* | *TBD* | *TBD* | *TBD* | Server GPU/CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 77.0 / 75.1 / **72.5** | **74.4** | **84.3** (+7.4) | **90.4%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 78.1 / **78.4** / **74.6** | **76.0** | **87.1** (+10.2) | **91.7%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
+| **TVAC `v8_L` + 0.35·`nano`** | **+ `clip_pool`** | 313M | **83.7** / 83.7 / **81.0** | **82.6** | **91.2** (+14.3) | **93.7%** | Cloud / GPU |
+| **TVAC `v8.1` `convnext-nano` ($T=32$)** | Per-track | **9.16M** | 80.3 / 78.1 / **76.2** | **78.0** | **86.5** (+9.6) | **91.6%** | **2.15 ms** MPS / **52.8 ms** ONNX CPU |
+| **TVAC `v8.1` `convnext-nano` ($T=32$)** | **+ `clip_pool`** | **9.16M** | 81.6 / 81.1 / **77.9** | **79.3** | **88.8** (+11.9) | **92.6%** | **2.15 ms** MPS / **52.8 ms** ONNX CPU |
+| **TVAC `v8.1` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 77.6 / 76.5 / **74.3** | **76.7** | **84.1** (+7.2) | **90.5%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
+| **TVAC `v8.1` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 79.2 / 79.4 / **76.7** | **78.1** | **86.7** (+9.8) | **91.7%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):
-  `v8_L` reaches **88.8 Macro F1 per-track (+11.9 over Prod)** and **90.8 with `clip_pool` (+13.9)**, led by
-  **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen mustelids (+17.3 F1, ~5× fewer misses),
-  **`hedgehog` 80.8 (+18.8)**, **`cat` 87.6 (+12.6)**, **`possum` 87.3 (+5.6)**, and **`rodent` 93.9 (+5.3)**.
+  `v8_L` reaches **88.8 Macro F1 per-track (+11.9 over Prod)** and **90.8 with `clip_pool` (+13.9)** (`91.2` with
+  `v8_L + 0.35·nano`), led by **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen mustelids (+17.3 F1, ~5× fewer
+  misses), **`hedgehog` 80.8 (+18.8)**, **`cat` 87.6 (+12.6)**, **`possum` 87.3 (+5.6)**, and **`rodent` 93.9 (+5.3)**.
+- **Fast server student (`convnext-nano`, 9.16M params, 33× smaller than `v8_L`):** reaches **76.2 F1 / 91.6% accuracy
+  per-track** (**77.9 F1 / 92.6% accuracy with `clip_pool`**) at **2.15 ms/track** on Apple MPS (`464 tracks/s`) and
+  **52.8 ms/track** on 4-thread CPU via ONNX Runtime — improving over the production baseline on **15 of 18 classes**
+  (and surpassing the 304M `v8_L` teacher on `kiwi` 90.7, `weka` 42.9, `chicken` 82.9, `hedgehog` 81.4, and `wallaby` 82.9).
 - **Raspberry Pi edge model (`convnext-atto`, 2.12M params, 8.6 MB ONNX FP32 / 2.4 MB INT8, 143× smaller than `v8_L`):**
-  distilled over all **573,726** labelled + unlabelled tracks, reaches **72.5 F1 / 90.4% accuracy per-track**
-  (**74.6 F1 / 91.7% accuracy with `clip_pool`**) and **84.3 PF2050 F1** (`mustelid` 92.0 F1, +14.7) at **9.5 ms/track**
-  on 4-thread CPU (~105 tracks/s).
+  reaches **74.3 F1 / 90.5% accuracy per-track** (**76.7 F1 / 91.7% accuracy with `clip_pool`**) on 403k clean labelled
+  tracks at **9.5 ms/track** on 4-thread CPU (~105 tracks/s); adding 171k unlabelled tracks shifts toward common-class
+  accuracy (`90.7%` / `91.9%` Acc, `84.4` / `86.9` PF2050 F1) while diluting rare-class macro F1 under uniform shuffling
+  (full ablation in [docs/results.md](docs/results.md)).
 - **CPTV `bit_width == 16` endianness fix (PR #115):** `tvac.data.cptv.CPTVReader` auto-detects little-endian `<i2`
   16-bit delta frames emitted by late-2024/2025 TC2 camera firmware (`2,955` of `38,308` test tracks, 7.7%), lifting
   accuracy on those tracks from 80.3% → 93.4% (+1.8 18-class Macro F1 overall with zero retraining).
@@ -149,10 +155,11 @@ uv run tvac export-onnx --checkpoint runs/v8_L/ft2.pt --out tvac_v8.onnx
 
 ## Status
 
-- **TVAC v8 (`v0.8.0`):** `v8_L` (304M ViT-L teacher) and `convnext-atto` (2.12M Raspberry Pi student) are trained,
-  benchmarked on all 38,308 official unseen-camera test tracks, and published on the
-  [project page](https://tonzowonzo.github.io/TVAC/) and [docs/results.md](docs/results.md).
-- **Next:** BF16 distillation of `convnext-nano` (9.15M server student, $T=32$) and public checkpoint release.
+- **TVAC v8.1 (`v0.8.1`):** All three deployment tiers — `v8_L` (304M ViT-L teacher), `convnext-nano` (9.16M server
+  student), and `convnext-atto` (2.12M Raspberry Pi student, plus labelled-only vs semi-supervised ablation) — are
+  trained on 100%-clean decoded `.cptv` tracks, benchmarked on all 38,308 official unseen-camera test tracks, and
+  published on the [project page](https://tonzowonzo.github.io/TVAC/) and [docs/results.md](docs/results.md).
+- **Next:** Public Hugging Face Hub release (`tonzowonzo/TVAC` with FP16 `safetensors` + ONNX + Gradio Space).
 - **History & parity:** `tests/test_parity.py` continues to pin the published `v2`/`B` scores and v1 label ledger; see
   [CHANGELOG.md](CHANGELOG.md) for version milestones.
 
@@ -165,7 +172,7 @@ If you use TVAC in your work, please cite it using [CITATION.cff](CITATION.cff):
   title   = {TVAC: Thermal Video Animal Classifier},
   author  = {Iles, Tim},
   year    = {2026},
-  version = {0.8.0},
+  version = {0.8.1},
   url     = {https://github.com/tonzowonzo/TVAC}
 }
 ```

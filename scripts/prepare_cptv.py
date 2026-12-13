@@ -207,8 +207,8 @@ def main() -> None:
     all_rows: list[dict[str, Any]] = []
     meta_errors: list[str] = []
     scan_jobs = [(p, class_set) for p in cptv_files]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-        for rows, err in ex.map(_scan_one_meta, scan_jobs):
+    with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as ex:
+        for rows, err in ex.map(_scan_one_meta, scan_jobs, chunksize=256):
             all_rows.extend(rows)
             if err:
                 meta_errors.append(err)
@@ -306,7 +306,9 @@ def main() -> None:
         with concurrent.futures.ProcessPoolExecutor(
             max_workers=args.workers
         ) as ex:
-            for res_list, err in ex.map(_process_one_clip, clip_jobs):
+            for res_list, err in ex.map(
+                _process_one_clip, clip_jobs, chunksize=32
+            ):
                 if err:
                     errors.append(err)
                 for row_idx, tube, crop, n_valid, phys_vec in res_list:
