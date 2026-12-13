@@ -15,7 +15,10 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
   semi-supervised distilled from cached `v8_L` soft logits over **573,726** training
   tracks (`403,051` labelled + `170,675` unlabelled). Runs at **0.42 ms/track** (MPS
   batched) and **9.5 ms/track** on 4-thread CPU via ONNX Runtime (**105 tracks/s**).
-- **Server Student (`v8` `convnext-nano`, 9.15M params, $T=32$):** *Scheduled for training.*
+- **Server Student (`v8.1` `convnext-nano`, 9.16M params, $T=32$, ~35 MB ONNX FP32 / 10 MB INT8):**
+  Pretrained `convnext_nano` backbone over $T=32$ frames + 76-feature physics token,
+  distilled from 100%-clean `v8_L` soft logits. Runs at **2.15 ms/track** (MPS batched,
+  464 tracks/s) and **52.8 ms/track** on 4-thread CPU via ONNX Runtime (18.9 tracks/s).
 - **Inputs:** 32-frame 3-channel 48×48 px track tubes (`--inputs v3`, `--min-window 32`)
   decoded directly from raw `.cptv` / HDF5 frames (fixed-scale ΔT, per-track stretched
   ΔT, and warmth above clip background). GPS coordinates (`lat/lng`), `month`,
@@ -43,10 +46,13 @@ smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
 |---|---|---:|---:|---:|---:|---:|
 | **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** | **92.3%** |
 | **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** | **93.3%** |
-| **TVAC `v8_L` + 0.2·`atto`** | **+ `clip_pool`** | 306M | **83.2** / 83.5 / **80.6** | **82.3** | **91.1** | **93.6%** |
-| **TVAC `v8` `convnext-nano` ($T=32$)** | *TBD* | 9.15M | *TBD (training Sunday)* | *TBD* | *TBD* | *TBD* |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | Per-track | 2.12M | 77.0 / 75.1 / **72.5** | **74.4** | **84.3** | **90.4%** |
-| **TVAC `v8` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | 2.12M | 78.1 / **78.4** / **74.6** | **76.0** | **87.1** | **91.7%** |
+| **TVAC `v8_L` + 0.35·`nano`** | **+ `clip_pool`** | 313M | **83.7** / 83.7 / **81.0** | **82.6** | **91.2** | **93.7%** |
+| **TVAC `v8.1` `convnext-nano` ($T=32$)** | Per-track | 9.16M | 80.3 / 78.1 / **76.2** | **78.0** | **86.5** | **91.6%** |
+| **TVAC `v8.1` `convnext-nano` ($T=32$)** | **+ `clip_pool`** | 9.16M | 81.6 / 81.1 / **77.9** | **79.3** | **88.8** | **92.6%** |
+| **TVAC `v8.1` `convnext-atto` ($T=16$, 403k)** | Per-track | 2.12M | 77.6 / 76.5 / **74.3** | **76.7** | **84.1** | **90.5%** |
+| **TVAC `v8.1` `convnext-atto` ($T=16$, 403k)** | **+ `clip_pool`** | 2.12M | 79.2 / 79.4 / **76.7** | **78.1** | **86.7** | **91.7%** |
+| **TVAC `v8.1` `convnext-atto` ($T=16$, 573k)** | Per-track | 2.12M | 76.4 / 76.2 / **73.6** | **75.6** | **84.4** | **90.7%** |
+| **TVAC `v8.1` `convnext-atto` ($T=16$, 573k)** | **+ `clip_pool`** | 2.12M | 77.1 / 79.7 / **75.7** | **76.9** | **86.9** | **91.9%** |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 
 ### TVAC v7 on LILA Held-Out Half (15,034 Tracks / 14,739 Non-Insect, 16 Classes)

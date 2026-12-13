@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/tonzowonzo/TVAC"
 url: "https://tonzowonzo.github.io/TVAC/"
 license: MIT
-version: "0.8.0"
-date-released: "2026-12-11"
+version: "0.8.1"
+date-released: "2026-12-13"
 keywords:
   - thermal-imaging
   - wildlife-classification

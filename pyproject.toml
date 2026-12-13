@@ -1,6 +1,6 @@
 [project]
 name = "tvac"
-version = "0.8.0"
+version = "0.8.1"
 description = "Thermal Video Animal Classifier: V-JEPA 2.1 species classification of New Zealand thermal wildlife video."
 readme = "README.md"
 license = "MIT"
