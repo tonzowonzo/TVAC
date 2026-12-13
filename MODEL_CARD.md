@@ -44,6 +44,10 @@ smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|
+| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 / **88.8** / **84.0** | **85.8** | **91.3** | **94.1%** |
+| **TVAC `v8.2` `v8_L` (`ft2`)** | **+ Cross-Track (70K)** | 304M | **84.4** / 87.2 / **83.7** | **85.8** | **91.3** | **94.0%** |
+| **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | 9.23M | 84.2 / 85.2 / **82.8** | **84.7** | **90.0** | **93.4%** |
+| **TVAC `v8.2` `convnext-atto` ($T=16$)** | **+ Cross-Track (70K)** | 2.19M | 81.7 / 81.8 / **79.3** | **81.1** | **87.6** | **92.4%** |
 | **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** | **92.3%** |
 | **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** | **93.3%** |
 | **TVAC `v8_L` + 0.35·`nano`** | **+ `clip_pool`** | 313M | **83.7** / 83.7 / **81.0** | **82.6** | **91.2** | **93.7%** |
@@ -93,6 +97,7 @@ a zero-server in-browser ONNX Web demo on
 - `teacher_v8_L/model.safetensors` — `v8_L` ViT-L teacher (FP16, 584 MiB)
 - `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32/INT8)
 - `student_atto_pi/` — `convnext-atto` 2.12M Raspberry Pi student (`safetensors`, ONNX FP32/INT8, standalone `pi_infer.py`)
+- `cross_track/` — TVAC v8.2 70K `ClipCrossTrackTransformer` (`model.safetensors` 276 KB, `model.onnx` 342 KB)
 
 `tvac classify` accepts local paths, `hf://` Hub URIs (auto-cached via
 `huggingface_hub`), or private `r2:` URIs:

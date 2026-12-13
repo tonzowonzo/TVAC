@@ -35,6 +35,7 @@ from sklearn.metrics import precision_score
 from sklearn.metrics import recall_score
 
 from tvac.data import classes
+from tvac.fusion import cross_track
 from tvac.fusion import pooling
 
 matplotlib.use("Agg")
@@ -325,6 +326,19 @@ def main() -> None:
         help="Confidence gate for --clip-beta: tracks with own confidence >= "
         "trust keep their own prediction (default: 0.8)",
     )
+    ap.add_argument(
+        "--cross-track",
+        type=pathlib.Path,
+        default=None,
+        help="Optional ClipCrossTrackTransformer (.pt/.safetensors) checkpoint",
+    )
+    ap.add_argument(
+        "--physics",
+        type=pathlib.Path,
+        default=None,
+        help="Optional physics.parquet for --cross-track (defaults next to "
+        "--tracks)",
+    )
     args = ap.parse_args()
 
     tracks = pd.read_parquet(args.tracks)
@@ -403,8 +417,43 @@ def main() -> None:
     preds18: dict[str, np.ndarray] = {}
     fp19 = classes.V8_CLASSES.index("false-positive")
 
+    ct_model = (
+        cross_track.load_cross_track(args.cross_track, device="cpu")
+        if args.cross_track is not None
+        else None
+    )
+    phys_path = (
+        args.physics
+        if args.physics is not None
+        else args.tracks.with_name("physics.parquet")
+    )
+    phys_df = (
+        pd.read_parquet(phys_path)
+        if ct_model is not None and phys_path.is_file()
+        else None
+    )
+
     for name, (probs, rows) in loaded.items():
-        if args.clip_beta > 0.0:
+        if ct_model is not None:
+            sub_df = tracks.iloc[rows].reset_index(drop=True)
+            sub_ph = (
+                phys_df.iloc[rows].reset_index(drop=True)
+                if phys_df is not None
+                else None
+            )
+            refined_all = cross_track.apply_cross_track(
+                probs,
+                sub_df["clip"].to_numpy(dtype=np.int64),
+                ct_model,
+                physics_df=sub_ph,
+            )
+            if prior19 is not None:
+                refined_all = apply_prior_tau(
+                    refined_all, prior19, args.prior_tau
+                )
+            row_pos = {int(r): i for i, r in enumerate(rows)}
+            sub_p = np.stack([refined_all[row_pos[r]] for r in eval_rows])
+        elif args.clip_beta > 0.0:
             sub_df = tracks.iloc[rows].reset_index(drop=True)
             logp = np.log(np.clip(probs.astype(np.float64), 1e-12, 1.0))
             pooled_all = np.exp(

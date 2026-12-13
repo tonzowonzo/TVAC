@@ -19,6 +19,7 @@ from tvac.data import thermal
 from tvac.features import heat
 from tvac.features import motion
 from tvac.features import physics
+from tvac.fusion import cross_track
 from tvac.fusion import fuse
 from tvac.fusion import pooling
 from tvac.models import augment
@@ -289,6 +290,7 @@ def classify_clip(
     *,
     min_window: int = DEFAULT_MIN_WINDOW,
     scores_path: str | os.PathLike[str] | None = None,
+    cross_track_checkpoint: str | os.PathLike[str] | None = None,
     top_k: int = 3,
     fps: float = DEFAULT_FPS,
 ) -> list[dict[str, Any]]:
@@ -299,6 +301,8 @@ def classify_clip(
         model: Loaded TVAC encoder + head.
         min_window: Minimum v3 crop window in frame pixels (32 for v7, 48 v6).
         scores_path: Optional `<phase>_scores.json` to apply clip pooling.
+        cross_track_checkpoint: Optional `ClipCrossTrackTransformer` checkpoint
+            (`.pt`, `.safetensors`, or `hf://` URI) for cross-track attention.
         top_k: Number of top classes to include per track.
         fps: Clip frame rate for motion features.
 
@@ -349,7 +353,21 @@ def classify_clip(
         pool=model.pool,
         multilayer=model.multilayer,
     )
-    if scores_path is not None:
+    if cross_track_checkpoint is not None and len(probs) > 1:
+        ct_path = resolve_checkpoint(cross_track_checkpoint)
+        ct_model = cross_track.load_cross_track(ct_path, device="cpu")
+        phys_df = (
+            pd.DataFrame(phys_arr, columns=list(model.physics_columns))
+            if phys_arr is not None and model.physics_columns
+            else None
+        )
+        probs = cross_track.apply_cross_track(
+            probs,
+            np.full(len(probs), clip.id, dtype=np.int64),
+            ct_model,
+            physics_df=phys_df,
+        ).astype(np.float32)
+    elif scores_path is not None:
         scores = json.loads(pathlib.Path(scores_path).read_text())
         clip_beta = float(scores.get("params", {}).get("clip_beta", 0.0))
         if clip_beta > 0 and len(probs) > 1:

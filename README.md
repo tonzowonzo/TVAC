@@ -36,6 +36,10 @@ training-prior rescaling `τ = 1.0`, zero test-set tuning):
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
+| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 / **88.8** / **84.0** | **85.8** | **91.3** (+14.4) | **94.1%** | Cloud / GPU |
+| **TVAC `v8.2` `v8_L` (`ft2`)** | **+ Cross-Track (70K)** | 304M | **84.4** / 87.2 / **83.7** | **85.8** | **91.3** (+14.4) | **94.0%** | Cloud / GPU |
+| **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | **9.23M** | 84.2 / 85.2 / **82.8** | **84.7** | **90.0** (+13.1) | **93.4%** | **2.15 ms** MPS / **52.8 ms** ONNX CPU |
+| **TVAC `v8.2` `convnext-atto` ($T=16$)** | **+ Cross-Track (70K)** | **2.19M** | 81.7 / 81.8 / **79.3** | **81.1** | **87.6** (+10.7) | **92.4%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
 | **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** (+11.9) | **92.3%** | Cloud / GPU |
 | **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** (+13.9) | **93.3%** | Cloud / GPU |
 | **TVAC `v8_L` + 0.35·`nano`** | **+ `clip_pool`** | 313M | **83.7** / 83.7 / **81.0** | **82.6** | **91.2** (+14.3) | **93.7%** | Cloud / GPU |
@@ -45,6 +49,11 @@ training-prior rescaling `τ = 1.0`, zero test-set tuning):
 | **TVAC `v8.1` `convnext-atto` ($T=16$)** | **+ `clip_pool`** | **2.12M** | 79.2 / 79.4 / **76.7** | **78.1** | **86.7** (+9.8) | **91.7%** | **0.42 ms** MPS / **9.5 ms** ONNX CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
+- **Clip-level Cross-Track Attention (`tvac.fusion.cross_track`, 70.1K params / 276 KB, `< 0.1 ms`):** A shared 2-layer
+  residual Transformer over per-track log-probs + 8 clip-relative geometry/time/entropy features replaces naive
+  `clip_pool`, lifting `v8_L` to **83.7 18-cls F1 / 94.0% Acc / 91.3 PF2050 F1** (improving over Prod on **17 of 18
+  classes**, with `v8_L + 0.35·nano` reaching **84.0 F1 / 94.1% Acc**), `convnext-nano` to **82.8 F1 / 93.4% Acc**
+  (+4.9 over `clip_pool`), and `convnext-atto` Pi to **79.3 F1 / 92.4% Acc**.
 - **Predator Free 2050 core predators** (`mustelid`, `rodent`, `possum`, `cat`, `hedgehog` — 14,181 unseen test tracks):
   `v8_L` reaches **88.8 Macro F1 per-track (+11.9 over Prod)** and **90.8 with `clip_pool` (+13.9)** (`91.2` with
   `v8_L + 0.35·nano`), led by **`mustelid` 94.6 F1 / 92.8% Recall** across 2,649 unseen mustelids (+17.3 F1, ~5× fewer
@@ -133,7 +142,8 @@ uv sync
 
 # Classify a raw .cptv (paired with .txt) or .hdf5 clip directly from Hugging Face weights
 uv run tvac classify \
-  --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors \
+  --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
+  --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors \
   clip.cptv --device cpu
 
 # Run linters, type checks, and fast unit tests (no dataset required)
@@ -201,7 +211,7 @@ If you use TVAC in your work, please cite it using [CITATION.cff](CITATION.cff):
   title   = {TVAC: Thermal Video Animal Classifier},
   author  = {Iles, Tim},
   year    = {2026},
-  version = {0.8.1},
+  version = {0.8.2},
   url     = {https://github.com/tonzowonzo/TVAC}
 }
 ```
