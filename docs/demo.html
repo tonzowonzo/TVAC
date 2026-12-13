@@ -66,6 +66,10 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color
 .chip.ok { background: var(--ok-soft); color: var(--ok); }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 .chip.pred { background: var(--bad-soft); color: var(--bad); }
+.ex-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.ex-pill { cursor: pointer; background: var(--chip); color: var(--ink); border: 1px solid var(--rule); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; }
+.ex-pill:hover { border-color: var(--accent); color: var(--accent); }
+.ex-pill.all { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .canvas-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 canvas { border-radius: 8px; image-rendering: pixelated; border: 1px solid var(--rule); max-width: 100%; }
 .sub-lbl { display: flex; justify-content: space-between; width: 392px; max-width: 100%; font-size: 12px; color: var(--muted); }
@@ -94,7 +98,13 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px
   <div class="grid">
     <div>
       <div class="card">
-        <h2>1. Inputs</h2>
+        <h2>1. Try Real Examples (1-Click)</h2>
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">Unseen-camera thermal tracks from The Cacophony Project (CC BY-SA 4.0):</div>
+        <div class="ex-grid" id="exampleBtns">
+          <span style="font-size:12.5px;color:var(--muted);">Loading examples…</span>
+        </div>
+
+        <h2 style="margin-top:16px;">Or Upload Your Own Clip</h2>
         <label class="field" for="cptvFile">Raw Thermal Clip (.cptv)</label>
         <input id="cptvFile" type="file" accept=".cptv">
 
@@ -105,9 +115,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px
         <label class="chk"><input id="useAtto" type="checkbox" checked> <span><b>convnext-atto</b> (2.12M Pi · 8.7 MB)</span></label>
         <label class="chk"><input id="useNano" type="checkbox"> <span><b>convnext-nano</b> (9.16M Server · 36 MB)</span></label>
 
-        <button class="btn" id="runBtn" type="button">Classify Clip</button>
-        <button class="btn btn-secondary" id="demoBtn" type="button">Try Synthetic Thermal Clip</button>
-        <div class="status" id="status">Ready. Select a .cptv + .txt pair or click Try Synthetic.</div>
+        <button class="btn" id="runBtn" type="button">Classify Uploaded Clip</button>
+        <button class="btn btn-secondary" id="demoBtn" type="button">Try Synthetic Blob</button>
+        <div class="status" id="status">Ready. Click any species example above or upload a .cptv + .txt pair.</div>
 
         <details>
           <summary>Private HF token / local .onnx override</summary>
@@ -314,6 +324,15 @@ async function runInference(clip, tracks) {
     physAll.set(physList[i], i * 76);
   }
 
+  await runPrecomputedTubes(meta, tubes32, physAll, true);
+}
+
+async function runPrecomputedTubes(meta, tubes32, physAll, sameClip = true) {
+  const wantAtto = document.getElementById("useAtto").checked;
+  const wantNano = document.getElementById("useNano").checked;
+  if (!wantAtto && !wantNano) throw new Error("Select at least one model.");
+
+  const nTracks = meta.length;
   const logits = {};
   const timings = {};
   for (const [key, want, nFrames] of [
@@ -335,7 +354,7 @@ async function runInference(clip, tracks) {
     logits[key] = Float64Array.from(outTensor.data);
   }
 
-  lastRun = { meta, tubes32, logits, timings };
+  lastRun = { meta, tubes32, logits, timings, sameClip };
   populateTrackSelect();
   renderResults();
   startTubeAnimation(0);
@@ -345,10 +364,86 @@ async function runInference(clip, tracks) {
   setStatus(`Done (${nTracks} track${nTracks > 1 ? "s" : ""} · ${timingStr}).`);
 }
 
+async function gunzipBuffer(buf) {
+  const ds = new DecompressionStream("gzip");
+  const w = ds.writable.getWriter();
+  w.write(new Uint8Array(buf));
+  w.close();
+  const chunks = [];
+  const r = ds.readable.getReader();
+  let total = 0;
+  while (true) {
+    const { done, value } = await r.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+  return out;
+}
+
+async function runExamples(items) {
+  try {
+    setStatus(`Loading ${items.length} real thermal example(s)…`);
+    const tubeLen = 32 * 3 * 48 * 48;
+    const tubes32 = new Uint8Array(items.length * tubeLen);
+    const physAll = new Float32Array(items.length * 76);
+    const meta = [];
+    for (let i = 0; i < items.length; i++) {
+      const ex = items[i];
+      const resp = await fetch(`./demo/examples/${ex.file}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${ex.file}`);
+      const raw = await gunzipBuffer(await resp.arrayBuffer());
+      tubes32.set(raw.subarray(0, tubeLen), i * tubeLen);
+      const phView = new Float32Array(raw.buffer, raw.byteOffset + tubeLen, 76);
+      physAll.set(phView, i * 76);
+      meta.push({
+        id: ex.clip_id,
+        nFrames: ex.n_frames || 32,
+        humanTags: ex.label,
+      });
+    }
+    await runPrecomputedTubes(meta, tubes32, physAll, false);
+  } catch (err) {
+    setStatus(`Error: ${err.message}`);
+  }
+}
+
+async function initExamples() {
+  const box = document.getElementById("exampleBtns");
+  try {
+    const resp = await fetch("./demo/examples/manifest.json");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const manifest = await resp.json();
+    box.innerHTML = "";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "ex-pill all";
+    allBtn.textContent = `Run All ${manifest.length}`;
+    allBtn.addEventListener("click", () => runExamples(manifest));
+    box.appendChild(allBtn);
+
+    for (const ex of manifest) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ex-pill";
+      btn.textContent = ex.label.charAt(0).toUpperCase() + ex.label.slice(1);
+      btn.title = ex.title;
+      btn.addEventListener("click", () => runExamples([ex]));
+      box.appendChild(btn);
+    }
+  } catch (err) {
+    box.innerHTML = `<span style="font-size:12px;color:var(--muted);">Examples unavailable (${err.message}).</span>`;
+  }
+}
+initExamples();
+
 function renderResults() {
   if (!lastRun) return;
   const tau = parseFloat(document.getElementById("tauSlider").value);
-  const usePool = document.getElementById("clipPool").checked;
+  const usePool = document.getElementById("clipPool").checked && lastRun.sameClip !== false;
   document.getElementById("tauLabel").textContent =
     tau === 0 ? "τ = 0.00 (Biosecurity Max Recall)"
       : tau === 1 ? "τ = 1.00 (Census Bayes)"

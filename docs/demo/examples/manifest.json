@@ -1,0 +1,62 @@
+[
+  {
+    "id": "mustelid_1702700",
+    "label": "mustelid",
+    "title": "Mustelid (clip 1702700)",
+    "clip_id": 1702700,
+    "track_id": 3709500,
+    "n_frames": 32,
+    "file": "mustelid_1702700.bin.gz",
+    "bytes": 110456
+  },
+  {
+    "id": "cat_1567282",
+    "label": "cat",
+    "title": "Cat (clip 1567282)",
+    "clip_id": 1567282,
+    "track_id": 3055394,
+    "n_frames": 32,
+    "file": "cat_1567282.bin.gz",
+    "bytes": 109378
+  },
+  {
+    "id": "kiwi_3043162",
+    "label": "kiwi",
+    "title": "Kiwi (clip 3043162)",
+    "clip_id": 3043162,
+    "track_id": 10360720,
+    "n_frames": 32,
+    "file": "kiwi_3043162.bin.gz",
+    "bytes": 101768
+  },
+  {
+    "id": "possum_1525740",
+    "label": "possum",
+    "title": "Possum (clip 1525740)",
+    "clip_id": 1525740,
+    "track_id": 2957018,
+    "n_frames": 32,
+    "file": "possum_1525740.bin.gz",
+    "bytes": 100924
+  },
+  {
+    "id": "hedgehog_1762651",
+    "label": "hedgehog",
+    "title": "Hedgehog (clip 1762651)",
+    "clip_id": 1762651,
+    "track_id": 4044948,
+    "n_frames": 32,
+    "file": "hedgehog_1762651.bin.gz",
+    "bytes": 91817
+  },
+  {
+    "id": "rodent_3244612",
+    "label": "rodent",
+    "title": "Rodent (clip 3244612)",
+    "clip_id": 3244612,
+    "track_id": 11727878,
+    "n_frames": 32,
+    "file": "rodent_3244612.bin.gz",
+    "bytes": 92505
+  }
+]
