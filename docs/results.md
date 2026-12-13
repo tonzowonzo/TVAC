@@ -18,6 +18,10 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 | Model | Context | Params | 18-cls Macro P | 18-cls Macro R | **18-cls Macro F1** | **16-cls Macro F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
+| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 | **88.8** | **84.0** (+12.5) | **85.8** (+12.7) | **91.3** (+14.4) | **94.1%** (+6.1%) |
+| **TVAC `v8.2` `v8_L` (`ft2`, `τ = 1.0`)** | **+ Cross-Track (70K)** | 304M | **84.4** | 87.2 | **83.7** (+12.2) | **85.8** (+12.7) | **91.3** (+14.4) | **94.0%** (+6.0%) |
+| **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | **9.23M** | 84.2 | 85.2 | **82.8** (+11.3) | **84.7** (+11.6) | **90.0** (+13.1) | **93.4%** (+5.4%) |
+| **TVAC `v8.2` `convnext-atto` (403k lbl)** | **+ Cross-Track (70K)** | **2.19M** | 81.7 | 81.8 | **79.3** (+7.8) | **81.1** (+8.0) | **87.6** (+10.7) | **92.4%** (+4.4%) |
 | **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | Per-track | 304M | 81.2 | 81.2 | **78.0** (+6.5) | **80.7** (+7.6) | **88.8** (+11.9) | **92.3%** (+4.3%) |
 | **TVAC `v8_L` (`ft2`, `τ = 1.0`)** | **+ `clip_pool`** | 304M | 81.1 | **84.2** | **80.0** (+8.5) | **81.6** (+8.5) | **90.8** (+13.9) | **93.3%** (+5.3%) |
 | **TVAC `v8_L` (`ft2`, `τ = 0.0` bal.)** | Per-track | 304M | 66.5 | **86.2** | 72.0 | — | 85.1 | 89.7% |
@@ -30,6 +34,13 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 | **TVAC `v8.1` `convnext-atto` (573k semi)** | Per-track | **2.12M** | 76.4 | 76.2 | **73.6** (+2.1) | **75.6** (+2.5) | **84.4** (+7.5) | **90.7%** (+2.7%) |
 | **TVAC `v8.1` `convnext-atto` (573k semi)** | **+ `clip_pool`** | **2.12M** | 77.1 | 79.7 | **75.7** (+4.2) | **76.9** (+3.8) | **86.9** (+10.0) | **91.9%** (+3.9%) |
 
+- **TVAC v8.2 Clip-Level Cross-Track Attention (`tvac.fusion.cross_track`, 70.1K params / 276 KB, `< 0.1 ms`):** A
+  shared 2-layer residual Transformer trained on 94,234 non-test multi-track clips (using only 19-class log-probs + 8
+  clip-relative geometry/time/entropy features, zero site features) replaces hand-coded `clip_pool`, lifting `v8_L`
+  to **83.7 18-cls F1 / 94.0% Acc / 91.3 PF2050 F1** (improving over Cacophony Prod on **17/18 classes**, led by
+  `mustelid` **96.1**, `rodent` **95.5**, `cat` **92.0**, `possum` **90.8**, `kiwi` **93.1**, `wallaby` **88.4**,
+  `deer` **79.1**, `weka` **48.1**). A self-only ablation (disabling neighbor attention) drops `v8_L` back to `79.0` F1 /
+  `92.2%` Acc, confirming genuine cross-track reasoning.
 - **Same-clip pooling (`clip_pool`, `b=1.0`, `trust=0.8`):** Pools balanced log-probabilities across animal tracks
   within the same clip *before* applying `τ = 1.0` (matching `v7`'s order), keeping high-confidence tracks (`≥ 0.8`)
   unchanged. Uses only single-clip context (no cross-clip visit smoothing).

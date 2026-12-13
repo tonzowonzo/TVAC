@@ -26,6 +26,7 @@ def _cmd_classify(args: argparse.Namespace) -> None:
             model,
             min_window=args.min_window,
             scores_path=args.scores,
+            cross_track_checkpoint=args.cross_track,
             top_k=args.top_k,
         )
         all_rows.extend(rows)
@@ -153,6 +154,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--scores",
         type=pathlib.Path,
         help="Optional <phase>_scores.json for clip pooling",
+    )
+    p_cls.add_argument(
+        "--cross-track",
+        default=None,
+        help="Optional ClipCrossTrackTransformer (.pt/.safetensors or hf://)",
     )
     p_cls.add_argument(
         "--min-window",
