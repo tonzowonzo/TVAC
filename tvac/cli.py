@@ -27,6 +27,7 @@ def _cmd_classify(args: argparse.Namespace) -> None:
             min_window=args.min_window,
             scores_path=args.scores,
             cross_track_checkpoint=args.cross_track,
+            detector_checkpoint=args.detector,
             top_k=args.top_k,
         )
         all_rows.extend(rows)
@@ -159,6 +160,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--cross-track",
         default=None,
         help="Optional ClipCrossTrackTransformer (.pt/.safetensors or hf://)",
+    )
+    p_cls.add_argument(
+        "--detector",
+        default=None,
+        help="Optional ThermalCenterNet (.pt/.safetensors or hf://) to "
+        "auto-track raw clips without .txt metadata",
     )
     p_cls.add_argument(
         "--min-window",

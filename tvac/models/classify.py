@@ -16,6 +16,7 @@ from tvac.data import classes
 from tvac.data import crops
 from tvac.data import hdf5
 from tvac.data import thermal
+from tvac.detect import centernet
 from tvac.features import heat
 from tvac.features import motion
 from tvac.features import physics
@@ -291,32 +292,44 @@ def classify_clip(
     min_window: int = DEFAULT_MIN_WINDOW,
     scores_path: str | os.PathLike[str] | None = None,
     cross_track_checkpoint: str | os.PathLike[str] | None = None,
+    detector_checkpoint: str | os.PathLike[str] | None = None,
     top_k: int = 3,
     fps: float = DEFAULT_FPS,
 ) -> list[dict[str, Any]]:
-    """Classifies every usable track in one HDF5 clip.
+    """Classifies every usable track in one HDF5 or CPTV clip.
 
     Args:
-        clip: Loaded HDF5 clip.
+        clip: Loaded HDF5 or CPTV clip.
         model: Loaded TVAC encoder + head.
         min_window: Minimum v3 crop window in frame pixels (32 for v7, 48 v6).
         scores_path: Optional `<phase>_scores.json` to apply clip pooling.
         cross_track_checkpoint: Optional `ClipCrossTrackTransformer` checkpoint
             (`.pt`, `.safetensors`, or `hf://` URI) for cross-track attention.
+        detector_checkpoint: Optional `ThermalCenterNet` checkpoint (`.pt`,
+            `.safetensors`, or `hf://` URI) to auto-track raw frames without
+            upstream `.txt` boxes.
         top_k: Number of top classes to include per track.
         fps: Clip frame rate for motion features.
 
     Returns:
         One result dict per usable track in `clip.tracks`.
     """
-    if not len(clip.thermals) or not clip.tracks:
+    if not len(clip.thermals):
+        return []
+    tracks = clip.tracks
+    if detector_checkpoint is not None:
+        det_path = resolve_checkpoint(detector_checkpoint)
+        dev = str(next(model.encoder.parameters()).device)
+        det_model = centernet.load_detector(det_path, device=dev)
+        tracks = centernet.detect_and_track_clip(clip, det_model, dev)
+    if not tracks:
         return []
     scale = thermal.kelvin_scale(clip.thermals[0])
     bg = crops.clip_background(clip.thermals, clip.ffc_frames)
     kept: list[tuple[hdf5.HdfTrack, np.ndarray]] = []
     crop_list: list[np.ndarray] = []
     phys_list: list[np.ndarray] = []
-    for tr in clip.tracks:
+    for tr in tracks:
         regions = crops.usable_regions(
             tr.regions, len(clip.thermals), clip.ffc_frames
         )
