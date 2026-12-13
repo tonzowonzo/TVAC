@@ -8,7 +8,7 @@
 [![Results](https://img.shields.io/badge/results-TVAC%20v8-22683c)](docs/results.md)
 [![Dataset](https://img.shields.io/badge/data-Cacophony%20NZ%20thermal-eb6834)](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
 [![Backbone](https://img.shields.io/badge/backbone-V--JEPA%202.1-6a4c93)](https://github.com/facebookresearch/vjepa2)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab)](#setup)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab)](#quick-start-run-locally)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
 [![Lint](https://github.com/tonzowonzo/TVAC/actions/workflows/lint.yml/badge.svg)](https://github.com/tonzowonzo/TVAC/actions/workflows/lint.yml)
 [![Test](https://github.com/tonzowonzo/TVAC/actions/workflows/test.yml/badge.svg)](https://github.com/tonzowonzo/TVAC/actions/workflows/test.yml)
@@ -87,7 +87,7 @@ V-JEPA 2.1 ViT-L teacher (304M, 24 blocks + patch stem fine-tuned, LLRD 0.85)
 attentive head ◄── 1 physics token (76 zero-leakage motion, heat, blob features)  ─┘
   │  19-class balanced posteriors (Cacophony 18 + insect)
   ├──► optional same-clip pooling (clip_pool) → Bayes prior dial τ ∈ [0, 1]
-  └──► semi-supervised distillation (573k tracks) → convnext-atto (2.12M Pi) / convnext-nano (9.15M)
+  └──► teacher-to-edge distillation (403k / 573k) → convnext-atto (2.12M Pi) / convnext-nano (9.16M)
 ```
 
 - **Radiometry:** FLIR Lepton 3.5 frames are centi-kelvin; Lepton 3 frames are raw counts scaled at 49.5 counts/K.
@@ -100,40 +100,59 @@ attentive head ◄── 1 physics token (76 zero-leakage motion, heat, blob fea
   teacher's spatial attention + warm connected-component snapping to recover animals when the upstream tracker latches
   onto a tail, paw, or background drift.
 
-## Setup
+## Quick Start (Run Locally)
 
-Training uses Linux, Python 3.12, [uv](https://docs.astral.sh/uv/), and an NVIDIA GPU (24 GB+ VRAM; `v8_L` trains on
-an H100/A100, while `convnext-atto` / `convnext-nano` distill in BF16 on any Ampere+ GPU). Inference and tests run on
-CUDA, Apple MPS (macOS 14+), or CPU (`--device` overrides).
+Three ways to run TVAC v8.1 on your own machine (no cloud account required):
+
+### 1. Zero-install in-browser demo
+Open the [live in-browser ONNX Web demo](https://tonzowonzo.github.io/TVAC/demo.html) (or the
+[Hugging Face Static Space](https://huggingface.co/spaces/tonzowonzo/TVAC)) to test 6 real unseen-camera examples in
+one click, or drop your own `.cptv` + `.txt` clip pair — inference runs 100% locally in WebAssembly.
+
+### 2. Raspberry Pi / CPU-only ONNX (zero PyTorch)
+Download the standalone ONNX student (`student_atto_pi/model.onnx` — 8.7 MB, 9.5 ms/track on 4-thread CPU; or
+`student_nano/model.onnx` — 36 MB, 52.8 ms/track) directly from
+[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC):
 
 ```bash
-git clone --recurse-submodules git@github.com:tonzowonzo/TVAC.git
-cd TVAC
-uv sync
+pip install onnxruntime numpy huggingface_hub
+hf download tonzowonzo/TVAC --revision v0.8.1 \
+  config.json student_atto_pi/model.onnx student_atto_pi/pi_infer.py --local-dir tvac_pi
+python tvac_pi/student_atto_pi/pi_infer.py \
+  --model tvac_pi/student_atto_pi/model.onnx --config tvac_pi/config.json --tau 1.0
 ```
 
-Run linters, type checks, and fast unit tests (no dataset required):
+### 3. Full repo CLI (CUDA, Apple MPS, or CPU)
+Requires Python 3.12 and [uv](https://docs.astral.sh/uv/). `tvac classify` auto-selects CUDA → Apple MPS → CPU
+(override with `--device cpu|mps|cuda`) and automatically downloads & caches `hf://` weights on first run:
 
 ```bash
+git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
+cd TVAC
+uv sync
+
+# Classify a raw .cptv (paired with .txt) or .hdf5 clip directly from Hugging Face weights
+uv run tvac classify \
+  --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors \
+  clip.cptv --device cpu
+
+# Run linters, type checks, and fast unit tests (no dataset required)
 make lint typecheck test
 ```
 
-The V-JEPA 2.1 model code lives in the pinned submodule `third_party/vjepa2`; pretrained ViT-L weights
-(`vjepa2_1_vitl_dist_vitG_384.pt`) download to the torch hub cache on first use.
+The V-JEPA 2.1 model code lives in the pinned submodule `third_party/vjepa2`; for training from scratch, pretrained
+ViT-L weights (`vjepa2_1_vitl_dist_vitG_384.pt`) download to the torch hub cache on first use (24 GB+ NVIDIA GPU
+recommended for `v8_L`, Ampere+ GPU for BF16 student distillation).
 
-### Quick inference, evaluation & ONNX export
+### Evaluation, benchmarking & ONNX export
 
 ```bash
-# Score a raw .cptv or .hdf5 clip directly (local path, hf:// Hub URI, or private r2: URI)
-uv run tvac classify --checkpoint runs/v8_L/ft2.pt clip.cptv
-uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
-
 # Evaluate predictions on cacophony-test (with Bayes prior τ=1.0 and optional clip pooling)
 uv run python scripts/evaluate_v8.py \
   --tracks runs/v8_L/tracks.parquet --run runs/v8_L --out runs/v8_L/eval_v8 \
   --prior-tau 1.0 --prior-tracks runs/v8_L/tracks.parquet --clip-beta 1.0
 
-# Benchmark & export to ONNX
+# Benchmark latency & export to ONNX
 uv run tvac benchmark --checkpoint runs/v8_L/ft2.pt --batch-sizes 1 8 16
 uv run tvac export-onnx --checkpoint runs/v8_L/ft2.pt --out tvac_v8.onnx
 ```
@@ -166,7 +185,10 @@ uv run tvac export-onnx --checkpoint runs/v8_L/ft2.pt --out tvac_v8.onnx
   student), and `convnext-atto` (2.12M Raspberry Pi student, plus labelled-only vs semi-supervised ablation) — are
   trained on 100%-clean decoded `.cptv` tracks, benchmarked on all 38,308 official unseen-camera test tracks, and
   published on the [project page](https://tonzowonzo.github.io/TVAC/) and [docs/results.md](docs/results.md).
-- **Next:** Public Hugging Face Hub release (`tonzowonzo/TVAC` with FP16 `safetensors` + ONNX + Gradio Space).
+- **Hugging Face & Demo:** Weights (`v0.8.1`, FP16 `safetensors` + ONNX FP32/INT8 + `pi_infer.py`) are hosted at
+  [`tonzowonzo/TVAC`](https://huggingface.co/tonzowonzo/TVAC) alongside the 100% client-side
+  [in-browser ONNX Web demo](https://tonzowonzo.github.io/TVAC/demo.html).
+- **Next (TVAC v9):** Standalone raw-`.cptv` multi-animal thermal detector & tracker (removing upstream tracker dependency).
 - **History & parity:** `tests/test_parity.py` continues to pin the published `v2`/`B` scores and v1 label ledger; see
   [CHANGELOG.md](CHANGELOG.md) for version milestones.
 

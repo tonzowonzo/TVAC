@@ -113,10 +113,6 @@ th, td { padding: 9px 12px 9px 0; text-align: left; border-bottom: 1px solid var
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
 td.num, th.num { text-align: right; }
 tr.ours td { font-weight: 650; color: var(--ink); }
-.pending {
-  font-size: 12px; padding: 2px 8px; border-radius: 999px;
-  background: var(--accent-soft); color: var(--accent); font-weight: 600;
-}
 
 .callout {
   background: var(--surface); border-left: 3px solid var(--accent);
@@ -230,7 +226,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <div class="step">
       <div class="num">04 · Edge Students</div>
       <b>573k Semi-Sup Distill</b>
-      <span>Cached soft teacher logits over labelled + 171k unlabelled tracks → 2.12M Pi &amp; 9.15M server students.</span>
+      <span>Cached soft teacher logits → 2.12M Raspberry Pi &amp; 9.16M server ONNX students.</span>
     </div>
   </div>
 
@@ -513,9 +509,15 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   <h2>Quick Start &amp; Citation</h2>
   <div class="code-box">
     <button class="copy-btn" data-copy="qsCode" type="button">Copy</button>
-    <pre id="qsCode">git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
+    <pre id="qsCode"># Full CLI (CUDA / Apple MPS / CPU — auto-downloads weights from Hugging Face)
+git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
-uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv</pre>
+uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
+
+# Or zero-PyTorch ONNX on Raspberry Pi / laptop CPU (8.7 MB)
+pip install onnxruntime numpy huggingface_hub
+hf download tonzowonzo/TVAC --revision v0.8.1 config.json student_atto_pi/model.onnx student_atto_pi/pi_infer.py --local-dir tvac_pi
+python tvac_pi/student_atto_pi/pi_infer.py --model tvac_pi/student_atto_pi/model.onnx --config tvac_pi/config.json</pre>
   </div>
   <div class="code-box">
     <button class="copy-btn" data-copy="bibCode" type="button">Copy BibTeX</button>
