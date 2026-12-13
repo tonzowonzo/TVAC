@@ -1,7 +1,9 @@
 # TVAC
 
 [![Project page](https://img.shields.io/badge/project-page-1d63b8)](https://tonzowonzo.github.io/TVAC/)
+[![Live Demo](https://img.shields.io/badge/live-in--browser%20demo-0f9d58)](https://tonzowonzo.github.io/TVAC/demo.html)
 [![Hugging Face Models](https://img.shields.io/badge/Hugging%20Face-models-ffd21e?logo=huggingface&logoColor=000)](https://huggingface.co/tonzowonzo/TVAC)
+[![Hugging Face Space](https://img.shields.io/badge/Hugging%20Face-Space-ff9d00?logo=huggingface&logoColor=000)](https://huggingface.co/spaces/tonzowonzo/TVAC)
 [![Model Card](https://img.shields.io/badge/model-card-4c72b0)](MODEL_CARD.md)
 [![Results](https://img.shields.io/badge/results-TVAC%20v8-22683c)](docs/results.md)
 [![Dataset](https://img.shields.io/badge/data-Cacophony%20NZ%20thermal-eb6834)](https://lila.science/datasets/new-zealand-wildlife-thermal-imaging/)
@@ -19,7 +21,9 @@ clips (FLIR Lepton 3 & 3.5, 160×120 px, ~9 fps) — supporting both raw `.cptv`
 The [project page](https://tonzowonzo.github.io/TVAC/) ([docs/index.html](docs/index.html)) has the interactive
 per-species benchmark, `τ` operating-point slider, confusion matrices, and animated attention-guided tracking repair
 examples. Pretrained weights (`safetensors` + ONNX FP32/INT8 + Raspberry Pi `pi_infer.py`) are hosted on
-[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC).
+[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC), with a 100% client-side
+[in-browser ONNX Web demo](https://tonzowonzo.github.io/TVAC/demo.html) (also mirrored as a
+[Hugging Face Static Space](https://huggingface.co/spaces/tonzowonzo/TVAC)).
 
 ## Results (TVAC v8)
 

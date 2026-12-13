@@ -85,7 +85,10 @@ Single-seed `v7_s0` (`ft2`, ViT-B 86M), dev-tuned clip/visit post-processing:
 ## Weights Access
 
 Pretrained TVAC v8.1 weights (tagged `v0.8.1`, CC BY-SA 4.0) are hosted on
-[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC):
+[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC), with
+a zero-server in-browser ONNX Web demo on
+[GitHub Pages](https://tonzowonzo.github.io/TVAC/demo.html) and
+[Hugging Face Spaces](https://huggingface.co/spaces/tonzowonzo/TVAC):
 
 - `teacher_v8_L/model.safetensors` — `v8_L` ViT-L teacher (FP16, 584 MiB)
 - `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32/INT8)
