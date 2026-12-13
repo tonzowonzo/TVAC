@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVAC v8.1 — Live In-Browser Demo (ONNX Web)</title>
+<meta name="description" content="Run TVAC v8.1 thermal wildlife classification (convnext-atto 2.12M Pi & convnext-nano 9.16M server) 100% locally in your browser via ONNX Runtime Web.">
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fcfcfb; --surface: #ffffff; --ink: #1d1c1a; --ink-2: #4a4945; --muted: #64625d;
+  --rule: #e4e3dc; --accent: #1d63b8; --accent-soft: #e8f0fb;
+  --ok: #1f7a44; --ok-soft: #e7f6ed; --bad: #b4331b; --bad-soft: #fcebe8;
+  --warn: #9a5b00; --warn-soft: #fef4e3; --chip: #f1f0ea;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #131312; --surface: #1b1b19; --ink: #ecebe6; --ink-2: #c6c4bd; --muted: #98968f;
+    --rule: #2e2d2a; --accent: #7cb1f0; --accent-soft: #1a2838;
+    --ok: #5cd18d; --ok-soft: #142c1e; --bad: #f2866f; --bad-soft: #311a16;
+    --warn: #f0b860; --warn-soft: #2e2310; --chip: #262623;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131312; --surface: #1b1b19; --ink: #ecebe6; --ink-2: #c6c4bd; --muted: #98968f;
+  --rule: #2e2d2a; --accent: #7cb1f0; --accent-soft: #1a2838;
+  --ok: #5cd18d; --ok-soft: #142c1e; --bad: #f2866f; --bad-soft: #311a16;
+  --warn: #f0b860; --warn-soft: #2e2310; --chip: #262623;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 18px 64px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); }
+.badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.btn-ghost { cursor: pointer; background: var(--surface); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 8px; padding: 5px 11px; font-size: 13px; }
+h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.1; margin: 0 0 10px; letter-spacing: -0.02em; }
+.lede { font-size: 16.5px; color: var(--ink-2); max-width: 820px; margin: 0 0 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; margin-bottom: 22px; }
+.grid { display: grid; grid-template-columns: 340px 1fr; gap: 18px; align-items: start; }
+@media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+.card h2 { font-size: 15px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+label.field { display: block; font-size: 13.5px; font-weight: 600; margin: 10px 0 4px; color: var(--ink); }
+input[type="file"], input[type="password"], select { width: 100%; font-size: 13.5px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); }
+.chk { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin: 8px 0; cursor: pointer; }
+.btn { width: 100%; cursor: pointer; border: none; border-radius: 9px; padding: 10px 14px; font-size: 14.5px; font-weight: 650; background: var(--accent); color: #fff; margin-top: 10px; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-secondary { background: var(--chip); color: var(--ink); border: 1px solid var(--rule); margin-top: 8px; }
+.status { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 20px; }
+.alert { border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 14.5px; border: 1px solid var(--rule); background: var(--chip); }
+.alert.pred { background: var(--bad-soft); border-color: var(--bad); color: var(--ink); }
+.alert.safe { background: var(--ok-soft); border-color: var(--ok); color: var(--ink); }
+.tau-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px 8px 0; text-align: left; border-bottom: 1px solid var(--rule); }
+th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.chip { display: inline-block; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--ink); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.pred { background: var(--bad-soft); color: var(--bad); }
+.ex-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.ex-pill { cursor: pointer; background: var(--chip); color: var(--ink); border: 1px solid var(--rule); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; }
+.ex-pill:hover { border-color: var(--accent); color: var(--accent); }
+.ex-pill.all { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.canvas-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+canvas { border-radius: 8px; image-rendering: pixelated; border: 1px solid var(--rule); max-width: 100%; }
+.sub-lbl { display: flex; justify-content: space-between; width: 392px; max-width: 100%; font-size: 12px; color: var(--muted); }
+details { margin-top: 10px; font-size: 13px; color: var(--muted); }
+details summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <span class="badge"><span class="dot"></span> 100% In-Browser · ONNX Runtime Web · Zero Server</span>
+    <button class="btn-ghost" id="themeBtn" type="button">Toggle theme</button>
+  </div>
+
+  <h1>TVAC v8.1 Live Thermal Classifier</h1>
+  <p class="lede">
+    Run distilled TVAC v8.1 ONNX models (<code>convnext-atto</code> 2.12M Pi &amp; <code>convnext-nano</code> 9.16M Server) locally inside your browser via WebAssembly. Your <code>.cptv</code> clips never leave your machine.
+  </p>
+  <div class="links">
+    <a href="index.html">← Project page</a>
+    <a href="https://huggingface.co/tonzowonzo/TVAC">Hugging Face weights (v0.8.1)</a>
+    <a href="https://github.com/tonzowonzo/TVAC">GitHub (MIT)</a>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>1. Try Real Examples (1-Click)</h2>
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">Unseen-camera thermal tracks from The Cacophony Project (CC BY-SA 4.0):</div>
+        <div class="ex-grid" id="exampleBtns">
+          <span style="font-size:12.5px;color:var(--muted);">Loading examples…</span>
+        </div>
+
+        <h2 style="margin-top:16px;">Or Upload Your Own Clip</h2>
+        <label class="field" for="cptvFile">Raw Thermal Clip (.cptv)</label>
+        <input id="cptvFile" type="file" accept=".cptv">
+
+        <label class="field" for="metaFile">Track Metadata (.txt or .json)</label>
+        <input id="metaFile" type="file" accept=".txt,.json">
+
+        <label class="field">Models to run</label>
+        <label class="chk"><input id="useAtto" type="checkbox" checked> <span><b>convnext-atto</b> (2.12M Pi · 8.7 MB)</span></label>
+        <label class="chk"><input id="useNano" type="checkbox"> <span><b>convnext-nano</b> (9.16M Server · 36 MB)</span></label>
+
+        <button class="btn" id="runBtn" type="button">Classify Uploaded Clip</button>
+        <button class="btn btn-secondary" id="demoBtn" type="button">Try Synthetic Blob</button>
+        <div class="status" id="status">Ready. Click any species example above or upload a .cptv + .txt pair.</div>
+
+        <details>
+          <summary>Private HF token / local .onnx override</summary>
+          <label class="field" for="hfToken">HF Token (only needed while repo is private)</label>
+          <input id="hfToken" type="password" placeholder="hf_...">
+          <label class="field" for="localAtto">Or load local atto .onnx</label>
+          <input id="localAtto" type="file" accept=".onnx">
+          <label class="field" for="localNano">Or load local nano .onnx</label>
+          <input id="localNano" type="file" accept=".onnx">
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>2. Instant Post-Processing</h2>
+        <div class="tau-row">
+          <span><b>Prior dial τ</b></span>
+          <span id="tauLabel">τ = 1.00 (Census Bayes)</span>
+        </div>
+        <input id="tauSlider" type="range" min="0" max="1" step="0.05" value="1.0">
+        <div class="tau-row">
+          <span>0.00 · Biosecurity Recall</span>
+          <span>1.00 · Census Bayes</span>
+        </div>
+        <label class="chk" style="margin-top:10px;">
+          <input id="clipPool" type="checkbox" checked>
+          <span>Enable same-clip pooling (<code>clip_pool</code>)</span>
+        </label>
+      </div>
+    </div>
+
+    <div>
+      <div id="alertBox" class="alert">
+        Upload a <code>.cptv</code> + <code>.txt</code> pair (or click <b>Try Synthetic Thermal Clip</b>) to run live in-browser ONNX inference.
+      </div>
+
+      <div class="card">
+        <h2>Side-by-Side Track Predictions</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Track</th>
+                <th>Frames</th>
+                <th>convnext-atto (Pi)</th>
+                <th>convnext-nano (Server)</th>
+                <th>Match</th>
+                <th>Top-3</th>
+                <th>Human Tag</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody">
+              <tr><td colspan="7" style="color:var(--muted);">No tracks scored yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Thermal Tube Preview</h2>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <label for="trackSelect" style="font-size:13px;font-weight:600;">Track:</label>
+          <select id="trackSelect" style="max-width:220px;" disabled></select>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="tubeCanvas" width="392" height="192"></canvas>
+          <div class="sub-lbl"><span>Ch 0: Fixed ΔT (-2 to +14 K)</span><span>Ch 1: Track-Stretched ΔT</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    TVAC v8.1 · Author: Tim Iles · Code: MIT · Weights: CC BY-SA 4.0 attributing <a href="https://cacophony.org.nz">The Cacophony Project</a>.
+  </footer>
+</main>
+
+<script type="module">
+import { decodeCPTV, parseMetadataJSON } from "./demo/cptv.js";
+import {
+  PF2050_PREDATORS,
+  clipBackground,
+  extractPhysicsV8,
+  extractTrackTubeV3,
+  kelvinScale,
+  makeSyntheticClip,
+  postprocess18,
+  usableRegions,
+} from "./demo/tvac_prep.js";
+
+const HF_BASE = "https://huggingface.co/tonzowonzo/TVAC/resolve/v0.8.1";
+const MODEL_URLS = {
+  atto: `${HF_BASE}/student_atto_pi/model.onnx`,
+  nano: `${HF_BASE}/student_nano/model.onnx`,
+};
+
+const sessions = {};
+let lastRun = null; // { meta, tubes32, logits: { atto?, nano? }, timings: { atto?, nano? } }
+let animTimer = null;
+
+// Theme toggle
+const root = document.documentElement;
+document.getElementById("themeBtn").addEventListener("click", () => {
+  const cur = root.getAttribute("data-theme");
+  const dark = cur ? cur === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  root.setAttribute("data-theme", dark ? "light" : "dark");
+});
+
+const statusEl = document.getElementById("status");
+const setStatus = (msg) => { statusEl.textContent = msg; };
+
+// Inferno 256-entry RGB LUT (compact piecewise stops)
+const INFERNO_STOPS = [
+  [0, 0, 0, 4], [32, 22, 11, 57], [64, 66, 10, 104], [96, 106, 23, 110],
+  [128, 147, 38, 103], [160, 188, 55, 84], [192, 221, 81, 58],
+  [224, 243, 118, 27], [245, 252, 165, 10], [255, 252, 255, 164],
+];
+const INFERNO = new Uint8Array(256 * 3);
+for (let i = 0; i < 256; i++) {
+  let s = 0;
+  while (s < INFERNO_STOPS.length - 2 && i > INFERNO_STOPS[s + 1][0]) s++;
+  const [x0, r0, g0, b0] = INFERNO_STOPS[s];
+  const [x1, r1, g1, b1] = INFERNO_STOPS[s + 1];
+  const f = (i - x0) / Math.max(x1 - x0, 1);
+  INFERNO[i * 3] = Math.round(r0 + (r1 - r0) * f);
+  INFERNO[i * 3 + 1] = Math.round(g0 + (g1 - g0) * f);
+  INFERNO[i * 3 + 2] = Math.round(b0 + (b1 - b0) * f);
+}
+
+async function getSession(key) {
+  const localInput = document.getElementById(key === "atto" ? "localAtto" : "localNano");
+  if (localInput.files && localInput.files[0]) {
+    const fileKey = `${key}:local:${localInput.files[0].name}:${localInput.files[0].size}`;
+    if (!sessions[fileKey]) {
+      setStatus(`Loading local ${key} ONNX (${localInput.files[0].name})…`);
+      const buf = await localInput.files[0].arrayBuffer();
+      sessions[fileKey] = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+    }
+    return sessions[fileKey];
+  }
+  if (sessions[key]) return sessions[key];
+
+  setStatus(`Downloading ${key} ONNX from Hugging Face…`);
+  const token = document.getElementById("hfToken").value.trim();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const resp = await fetch(MODEL_URLS[key], { headers });
+  if (!resp.ok) {
+    throw new Error(
+      `HTTP ${resp.status} fetching ${MODEL_URLS[key]}. ` +
+      `If tonzowonzo/TVAC is still private, paste an HF token or select a local .onnx file under "Private HF token / local .onnx override".`
+    );
+  }
+  const buf = await resp.arrayBuffer();
+  setStatus(`Initializing ${key} WebAssembly runtime…`);
+  sessions[key] = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+  return sessions[key];
+}
+
+function subsampleFrames(tubes32, nTracks, nFramesOut) {
+  if (nFramesOut === 32) return tubes32;
+  const frameStride = 3 * 48 * 48;
+  const out = new Uint8Array(nTracks * nFramesOut * frameStride);
+  for (let i = 0; i < nTracks; i++) {
+    for (let f = 0; f < nFramesOut; f++) {
+      const srcF = Math.round((f * 31) / (nFramesOut - 1));
+      const srcOff = (i * 32 + srcF) * frameStride;
+      const dstOff = (i * nFramesOut + f) * frameStride;
+      out.set(tubes32.subarray(srcOff, srcOff + frameStride), dstOff);
+    }
+  }
+  return out;
+}
+
+async function runInference(clip, tracks) {
+  const wantAtto = document.getElementById("useAtto").checked;
+  const wantNano = document.getElementById("useNano").checked;
+  if (!wantAtto && !wantNano) throw new Error("Select at least one model.");
+
+  setStatus("Extracting radiometric v3 tubes & 76-feature physics tokens…");
+  const scale = kelvinScale(clip.frames[0]);
+  const bg = clipBackground(clip.frames, clip.ffcFrames);
+
+  const meta = [];
+  const tubesList = [];
+  const physList = [];
+  for (const tr of tracks) {
+    const reg = usableRegions(tr.regions, clip.frames.length, clip.ffcFrames);
+    if (!reg.length) continue;
+    tubesList.push(extractTrackTubeV3(clip.frames, clip.width, clip.height, reg, scale, bg, 32));
+    physList.push(extractPhysicsV8(clip, reg, scale));
+    meta.push({
+      id: tr.id,
+      nFrames: reg.length,
+      humanTags: tr.humanTags?.length ? tr.humanTags.join(", ") : "—",
+    });
+  }
+  if (!meta.length) throw new Error("No usable tracks found in clip.");
+
+  const nTracks = meta.length;
+  const tubeLen = 32 * 3 * 48 * 48;
+  const tubes32 = new Uint8Array(nTracks * tubeLen);
+  const physAll = new Float32Array(nTracks * 76);
+  for (let i = 0; i < nTracks; i++) {
+    tubes32.set(tubesList[i], i * tubeLen);
+    physAll.set(physList[i], i * 76);
+  }
+
+  await runPrecomputedTubes(meta, tubes32, physAll, true);
+}
+
+async function runPrecomputedTubes(meta, tubes32, physAll, sameClip = true) {
+  const wantAtto = document.getElementById("useAtto").checked;
+  const wantNano = document.getElementById("useNano").checked;
+  if (!wantAtto && !wantNano) throw new Error("Select at least one model.");
+
+  const nTracks = meta.length;
+  const logits = {};
+  const timings = {};
+  for (const [key, want, nFrames] of [
+    ["atto", wantAtto, 16],
+    ["nano", wantNano, 32],
+  ]) {
+    if (!want) continue;
+    const sess = await getSession(key);
+    setStatus(`Running ${key} on ${nTracks} track(s) in browser WASM…`);
+    const xData = subsampleFrames(tubes32, nTracks, nFrames);
+    const feeds = {
+      crops: new ort.Tensor("uint8", xData, [nTracks, nFrames, 3, 48, 48]),
+      physics: new ort.Tensor("float32", physAll, [nTracks, 76]),
+    };
+    const t0 = performance.now();
+    const outMap = await sess.run(feeds);
+    timings[key] = (performance.now() - t0) / nTracks;
+    const outTensor = outMap[sess.outputNames[0]];
+    logits[key] = Float64Array.from(outTensor.data);
+  }
+
+  lastRun = { meta, tubes32, logits, timings, sameClip };
+  populateTrackSelect();
+  renderResults();
+  startTubeAnimation(0);
+  const timingStr = Object.entries(timings)
+    .map(([k, ms]) => `${k}: ${ms.toFixed(1)} ms/track`)
+    .join(" · ");
+  setStatus(`Done (${nTracks} track${nTracks > 1 ? "s" : ""} · ${timingStr}).`);
+}
+
+async function gunzipBuffer(buf) {
+  const ds = new DecompressionStream("gzip");
+  const w = ds.writable.getWriter();
+  w.write(new Uint8Array(buf));
+  w.close();
+  const chunks = [];
+  const r = ds.readable.getReader();
+  let total = 0;
+  while (true) {
+    const { done, value } = await r.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+  return out;
+}
+
+async function runExamples(items) {
+  try {
+    setStatus(`Loading ${items.length} real thermal example(s)…`);
+    const tubeLen = 32 * 3 * 48 * 48;
+    const tubes32 = new Uint8Array(items.length * tubeLen);
+    const physAll = new Float32Array(items.length * 76);
+    const meta = [];
+    for (let i = 0; i < items.length; i++) {
+      const ex = items[i];
+      const resp = await fetch(`./demo/examples/${ex.file}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${ex.file}`);
+      const raw = await gunzipBuffer(await resp.arrayBuffer());
+      tubes32.set(raw.subarray(0, tubeLen), i * tubeLen);
+      const phView = new Float32Array(raw.buffer, raw.byteOffset + tubeLen, 76);
+      physAll.set(phView, i * 76);
+      meta.push({
+        id: ex.clip_id,
+        nFrames: ex.n_frames || 32,
+        humanTags: ex.label,
+      });
+    }
+    await runPrecomputedTubes(meta, tubes32, physAll, false);
+  } catch (err) {
+    setStatus(`Error: ${err.message}`);
+  }
+}
+
+async function initExamples() {
+  const box = document.getElementById("exampleBtns");
+  try {
+    const resp = await fetch("./demo/examples/manifest.json");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const manifest = await resp.json();
+    box.innerHTML = "";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "ex-pill all";
+    allBtn.textContent = `Run All ${manifest.length}`;
+    allBtn.addEventListener("click", () => runExamples(manifest));
+    box.appendChild(allBtn);
+
+    for (const ex of manifest) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ex-pill";
+      btn.textContent = ex.label.charAt(0).toUpperCase() + ex.label.slice(1);
+      btn.title = ex.title;
+      btn.addEventListener("click", () => runExamples([ex]));
+      box.appendChild(btn);
+    }
+  } catch (err) {
+    box.innerHTML = `<span style="font-size:12px;color:var(--muted);">Examples unavailable (${err.message}).</span>`;
+  }
+}
+initExamples();
+
+function renderResults() {
+  if (!lastRun) return;
+  const tau = parseFloat(document.getElementById("tauSlider").value);
+  const usePool = document.getElementById("clipPool").checked && lastRun.sameClip !== false;
+  document.getElementById("tauLabel").textContent =
+    tau === 0 ? "τ = 0.00 (Biosecurity Max Recall)"
+      : tau === 1 ? "τ = 1.00 (Census Bayes)"
+      : `τ = ${tau.toFixed(2)}`;
+
+  const { meta, logits, timings } = lastRun;
+  const nTracks = meta.length;
+  const post = {};
+  for (const key of Object.keys(logits)) {
+    post[key] = postprocess18(logits[key], nTracks, tau, usePool);
+  }
+  const primaryKey = post.nano ? "nano" : "atto";
+  const primary = post[primaryKey];
+
+  // PF2050 alert banner
+  const predHits = new Map();
+  for (let i = 0; i < nTracks; i++) {
+    const row = primary.probs18[i];
+    let best = 0;
+    for (let c = 1; c < 18; c++) if (row[c] > row[best]) best = c;
+    const cls = primary.classes18[best];
+    if (PF2050_PREDATORS.has(cls)) {
+      const arr = predHits.get(cls) || [];
+      arr.push(row[best]);
+      predHits.set(cls, arr);
+    }
+  }
+  const alertBox = document.getElementById("alertBox");
+  const timingStr = Object.entries(timings)
+    .map(([k, ms]) => `<code>${k}</code> ${ms.toFixed(1)} ms/track`)
+    .join(" · ");
+  if (predHits.size > 0) {
+    alertBox.className = "alert pred";
+    const summary = [...predHits.entries()]
+      .sort((a, b) => Math.max(...b[1]) - Math.max(...a[1]))
+      .map(([c, v]) => `<b>${c}</b> (max ${Math.max(...v).toFixed(2)}, ${v.length} track${v.length > 1 ? "s" : ""})`)
+      .join(" · ");
+    alertBox.innerHTML = `<b>PF2050 Predator Alert (${primaryKey}):</b> ${summary}<div style="font-size:12.5px;margin-top:4px;color:var(--muted);">Browser WASM: ${timingStr} · τ = ${tau.toFixed(2)} · clip_pool = ${usePool}</div>`;
+  } else {
+    alertBox.className = "alert safe";
+    alertBox.innerHTML = `<b>No PF2050 Predator Detected (${primaryKey})</b> across ${nTracks} track(s).<div style="font-size:12.5px;margin-top:4px;color:var(--muted);">Browser WASM: ${timingStr} · τ = ${tau.toFixed(2)} · clip_pool = ${usePool}</div>`;
+  }
+
+  // Table
+  const tbody = document.getElementById("resultsBody");
+  tbody.innerHTML = "";
+  for (let i = 0; i < nTracks; i++) {
+    const tr = document.createElement("tr");
+    const fmt = (key) => {
+      if (!post[key]) return { html: `<span style="color:var(--muted);">—</span>`, cls: null };
+      const row = post[key].probs18[i];
+      let best = 0;
+      for (let c = 1; c < 18; c++) if (row[c] > row[best]) best = c;
+      const cls = post[key].classes18[best];
+      const badge = PF2050_PREDATORS.has(cls) ? "pred" : "";
+      return { html: `<span class="chip ${badge}">${cls} (${row[best].toFixed(2)})</span>`, cls };
+    };
+    const a = fmt("atto");
+    const n = fmt("nano");
+    let matchHtml = `<span style="color:var(--muted);">—</span>`;
+    if (a.cls && n.cls) {
+      matchHtml = a.cls === n.cls
+        ? `<span class="chip ok">Agree</span>`
+        : `<span class="chip warn">Disagree</span>`;
+    }
+    const pRow = primary.probs18[i];
+    const order = [...Array(18).keys()].sort((x, y) => pRow[y] - pRow[x]).slice(0, 3);
+    const top3 = order.map((c) => `${primary.classes18[c]} ${pRow[c].toFixed(2)}`).join(", ");
+
+    tr.innerHTML = `
+      <td><b>#${meta[i].id}</b></td>
+      <td>${meta[i].nFrames}</td>
+      <td>${a.html}</td>
+      <td>${n.html}</td>
+      <td>${matchHtml}</td>
+      <td style="font-size:12.5px;color:var(--ink-2);">${top3}</td>
+      <td>${meta[i].humanTags}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+function populateTrackSelect() {
+  const sel = document.getElementById("trackSelect");
+  sel.innerHTML = "";
+  lastRun.meta.forEach((m, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `Track #${m.id} (${m.nFrames} frames)`;
+    sel.appendChild(opt);
+  });
+  sel.disabled = false;
+}
+
+function startTubeAnimation(trackIdx) {
+  if (animTimer) clearInterval(animTimer);
+  if (!lastRun) return;
+  const canvas = document.getElementById("tubeCanvas");
+  const ctx = canvas.getContext("2d");
+  const scale = 4, pad = 8, side = 48;
+  const imgData = ctx.createImageData(canvas.width, canvas.height);
+  const tubeOff = trackIdx * 32 * 3 * side * side;
+  const plane = side * side;
+  let frame = 0;
+
+  const draw = () => {
+    const fOff = tubeOff + frame * 3 * plane;
+    const d = imgData.data;
+    d.fill(24);
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const p = y * side + x;
+        const v0 = lastRun.tubes32[fOff + p];
+        const v1 = lastRun.tubes32[fOff + plane + p];
+        for (let sy = 0; sy < scale; sy++) {
+          for (let sx = 0; sx < scale; sx++) {
+            const py = y * scale + sy;
+            const px0 = x * scale + sx;
+            const px1 = side * scale + pad + px0;
+            const i0 = (py * canvas.width + px0) * 4;
+            d[i0] = INFERNO[v0 * 3]; d[i0 + 1] = INFERNO[v0 * 3 + 1]; d[i0 + 2] = INFERNO[v0 * 3 + 2]; d[i0 + 3] = 255;
+            const i1 = (py * canvas.width + px1) * 4;
+            d[i1] = INFERNO[v1 * 3]; d[i1 + 1] = INFERNO[v1 * 3 + 1]; d[i1 + 2] = INFERNO[v1 * 3 + 2]; d[i1 + 3] = 255;
+          }
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    frame = (frame + 2) % 32;
+  };
+  draw();
+  animTimer = setInterval(draw, 160);
+}
+
+document.getElementById("tauSlider").addEventListener("input", renderResults);
+document.getElementById("clipPool").addEventListener("change", renderResults);
+document.getElementById("trackSelect").addEventListener("change", (e) => {
+  startTubeAnimation(parseInt(e.target.value, 10));
+});
+
+document.getElementById("runBtn").addEventListener("click", async () => {
+  const cptvFile = document.getElementById("cptvFile").files[0];
+  const metaFile = document.getElementById("metaFile").files[0];
+  if (!cptvFile || !metaFile) {
+    setStatus("Please choose both a .cptv clip and its paired .txt/.json metadata file.");
+    return;
+  }
+  try {
+    setStatus(`Decoding ${cptvFile.name}…`);
+    const [clip, meta] = await Promise.all([
+      decodeCPTV(await cptvFile.arrayBuffer()),
+      metaFile.text().then(parseMetadataJSON),
+    ]);
+    if (meta.startTime) clip.startTime = meta.startTime;
+    if (meta.model) clip.model = meta.model;
+    await runInference(clip, meta.tracks);
+  } catch (err) {
+    setStatus(`Error: ${err.message}`);
+  }
+});
+
+document.getElementById("demoBtn").addEventListener("click", async () => {
+  try {
+    const { clip, tracks } = makeSyntheticClip();
+    await runInference(clip, tracks);
+  } catch (err) {
+    setStatus(`Error: ${err.message}`);
+  }
+});
+</script>
+</body>
+</html>

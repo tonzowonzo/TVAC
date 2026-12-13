@@ -47,24 +47,68 @@ class LoadedModel:
     physics_columns: tuple[str, ...] = ()
 
 
+def _parse_hf_uri(uri: str) -> tuple[str, str, str | None]:
+    """Parses `hf://<owner>/<repo>[@<revision>]/<filename>`.
+
+    Args:
+        uri: Hugging Face Hub URI starting with `hf://`.
+
+    Returns:
+        Tuple of `(repo_id, filename, revision)`.
+    """
+    body = uri[5:].lstrip("/")
+    parts = body.split("/", 2)
+    if len(parts) < 3 or not parts[0] or not parts[1] or not parts[2]:
+        raise ValueError(
+            f"invalid hf:// URI {uri!r}; expected "
+            "hf://<owner>/<repo>[@<revision>]/<path/to/file>"
+        )
+    owner, repo_rev, filename = parts
+    if "@" in repo_rev:
+        repo, revision = repo_rev.split("@", 1)
+        if not repo or not revision:
+            raise ValueError(f"invalid hf:// URI {uri!r}")
+    else:
+        repo, revision = repo_rev, None
+    return f"{owner}/{repo}", filename, revision
+
+
 def resolve_checkpoint(
     spec: str | os.PathLike[str],
     cache_dir: pathlib.Path = DEFAULT_CACHE_DIR,
 ) -> pathlib.Path:
-    """Resolves a local checkpoint path or private `r2:<remote_path>` URI.
+    """Resolves a local path, `hf://` Hub URI, or private `r2:` URI.
 
-    When `spec` starts with `r2:`, downloads the file from the configured
-    private Cloudflare R2 bucket (using `R2_*` environment variables or
-    `.env.cloud`) into `cache_dir` via `rclone`.
+    Supports:
+    - Local filesystem paths.
+    - `hf://<owner>/<repo>[@<revision>]/<path/to/file>` downloaded and cached
+      via `huggingface_hub.hf_hub_download`.
+    - `r2:<bucket_key>` downloaded from private Cloudflare R2 via `rclone`.
 
     Args:
-        spec: Local file path or `r2:<bucket_key>` URI.
+        spec: Local file path, `hf://...` URI, or `r2:<bucket_key>` URI.
         cache_dir: Local cache directory for downloaded checkpoints.
 
     Returns:
         Path to the local checkpoint file.
     """
     text = str(spec)
+    if text.startswith("hf://"):
+        repo_id, filename, revision = _parse_hf_uri(text)
+        try:
+            from huggingface_hub import hf_hub_download
+        except ImportError as exc:
+            raise RuntimeError(
+                "hf:// checkpoint URIs require `huggingface_hub`"
+            ) from exc
+        downloaded = hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            revision=revision,
+            cache_dir=str(cache_dir / "hf"),
+        )
+        return pathlib.Path(downloaded)
+
     if not text.startswith("r2:"):
         path = pathlib.Path(text)
         if not path.is_file():
@@ -133,7 +177,7 @@ def load_model(
     """Loads EMA encoder and head weights from a TVAC checkpoint.
 
     Args:
-        checkpoint: Path to `<phase>.pt` or `r2:<key>` URI.
+        checkpoint: Path to `<phase>.pt`, `hf://...`, or `r2:<key>` URI.
         device: Torch device (default: CUDA, else MPS, else CPU).
         res: Encoder spatial resolution.
 

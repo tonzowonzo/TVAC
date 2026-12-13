@@ -84,9 +84,20 @@ Single-seed `v7_s0` (`ft2`, ViT-B 86M), dev-tuned clip/visit post-processing:
 
 ## Weights Access
 
-Checkpoints are currently stored in Cloudflare R2 (public release planned). With
-`.env.cloud` configured, `tvac classify` can load a checkpoint directly:
+Pretrained TVAC v8.1 weights (tagged `v0.8.1`, CC BY-SA 4.0) are hosted on
+[Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC), with
+a zero-server in-browser ONNX Web demo on
+[GitHub Pages](https://tonzowonzo.github.io/TVAC/demo.html) and
+[Hugging Face Spaces](https://huggingface.co/spaces/tonzowonzo/TVAC):
+
+- `teacher_v8_L/model.safetensors` — `v8_L` ViT-L teacher (FP16, 584 MiB)
+- `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32/INT8)
+- `student_atto_pi/` — `convnext-atto` 2.12M Raspberry Pi student (`safetensors`, ONNX FP32/INT8, standalone `pi_infer.py`)
+
+`tvac classify` accepts local paths, `hf://` Hub URIs (auto-cached via
+`huggingface_hub`), or private `r2:` URIs:
 
 ```bash
+uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
 uv run tvac classify --checkpoint r2:runs_v8/v8_L/ft2.pt clip.cptv
 ```

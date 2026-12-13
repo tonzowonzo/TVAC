@@ -147,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cls.add_argument(
         "--checkpoint",
         required=True,
-        help="Path to <phase>.pt or private r2:<key> URI",
+        help="Path to <phase>.pt, hf://<owner>/<repo>/<file>, or r2:<key>",
     )
     p_cls.add_argument(
         "--scores",
@@ -171,7 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_bench.add_argument(
         "--checkpoint",
-        help="Optional checkpoint or r2:<key>; omit for synthetic weights",
+        help="Optional checkpoint, hf://..., or r2:<key>; omit for synthetic",
     )
     p_bench.add_argument(
         "--pool", choices=["foveated", "grid"], default="foveated"
@@ -192,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_onnx.add_argument(
         "--checkpoint",
-        help="Optional checkpoint or r2:<key>; omit for synthetic weights",
+        help="Optional checkpoint, hf://..., or r2:<key>; omit for synthetic",
     )
     p_onnx.add_argument(
         "--pool", choices=["foveated", "grid"], default="foveated"
