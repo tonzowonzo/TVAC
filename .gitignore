@@ -225,3 +225,6 @@ __marimo__/
 /data/
 /runs/
 *.out
+
+# Rust build artefacts
+rust/tvac-edge/target/
