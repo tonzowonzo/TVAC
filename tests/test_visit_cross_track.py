@@ -121,9 +121,12 @@ def test_ring_buffer_matches_batch_causal_and_evicts_expired():
         physics_df=phys_all,
         window_sec=300,
         causal=True,
+        blend_alpha=0.60,
     )
 
-    buf = vct.VisitRingBuffer(model, window_sec=300, max_tracks=64)
+    buf = vct.VisitRingBuffer(
+        model, window_sec=300, blend_alpha=0.60, max_tracks=64
+    )
     s1 = buf.step(p1, 1000, physics_df=phys_all.iloc[0:2])
     s2 = buf.step(p2, 1180, physics_df=phys_all.iloc[2:4])
     s3 = buf.step(p3, 2000, physics_df=phys_all.iloc[4:6])

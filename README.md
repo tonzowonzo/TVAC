@@ -25,15 +25,16 @@ Trained on **288,281** Cacophony `.cptv` clips (excluding all test clips) and sc
 across **140 unseen camera units** (`18` classes, untuned Bayes prior `τ = 1.0`). Models omit GPS/geographic priors so
 predictions generalize to unseen cameras and biosecurity incursions.
 
-| Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
+| Model | Context | Params | 18-cls **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **TVAC `v8.3` `v8_L` (`ft3`)** | **+ Cross-Track (70K)** | 304M | 83.7 / **89.4** / **84.6** | **86.5** | **91.6** (+14.7) | **94.1%** | GPU (+0.1 ms) |
-| **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | **9.23M** | 84.2 / 85.2 / **82.8** | **84.7** | **90.0** (+13.1) | **93.4%** | **2.2 ms** MPS / **53 ms** CPU |
-| **TVAC `v8.2` `convnext-atto` ($T=16$)** | **+ Cross-Track (70K)** | **2.19M** | 81.7 / 81.8 / **79.3** | **81.1** | **87.6** (+10.7) | **92.4%** | **0.42 ms** MPS / **9.5 ms** CPU |
-| **TVAC `v8.3` `v8_L` (`ft3`)** | Per-track | 304M | 80.3 / 84.0 / **79.6** | **82.0** | **89.0** (+12.1) | **92.4%** | GPU |
-| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
+| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, default)** | 304M | **84.7** | **86.5** | **92.8** (+15.9) | **94.8%** | GPU (+0.1 ms) |
+| **TVAC `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **80.5** | **81.9** | **91.3** (+14.4) | **94.1%** | **2.2 ms** MPS / **53 ms** CPU |
+| **TVAC `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **77.4** | **78.8** | **89.6** (+12.7) | **93.4%** | **0.42 ms** MPS / **9.5 ms** CPU |
+| TVAC `v8.3` `v8_L` (`ft3`) | Single-clip Cross-Track (70K) | 304M | **84.6** | **86.5** | **91.6** (+14.7) | **94.1%** | GPU (+0.1 ms) |
+| TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | **79.6** | **82.0** | **89.0** (+12.1) | **92.4%** | GPU |
+| Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
-- **Predator Free 2050 predators** (`mustelid` **96.0**, `rodent` **95.6**, `cat` **92.5**, `possum` **90.8**, `hedgehog` **82.9**): **91.6 Macro F1** (+14.7 over Prod), beating Prod on **17 of 18 classes** (`deer` **88.0**, `wallaby` **90.7**, `weka` **53.6**).
+- **Predator Free 2050 predators (default Causal 5-min Visit, `α = 0.60`, past-only, zero GPS):** `mustelid` **97.6**, `rodent` **96.6**, `cat` **92.7**, `possum` **91.9**, `hedgehog` **85.1** (**92.8 Macro F1**, +15.9 over Prod), beating Prod on **17 of 18 classes** (`kiwi` **94.7**, `wallaby` **92.7**, `deer` **77.3**, `weka` **54.1**). Full per-class breakdown and species-switch audit in [docs/v9_visit_context.md](docs/v9_visit_context.md).
 - **Optional standalone auto-tracker (`ThermalCenterNet`, 0.80M / 3.2 MB):** Fallback for raw `.cptv` clips **without** `.txt` track metadata (`96.0%` R@30; `82.4` PF2050 F1 / `88.6%` recall with `convnext-atto` vs `82.9` PF2050 F1 / `89.0%` recall with `.txt` tracks; keep `.txt` boxes when available — full ablation in [docs/results.md](docs/results.md)).
 - **Zero-Python Rust edge runner (`rust/tvac-edge`):** Runs raw `.cptv` → `ThermalCenterNet` → tracker → `convnext-atto` in **360 ms cold-start / 706 ms/clip** (`stride=3`, 4-thread ARM64 CPU) at **~2× lower RAM** than Python (`315 MB` vs `599 MB`).
 
@@ -49,7 +50,7 @@ raw .cptv / .hdf5 (uint16 thermals; auto-endianness bw16 decoder)
   ├─► V-JEPA 2.1 ViT-L teacher (304M, 1,216 foveated tokens)
   ├─► Distilled ConvNeXt 2.5D students: nano (9.2M server) / atto (2.2M Pi)
   ▼
-ClipCrossTrackTransformer (70K, <0.1 ms) ──► Bayes prior dial τ ∈ [0, 1] ──► 18 classes
+CausalVisitTransformer (72K, 5-min past-only, α=0.60, <0.1 ms) ──► Bayes prior dial τ ∈ [0, 1] ──► 18 classes
 ```
 
 ## Quick Start
@@ -63,10 +64,10 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/); auto-selects CUDA →
 git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
 
-# Classify a .cptv (paired with .txt) or LILA .hdf5 clip
+# Classify one or more .cptv (paired with .txt) or LILA .hdf5 clips
+# (Causal 5-min visit context α=0.60 is enabled by default; pass --no-visit-context to disable)
 uv run tvac classify \
-  --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
-  --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors \
+  --checkpoint hf://tonzowonzo/TVAC/teacher_v8_L/model.safetensors \
   clip.cptv --device cpu
 ```
 *No `.txt` metadata?* Pass `--detector runs/v8_3/detector_v8_3/detector.pt` to run the optional `ThermalCenterNet` auto-tracker fallback.
@@ -108,7 +109,7 @@ See [docs/reproduce.md](docs/reproduce.md), [docs/cloud_run.md](docs/cloud_run.m
 | `tvac.detect` | `ThermalCenterNet` (0.80M) detector, constant-velocity multi-object tracker, track metrics |
 | `tvac.features` | 76-feature track motion, heat, and sensor physics token |
 | `tvac.models` | V-JEPA 2.1 teacher, foveated head, ConvNeXt 2.5D students, attention repair, training/export |
-| `tvac.fusion` | `ClipCrossTrackTransformer` (70K), Bayes prior dial `τ`, `clip_pool`, visit smoothing |
+| `tvac.fusion` | `CausalVisitTransformer` (72K, 5-min past-only), `ClipCrossTrackTransformer` (70K), Bayes `τ`, `clip_pool` |
 | `rust/tvac-edge` | Self-contained Rust E2E edge runner (`.cptv` → ONNX Runtime → JSON) |
 | `scripts/` | Training, distillation, evaluation, ONNX export, CPU benchmarking, and cloud orchestration |
 | `docs/` | Project page (`index.html`), browser demo (`demo.html`), full results (`results.md`), guides |

@@ -23,10 +23,16 @@ import numpy as np
 import pandas as pd
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from tvac.fusion import cross_track
 
 N_VISIT_GEO = cross_track.N_GEO + 2  # +rel_visit_min, +log1p(clip_track_count)
+DEFAULT_WINDOW_SEC = 300
+DEFAULT_BLEND_ALPHA = 0.60
+DEFAULT_HF_VISIT_URI = (
+    "hf://tonzowonzo/TVAC/visit_cross_track/model.safetensors"
+)
 _TS_RE = re.compile(r"-(\d{8})-(\d{6})-")
 
 
@@ -304,8 +310,146 @@ def load_visit_cross_track(
     return model.to(device).eval()
 
 
+def blend_visit_probs(
+    probs_visit: np.ndarray,
+    probs_clip0: np.ndarray,
+    alpha: float = DEFAULT_BLEND_ALPHA,
+) -> np.ndarray:
+    """Interpolates visit-level and single-clip probabilities in logit space.
+
+    Args:
+        probs_visit: Causal visit-refined probabilities `(N, C)`.
+        probs_clip0: Single-clip refined probabilities `(N, C)`.
+        alpha: Weight on visit-level log-probs in `[0.0, 1.0]` (default `0.60`).
+
+    Returns:
+        Blended float64 probability matrix `(N, C)`.
+    """
+    if alpha >= 1.0:
+        return np.asarray(probs_visit, dtype=np.float64)
+    if alpha <= 0.0:
+        return np.asarray(probs_clip0, dtype=np.float64)
+    lp_v = np.log(np.clip(probs_visit, 1e-7, 1.0))
+    lp_0 = np.log(np.clip(probs_clip0, 1e-7, 1.0))
+    lg = alpha * lp_v + (1.0 - alpha) * lp_0
+    lg -= lg.max(axis=-1, keepdims=True)
+    exps = np.exp(lg)
+    return exps / np.maximum(exps.sum(axis=-1, keepdims=True), 1e-12)
+
+
+class DynamicCausalVisitONNX(nn.Module):
+    """Pure-PyTorch dynamic-L wrapper for TorchScript/ONNX export.
+
+    Avoids `nn.MultiheadAttention` static-shape Reshape baking by implementing
+    multi-head attention with `-1` reshapes, yielding exact FP32 parity across
+    arbitrary sequence lengths `L >= 1`.
+    """
+
+    def __init__(self, src: CausalVisitTransformer) -> None:
+        """Wraps a trained `CausalVisitTransformer` for dynamic-L export.
+
+        Args:
+            src: Trained `CausalVisitTransformer` on CPU in eval mode.
+        """
+        super().__init__()
+        self.src = src
+        self.d_model = src.d_model
+        self.nhead = src.nhead
+        self.head_dim = src.d_model // src.nhead
+
+    def _mha(
+        self,
+        layer: nn.TransformerEncoderLayer,
+        x: torch.Tensor,
+        attn_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        bsz = x.shape[0]
+        qkv = F.linear(
+            x, layer.self_attn.in_proj_weight, layer.self_attn.in_proj_bias
+        )
+        q, k, v = qkv.chunk(3, dim=-1)
+        q = q.reshape(bsz, -1, self.nhead, self.head_dim).transpose(1, 2)
+        k = k.reshape(bsz, -1, self.nhead, self.head_dim).transpose(1, 2)
+        v = v.reshape(bsz, -1, self.nhead, self.head_dim).transpose(1, 2)
+        scale = float(self.head_dim) ** -0.5
+        scores = torch.matmul(q, k.transpose(-2, -1)) * scale
+        scores = scores + attn_mask.unsqueeze(1)
+        weights = torch.softmax(scores, dim=-1)
+        out = (
+            torch.matmul(weights, v)
+            .transpose(1, 2)
+            .reshape(bsz, -1, self.d_model)
+        )
+        return F.linear(
+            out, layer.self_attn.out_proj.weight, layer.self_attn.out_proj.bias
+        )
+
+    def forward(
+        self,
+        logp: torch.Tensor,
+        geo: torch.Tensor,
+        attn_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """Runs dynamic-L causal visit inference for ONNX Runtime.
+
+        Args:
+            logp: Zero-mean log-probabilities `(B, L, n_classes)`.
+            geo: Visit geometry/temporal features `(B, L, n_geo)`.
+            attn_mask: Additive causal mask `(B, L, L)` (`0.0` or `-1e9`).
+
+        Returns:
+            Refined logits `(B, L, n_classes)`.
+        """
+        h = self.src.in_proj(torch.cat([logp, geo], dim=-1))
+        for layer in self.src.enc.layers:
+            assert isinstance(layer, nn.TransformerEncoderLayer)
+            h = h + self._mha(layer, layer.norm1(h), attn_mask)
+            h2 = layer.norm2(h)
+            h = h + layer.linear2(F.gelu(layer.linear1(h2)))
+        return logp + self.src.out_proj(h)
+
+
+def export_visit_onnx(
+    model: CausalVisitTransformer,
+    out_path: str | os.PathLike[str],
+    opset_version: int = 17,
+) -> pathlib.Path:
+    """Exports `CausalVisitTransformer` to a dynamic-L ONNX model.
+
+    Args:
+        model: Trained `CausalVisitTransformer`.
+        out_path: Destination `.onnx` file path.
+        opset_version: ONNX opset version (default 17).
+
+    Returns:
+        Path to the written ONNX file.
+    """
+    dst = pathlib.Path(out_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    wrapper = DynamicCausalVisitONNX(model.cpu().eval()).eval()
+    dummy_lp = torch.zeros(1, 5, model.n_classes, dtype=torch.float32)
+    dummy_geo = torch.zeros(1, 5, model.n_geo, dtype=torch.float32)
+    dummy_am = torch.zeros(1, 5, 5, dtype=torch.float32)
+    torch.onnx.export(
+        wrapper,
+        (dummy_lp, dummy_geo, dummy_am),
+        str(dst),
+        input_names=["logp", "geo", "attn_mask"],
+        output_names=["logits"],
+        dynamic_axes={
+            "logp": {0: "B", 1: "L"},
+            "geo": {0: "B", 1: "L"},
+            "attn_mask": {0: "B", 1: "L", 2: "L"},
+            "logits": {0: "B", 1: "L"},
+        },
+        opset_version=opset_version,
+        dynamo=False,
+    )
+    return dst
+
+
 @torch.no_grad()
-def apply_visit_cross_track(
+def _run_visit_pass(
     probs: np.ndarray,
     devices: np.ndarray,
     clips: np.ndarray,
@@ -313,28 +457,12 @@ def apply_visit_cross_track(
     model: CausalVisitTransformer,
     *,
     physics_df: pd.DataFrame | None = None,
-    window_sec: int = 300,
+    window_sec: int = DEFAULT_WINDOW_SEC,
     causal: bool = True,
     max_seq_len: int = 64,
     batch_size: int = 256,
 ) -> np.ndarray:
-    """Applies visit-level cross-clip attention chronologically per camera.
-
-    Args:
-        probs: Per-track class probabilities `(N, C)` (before prior scaling).
-        devices: Camera/device identifier per track `(N,)`.
-        clips: Clip ID per track `(N,)`.
-        timestamps: Clip UNIX timestamps in seconds `(N,)`.
-        model: Eval-mode `CausalVisitTransformer`.
-        physics_df: Optional physics DataFrame aligned with `probs`.
-        window_sec: Visit grouping gap in seconds (`300` = 5 min default).
-        causal: If `True`, enforces strict past-only block-causal attention.
-        max_seq_len: Maximum tracks per attention chunk.
-        batch_size: Number of visit chunks per forward pass.
-
-    Returns:
-        Refined probability matrix `(N, C)` as float64.
-    """
+    """Single-pass visit or single-clip inference helper."""
     out_p = np.asarray(probs, dtype=np.float64).copy()
     if len(out_p) == 0:
         return out_p
@@ -373,13 +501,12 @@ def apply_visit_cross_track(
         am = None
         if causal and window_sec > 0:
             am = torch.from_numpy(build_causal_mask(ts_b, cl_b, pad_b)).to(dev)
+        pad_t = None if am is not None else torch.from_numpy(pad_b).to(dev)
         logits_out = (
             model(
                 torch.from_numpy(lp_b).to(dev),
                 torch.from_numpy(g_b).to(dev),
-                pad_mask=None
-                if am is not None
-                else torch.from_numpy(pad_b).to(dev),
+                pad_mask=pad_t,
                 attn_mask=am,
             )
             .cpu()
@@ -393,6 +520,85 @@ def apply_visit_cross_track(
             e = np.exp(z)
             out_p[g] = e / np.maximum(e.sum(axis=-1, keepdims=True), 1e-12)
     return out_p
+
+
+@torch.no_grad()
+def apply_visit_cross_track(
+    probs: np.ndarray,
+    devices: np.ndarray,
+    clips: np.ndarray,
+    timestamps: np.ndarray,
+    model: CausalVisitTransformer,
+    *,
+    physics_df: pd.DataFrame | None = None,
+    window_sec: int = DEFAULT_WINDOW_SEC,
+    causal: bool = True,
+    blend_alpha: float = DEFAULT_BLEND_ALPHA,
+    max_seq_len: int = 64,
+    batch_size: int = 256,
+) -> np.ndarray:
+    """Applies causal visit-level cross-clip attention chronologically.
+
+    When `0 < blend_alpha < 1` and `window_sec > 0`, interpolates visit-level
+    and single-clip (`window_sec=0`) logits (`alpha * visit + (1-alpha) * clip`)
+    to retain ~90% of the PF2050 F1 gain while protecting species-switch clips.
+
+    Args:
+        probs: Per-track class probabilities `(N, C)` (before prior scaling).
+        devices: Camera/device identifier per track `(N,)`.
+        clips: Clip ID per track `(N,)`.
+        timestamps: Clip UNIX timestamps in seconds `(N,)`.
+        model: Eval-mode `CausalVisitTransformer`.
+        physics_df: Optional physics DataFrame aligned with `probs`.
+        window_sec: Visit grouping gap in seconds (`300` = 5 min default).
+        causal: If `True`, enforces strict past-only block-causal attention.
+        blend_alpha: Logit interpolation weight on visit context (default 0.60).
+        max_seq_len: Maximum tracks per attention chunk.
+        batch_size: Number of visit chunks per forward pass.
+
+    Returns:
+        Refined probability matrix `(N, C)` as float64.
+    """
+    if window_sec <= 0 or blend_alpha <= 0.0:
+        return _run_visit_pass(
+            probs,
+            devices,
+            clips,
+            timestamps,
+            model,
+            physics_df=physics_df,
+            window_sec=0,
+            causal=False,
+            max_seq_len=max_seq_len,
+            batch_size=batch_size,
+        )
+    p_visit = _run_visit_pass(
+        probs,
+        devices,
+        clips,
+        timestamps,
+        model,
+        physics_df=physics_df,
+        window_sec=window_sec,
+        causal=causal,
+        max_seq_len=max_seq_len,
+        batch_size=batch_size,
+    )
+    if blend_alpha >= 1.0:
+        return p_visit
+    p_clip0 = _run_visit_pass(
+        probs,
+        devices,
+        clips,
+        timestamps,
+        model,
+        physics_df=physics_df,
+        window_sec=0,
+        causal=False,
+        max_seq_len=max_seq_len,
+        batch_size=batch_size,
+    )
+    return blend_visit_probs(p_visit, p_clip0, alpha=blend_alpha)
 
 
 @dataclasses.dataclass
@@ -418,7 +624,8 @@ class VisitRingBuffer:
         self,
         model: CausalVisitTransformer,
         *,
-        window_sec: int = 300,
+        window_sec: int = DEFAULT_WINDOW_SEC,
+        blend_alpha: float = DEFAULT_BLEND_ALPHA,
         max_tracks: int = 64,
     ) -> None:
         """Initializes an empty rolling visit buffer for one camera stream.
@@ -426,10 +633,12 @@ class VisitRingBuffer:
         Args:
             model: Eval-mode `CausalVisitTransformer`.
             window_sec: Rolling retention window in seconds (`300` = 5 min).
+            blend_alpha: Logit weight on visit context vs single-clip (`0.60`).
             max_tracks: Hard cap on buffered + current tracks per forward pass.
         """
         self.model = model.eval()
         self.window_sec = int(window_sec)
+        self.blend_alpha = float(blend_alpha)
         self.max_tracks = int(max_tracks)
         self._clips: collections.deque[_BufferedClip] = collections.deque()
         self._visit_start_ts: int | None = None
@@ -542,4 +751,24 @@ class VisitRingBuffer:
         )
         logits -= logits.max(axis=-1, keepdims=True)
         exps = np.exp(logits)
-        return exps / np.maximum(exps.sum(axis=-1, keepdims=True), 1e-12)
+        p_visit = exps / np.maximum(exps.sum(axis=-1, keepdims=True), 1e-12)
+        if len(self._clips) <= 1 or self.blend_alpha >= 1.0:
+            return p_visit
+
+        # Single-clip pass for logit interpolation (rel_min = 0.0).
+        g_cur = np.zeros((n_cur, N_VISIT_GEO), dtype=np.float32)
+        g_cur[:, : cross_track.N_GEO] = geo_base_cur
+        g_cur[:, 9] = clip_cnt_feat
+        logits0 = (
+            self.model(
+                torch.from_numpy(logp_cur[None, :, :]).to(dev),
+                torch.from_numpy(g_cur[None, :, :]).to(dev),
+            )[0]
+            .cpu()
+            .numpy()
+            .astype(np.float64)
+        )
+        logits0 -= logits0.max(axis=-1, keepdims=True)
+        exps0 = np.exp(logits0)
+        p_clip0 = exps0 / np.maximum(exps0.sum(axis=-1, keepdims=True), 1e-12)
+        return blend_visit_probs(p_visit, p_clip0, alpha=self.blend_alpha)

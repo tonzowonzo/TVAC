@@ -11,6 +11,7 @@ import torch
 from tvac import device as device_lib
 from tvac.data import cptv
 from tvac.features import physics
+from tvac.fusion import visit_cross_track
 from tvac.models import augment
 from tvac.models import classify as classify_lib
 from tvac.models import export as export_lib
@@ -18,8 +19,28 @@ from tvac.models import export as export_lib
 
 def _cmd_classify(args: argparse.Namespace) -> None:
     model = classify_lib.load_model(args.checkpoint, device=args.device)
+    visit_buf: visit_cross_track.VisitRingBuffer | None = None
+    use_visit = (
+        not args.no_visit_context
+        and args.cross_track is None
+        and args.visit_cross_track is not None
+        and len(model.class_names) == 19
+    )
+    if use_visit:
+        vt_path = classify_lib.resolve_checkpoint(args.visit_cross_track)
+        vt_model = visit_cross_track.load_visit_cross_track(
+            vt_path, device="cpu"
+        )
+        visit_buf = visit_cross_track.VisitRingBuffer(
+            vt_model,
+            window_sec=args.visit_window,
+            blend_alpha=args.visit_alpha,
+        )
     all_rows = []
-    for path in args.clips:
+    ts_arr = visit_cross_track.parse_clip_timestamps(
+        [str(p) for p in args.clips]
+    )
+    for path, clip_ts in zip(args.clips, ts_arr, strict=True):
         clip = cptv.read_clip_any(path)
         rows = classify_lib.classify_clip(
             clip,
@@ -27,6 +48,8 @@ def _cmd_classify(args: argparse.Namespace) -> None:
             min_window=args.min_window,
             scores_path=args.scores,
             cross_track_checkpoint=args.cross_track,
+            visit_buffer=visit_buf,
+            clip_timestamp=int(clip_ts),
             detector_checkpoint=args.detector,
             top_k=args.top_k,
         )
@@ -157,9 +180,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional <phase>_scores.json for clip pooling",
     )
     p_cls.add_argument(
+        "--visit-cross-track",
+        default=visit_cross_track.DEFAULT_HF_VISIT_URI,
+        help="CausalVisitTransformer (.pt/.safetensors or hf://; default on)",
+    )
+    p_cls.add_argument(
+        "--visit-window",
+        type=int,
+        default=visit_cross_track.DEFAULT_WINDOW_SEC,
+        help="Rolling past-only visit window in seconds (default: 300)",
+    )
+    p_cls.add_argument(
+        "--visit-alpha",
+        type=float,
+        default=visit_cross_track.DEFAULT_BLEND_ALPHA,
+        help="Logit blend weight on visit vs single-clip (default: 0.6)",
+    )
+    p_cls.add_argument(
+        "--no-visit-context",
+        action="store_true",
+        help="Disable default 5-min causal visit context",
+    )
+    p_cls.add_argument(
         "--cross-track",
         default=None,
-        help="Optional ClipCrossTrackTransformer (.pt/.safetensors or hf://)",
+        help="Optional legacy ClipCrossTrackTransformer (.pt/.safetensors/hf)",
     )
     p_cls.add_argument(
         "--detector",

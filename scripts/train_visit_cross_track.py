@@ -118,8 +118,14 @@ def main() -> None:
     ap.add_argument(
         "--switch-splice-prob",
         type=float,
-        default=0.15,
+        default=0.0,
         help="Probability of splicing a random different-species visit.",
+    )
+    ap.add_argument(
+        "--export-onnx",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Also export dynamic-L model.onnx for ONNX Runtime / Rust edge.",
     )
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--batch-size", type=int, default=256)
@@ -288,7 +294,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     state_cpu = {k: v.detach().cpu() for k, v in model.state_dict().items()}
     pt_path = args.out / "visit_cross_track.pt"
-    st_path = args.out / "visit_cross_track.safetensors"
+    st_path = args.out / "model.safetensors"
     torch.save(
         {
             "state_dict": state_cpu,
@@ -299,11 +305,15 @@ def main() -> None:
             "n_layers": model.n_layers,
             "window_sec": args.window_sec,
             "causal": args.causal,
+            "blend_alpha": vct.DEFAULT_BLEND_ALPHA,
             "switch_splice_prob": args.switch_splice_prob,
         },
         pt_path,
     )
     save_file(state_cpu, str(st_path))
+    if args.export_onnx:
+        onnx_path = vct.export_visit_onnx(model, args.out / "model.onnx")
+        print(f"Exported dynamic-L ONNX -> {onnx_path}", flush=True)
     print(
         f"Saved {pt_path} & {st_path} in {time.perf_counter() - t0:.1f}s",
         flush=True,
