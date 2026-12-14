@@ -98,7 +98,7 @@ cd rust/tvac-edge && cargo build --release
 ```bash
 make lint typecheck test   # fast unit tests, no dataset required
 ```
-See [docs/reproduce.md](docs/reproduce.md), [docs/cloud_run.md](docs/cloud_run.md), and [docs/v8_3_plan.md](docs/v8_3_plan.md) for dataset setup and GPU pod workflows.
+See [docs/reproduce.md](docs/reproduce.md), [docs/cloud_run.md](docs/cloud_run.md), and [docs/v8_plan.md](docs/v8_plan.md) for dataset setup and GPU pod workflows.
 
 ## Layout
 

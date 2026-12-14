@@ -4,21 +4,25 @@
 radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
 (New Zealand wildlife monitoring cameras, FLIR Lepton 3 & 3.5 at 160×120 px, ~9 fps).
 
-## Model Family (TVAC v8)
+## Model Family (TVAC v8.3)
 
-- **Teacher (`v8_L`, 304M params):** Meta V-JEPA 2.1 ViT-L (all 24 transformer
-  blocks + patch stem fine-tuned with layer-wise LR decay 0.85, `--keep-tokens 0.5`
-  in `ft1` and `0.95` in `ft2`), 1,216-token foveated attentive head (`--pool foveated`),
-  and a **76-feature zero-leakage physics token** (`tvac.features.physics.V8_TOKEN_COLUMNS`).
-- **Edge / Raspberry Pi Student (`v8` `convnext-atto`, 2.12M params, 8.6 MB ONNX FP32 / 2.4 MB INT8):**
-  Pretrained `convnext_atto` backbone over $T=16$ frames + 76-feature physics token,
-  semi-supervised distilled from cached `v8_L` soft logits over **573,726** training
-  tracks (`403,051` labelled + `170,675` unlabelled). Runs at **0.42 ms/track** (MPS
-  batched) and **9.5 ms/track** on 4-thread CPU via ONNX Runtime (**105 tracks/s**).
-- **Server Student (`v8.1` `convnext-nano`, 9.16M params, $T=32$, ~35 MB ONNX FP32 / 10 MB INT8):**
-  Pretrained `convnext_nano` backbone over $T=32$ frames + 76-feature physics token,
-  distilled from 100%-clean `v8_L` soft logits. Runs at **2.15 ms/track** (MPS batched,
-  464 tracks/s) and **52.8 ms/track** on 4-thread CPU via ONNX Runtime (18.9 tracks/s).
+- **Teacher (`v8.3` `v8_L`, 304M params):** Meta V-JEPA 2.1 ViT-L (all 24 transformer
+  blocks + patch stem fine-tuned with layer-wise LR decay 0.85, polished in `ft3` on
+  100%-clean `bw16` crops + 8,331 mined rare unlabelled tracks), 1,216-token foveated
+  attentive head (`--pool foveated`), and a **76-feature location-agnostic physics token**
+  (`tvac.features.physics.V8_TOKEN_COLUMNS`).
+- **Clip-Level Cross-Track Attention (`v8.2`, 70.1K params, 276 KB, `< 0.1 ms`):**
+  Shared 2-layer residual Transformer (`tvac.fusion.cross_track`) over per-track log-probs
+  and 8 clip-relative geometry/time/entropy features (zero site features).
+- **Server Student (`v8.2` `convnext-nano`, 9.23M params, $T=32$, ~35 MB ONNX FP32 / 10 MB INT8):**
+  Pretrained `convnext_nano` backbone + 76-feature physics token + Cross-Track. Runs at
+  **2.15 ms/track** (MPS batched, 464 tracks/s) and **52.8 ms/track** on 4-thread CPU.
+- **Edge / Raspberry Pi Student (`v8.2` `convnext-atto`, 2.19M params, 8.6 MB ONNX FP32 / 2.4 MB INT8):**
+  Pretrained `convnext_atto` backbone ($T=16$) + 76-feature physics token + Cross-Track.
+  Runs at **0.42 ms/track** (MPS batched) and **9.5 ms/track** on 4-thread CPU (**105 tracks/s**).
+- **Optional Auto-Tracker Fallback (`v8.3` `ThermalCenterNet`, 0.80M params, 3.2 MB):**
+  Stride-4 radiometric thermal detector (`tvac.detect`) for raw `.cptv` clips without `.txt`
+  track metadata (use `.txt` tracks by default when available).
 - **Inputs:** 32-frame 3-channel 48×48 px track tubes (`--inputs v3`, `--min-window 32`)
   decoded directly from raw `.cptv` / HDF5 frames (fixed-scale ΔT, per-track stretched
   ΔT, and warmth above clip background). GPS coordinates (`lat/lng`), `month`,
@@ -44,19 +48,12 @@ smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|
-| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 / **88.8** / **84.0** | **85.8** | **91.3** | **94.1%** |
-| **TVAC `v8.2` `v8_L` (`ft2`)** | **+ Cross-Track (70K)** | 304M | **84.4** / 87.2 / **83.7** | **85.8** | **91.3** | **94.0%** |
+| **TVAC `v8.3` `v8_L` (`ft3`)** | **+ Cross-Track (70K)** | 304M | 83.7 / **89.4** / **84.6** | **86.5** | **91.6** | **94.1%** |
 | **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | 9.23M | 84.2 / 85.2 / **82.8** | **84.7** | **90.0** | **93.4%** |
 | **TVAC `v8.2` `convnext-atto` ($T=16$)** | **+ Cross-Track (70K)** | 2.19M | 81.7 / 81.8 / **79.3** | **81.1** | **87.6** | **92.4%** |
-| **TVAC `v8_L` (`ft2`)** | Per-track | 304M | 81.2 / 81.2 / **78.0** | **80.7** | **88.8** | **92.3%** |
-| **TVAC `v8_L` (`ft2`)** | **+ `clip_pool`** | 304M | 81.1 / **84.2** / **80.0** | **81.6** | **90.8** | **93.3%** |
-| **TVAC `v8_L` + 0.35·`nano`** | **+ `clip_pool`** | 313M | **83.7** / 83.7 / **81.0** | **82.6** | **91.2** | **93.7%** |
-| **TVAC `v8.1` `convnext-nano` ($T=32$)** | Per-track | 9.16M | 80.3 / 78.1 / **76.2** | **78.0** | **86.5** | **91.6%** |
-| **TVAC `v8.1` `convnext-nano` ($T=32$)** | **+ `clip_pool`** | 9.16M | 81.6 / 81.1 / **77.9** | **79.3** | **88.8** | **92.6%** |
-| **TVAC `v8.1` `convnext-atto` ($T=16$, 403k)** | Per-track | 2.12M | 77.6 / 76.5 / **74.3** | **76.7** | **84.1** | **90.5%** |
-| **TVAC `v8.1` `convnext-atto` ($T=16$, 403k)** | **+ `clip_pool`** | 2.12M | 79.2 / 79.4 / **76.7** | **78.1** | **86.7** | **91.7%** |
-| **TVAC `v8.1` `convnext-atto` ($T=16$, 573k)** | Per-track | 2.12M | 76.4 / 76.2 / **73.6** | **75.6** | **84.4** | **90.7%** |
-| **TVAC `v8.1` `convnext-atto` ($T=16$, 573k)** | **+ `clip_pool`** | 2.12M | 77.1 / 79.7 / **75.7** | **76.9** | **86.9** | **91.9%** |
+| **TVAC `v8.3` `v8_L` (`ft3`)** | Per-track | 304M | 80.3 / 84.0 / **79.6** | **82.0** | **89.0** | **92.4%** |
+| TVAC `v8.1` `convnext-nano` ($T=32$) | Per-track | 9.16M | 80.3 / 78.1 / 76.2 | 78.0 | 86.5 | 91.6% |
+| TVAC `v8.1` `convnext-atto` ($T=16$) | Per-track | 2.12M | 77.6 / 76.5 / 74.3 | 76.7 | 84.1 | 90.5% |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 
 ### TVAC v7 on LILA Held-Out Half (15,034 Tracks / 14,739 Non-Insect, 16 Classes)
@@ -77,8 +74,9 @@ Single-seed `v7_s0` (`ft2`, ViT-B 86M), dev-tuned clip/visit post-processing:
 - **Out of scope:** Uncalibrated RGB/IR cameras, non-NZ fauna outside the 19 trained
   classes, or safety-critical human detection without human review.
 - **Known failure modes:**
-  - **`deer` (363 train tracks, 24 test tracks):** Rarest class; frequently confused
-    with `sheep` (12/24 test deer called `sheep`).
+  - **`deer` (24 official test tracks, single camera):** Rare class; `v8.3 ft3` +
+    Cross-Track lifts `deer` to 91.7% recall / 88.0 F1 (0% sheep confusion), though
+    sample size on the official split remains small.
   - **`penguin` single-site label noise (`site 2014`):** `v8_L` achieves 96.2%
     recall (50/52), but 286 of 292 false-positive penguin calls come from a single
     camera (`site 2014`) where penguin-shaped coastal birds are tagged generically

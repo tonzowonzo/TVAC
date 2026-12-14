@@ -104,5 +104,5 @@ scripts/r2_sync.sh pull-runs runs
    scripts/r2_sync.sh pull-data cacophony-new data/new_cacophony
    ```
 3. Once the reader and camera-disjoint `new-{train,dev,test}` split files from
-   [new_data_plan.md](new_data_plan.md) are in place, re-run `run_cloud_v7.sh`
+   new data drops are in place, re-run `run_cloud_v7.sh`
    on the combined dataset.
