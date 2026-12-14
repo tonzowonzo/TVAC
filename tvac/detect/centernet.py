@@ -203,6 +203,13 @@ def centernet_loss(
     pos_mask: torch.Tensor,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Modified focal loss for heatmap + L1 loss for box size and offset."""
+    hm_logits = hm_logits.float()
+    wh_pred = wh_pred.float()
+    off_pred = off_pred.float()
+    hm_gt = hm_gt.float()
+    wh_gt = wh_gt.float()
+    off_gt = off_gt.float()
+    pos_mask = pos_mask.float()
     p = torch.sigmoid(hm_logits).clamp(1e-4, 1.0 - 1e-4)
     pos = (hm_gt >= 0.999).float()
     neg = (hm_gt < 0.999).float()

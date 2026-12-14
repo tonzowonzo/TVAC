@@ -97,6 +97,8 @@ def main() -> None:
 
     torch.manual_seed(args.seed)
     test_df = pd.read_parquet(args.test_tracks)
+    if "test" in test_df.columns:
+        test_df = test_df[test_df["test"]]
     test_clips = set(test_df["clip"].astype(int))
     test_devices = set(test_df["device"].dropna().astype(str))
 
@@ -129,13 +131,22 @@ def main() -> None:
         for p in train_paths
     ]
     with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
-        for res in ex.map(_extract_clip, jobs, chunksize=64):
+        for i_clip, res in enumerate(
+            ex.map(_extract_clip, jobs, chunksize=64), 1
+        ):
             for x, hm, wh, off, mask in res:
                 xs.append(x)
                 hms.append(hm)
                 whs.append(wh)
                 offs.append(off)
                 masks.append(mask)
+            if i_clip % 20000 == 0 or i_clip == len(jobs):
+                dt = time.perf_counter() - t0
+                print(
+                    f"  extracted {i_clip}/{len(jobs)} clips "
+                    f"({len(xs)} frames, {i_clip / dt:.0f} clips/s, {dt:.0f}s)",
+                    flush=True,
+                )
 
     x_all = torch.from_numpy(np.stack(xs))
     hm_all = torch.from_numpy(np.stack(hms))
@@ -154,18 +165,26 @@ def main() -> None:
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     use_bf16 = dev == "cuda"
 
+    ds = torch.utils.data.TensorDataset(x_all, hm_all, wh_all, off_all, msk_all)
+    loader = torch.utils.data.DataLoader(
+        ds,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=min(8, args.workers),
+        pin_memory=use_bf16,
+        drop_last=False,
+    )
+
     t_train = time.perf_counter()
     for ep in range(1, args.epochs + 1):
         model.train()
-        perm = torch.randperm(len(x_all))
         tot_loss, nb = 0.0, 0
-        for i in range(0, len(x_all), args.batch_size):
-            idx = perm[i : i + args.batch_size]
-            xb = x_all[idx].to(dev, non_blocking=True)
-            hmb = hm_all[idx].to(dev, non_blocking=True)
-            whb = wh_all[idx].to(dev, non_blocking=True)
-            offb = off_all[idx].to(dev, non_blocking=True)
-            mskb = msk_all[idx].to(dev, non_blocking=True)
+        for xb, hmb, whb, offb, mskb in loader:
+            xb = xb.to(dev, non_blocking=True)
+            hmb = hmb.to(dev, non_blocking=True)
+            whb = whb.to(dev, non_blocking=True)
+            offb = offb.to(dev, non_blocking=True)
+            mskb = mskb.to(dev, non_blocking=True)
             if torch.rand(1).item() < 0.5:
                 xb = torch.flip(xb, dims=[-1])
                 hmb = torch.flip(hmb, dims=[-1])
@@ -180,20 +199,20 @@ def main() -> None:
                 enabled=use_bf16,
             ):
                 phm, pwh, poff = model(xb)
-                loss, _ = centernet.centernet_loss(
-                    phm, pwh, poff, hmb, whb, offb, mskb
-                )
+            loss, _ = centernet.centernet_loss(
+                phm.float(), pwh.float(), poff.float(), hmb, whb, offb, mskb
+            )
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             opt.step()
             tot_loss += float(loss.item())
             nb += 1
         sched.step()
-        if ep in (1, 5, 10, args.epochs):
-            print(
-                f"  ep {ep:2d}/{args.epochs} | loss={tot_loss / nb:.4f} | "
-                f"elapsed={time.perf_counter() - t_train:.1f}s",
-                flush=True,
-            )
+        print(
+            f"  ep {ep:2d}/{args.epochs} | loss={tot_loss / nb:.4f} | "
+            f"elapsed={time.perf_counter() - t_train:.1f}s",
+            flush=True,
+        )
 
     args.out.mkdir(parents=True, exist_ok=True)
     model_cpu = model.to("cpu").eval()
