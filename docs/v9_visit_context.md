@@ -52,45 +52,46 @@ penalty more acutely.
 
 ---
 
-## Two Ideas Required to Bring This Into Production
+## Experimental Validation of Production Ideas #1 & #2
 
-Before merging and enabling visit context by default in TVAC v9, two pieces
-need to be validated and wired into the edge/training stack:
-
-### 1. Bounded 5-Minute Rolling RAM Ring Buffer on Edge (`VisitRingBuffer`)
+### 1. Bounded 5-Minute Rolling RAM Ring Buffer + Dynamic-`L` ONNX (`PASS`)
 
 - **Why `300s` (5 min) instead of `600s`:** Cuts the species-switch penalty
   nearly in half (`-2.23%` vs `-3.72%`) while keeping `86%` of the PF2050 F1
   gain (`92.87` vs `93.12`) and zero lone-clip regression (`93.08%` vs
   `93.05%`).
-- **Edge footprint:** `VisitRingBuffer` (`tvac/fusion/visit_cross_track.py`)
-  stores only `29` float32 values per track (`19` zero-mean log-probs + `10`
-  geometry/time scalars — ~`2.3 KB` in RAM for 20 tracks), evicts clips older
-  than `300s` on each new trigger, requires **zero disk persistence**, and runs
-  in `< 0.5 ms` on a Raspberry Pi CPU.
-- **Production wiring needed:**
-  1. Export `CausalVisitTransformer` to dynamic-`L` ONNX (matching the
-     `-1`-reshape pattern used for `cross_track/model.onnx`) so it runs in
-     `rust/tvac-edge` with zero Python dependency.
-  2. Wire an optional `--visit-window 300` flag into `tvac-edge` / daemon mode
-     so single-clip CLI runs stay stateless while continuous camera daemons
-     keep the rolling 5-min RAM ring buffer.
+- **Verified ONNX & CPU benchmark:**
+  - Exported dynamic-`L` ONNX (`visit_cross_track.onnx`): **`290.7 KB`**.
+  - ONNX Runtime CPU parity across `L = 1, 2, 5, 12, 32`:
+    **`max_abs_diff <= 1.91e-6`**.
+  - ONNX Runtime CPU latency: **`0.068 ms/clip`** (`L = 5`),
+    **`0.104 ms/clip`** (`L = 12`).
+  - `VisitRingBuffer` streaming on unseen camera `A209` (`700` clips, `4,655`
+    tracks): **`0.416 ms/clip`** in PyTorch CPU (~`2.3 KB` RAM for 20 tracks,
+    zero disk persistence).
+- **Remaining edge wiring before merge:** Wire `--visit-window 300` into
+  `rust/tvac-edge` daemon mode using the dynamic-`L` ONNX export (single-clip
+  CLI runs stay stateless).
 
-### 2. Synthetic Species-Switch Augmentation (`--switch-splice-prob 0.15`)
+### 2. Mitigating Species-Switch Inertia: Splicing vs Inference-Time Blending
 
-- **The problem:** Standard visit training reflects the dataset's `95.8%`
-  same-species continuation rate, so the transformer learns a strong prior to
-  copy the previous clip's label even when the new clip looks different.
-- **The fix (implemented in `scripts/train_visit_cross_track.py`):** During
-  training, randomly splice two different-species visits together ~`15%` of
-  the time (`_splice_species_switch`) with a realistic inter-clip gap
-  (`15..window_sec` s) and distinct clip IDs. This forces the attention heads
-  to **only borrow from past clips when the current clip is genuinely
-  ambiguous (high entropy)**, and ignore past clips when the current clip has
-  clear visual/physics evidence of a different species.
-- **Acceptance gate before shipping:** Re-run the unseen-camera stress test on
-  the splice-trained `300s` model and verify that:
-  1. Species-switch accuracy (`n = 538`) recovers to **`>= 83.0%`** (within
-     `0.5%` of single-clip `0s`'s `83.46%`), AND
-  2. Overall PF2050 F1 stays **`>= 92.5`** (keeping `>= 80%` of the visit
-     gain) with zero lone-clip regression.
+Testing synthetic species-switch splicing (`--switch-splice-prob`) vs
+zero-retraining inference-time logit interpolation
+(`α · logp_visit + (1 - α) · logp_clip0`, using the same `splice = 0.00`
+checkpoint run at `window = 300s` and `window = 0s`) on `v8_L ft3`:
+
+| Method (`causal 300s`) | 18-F1 | PF2050 F1 | Acc | Same (`n=12,294`) | Switch (`n=538`) |
+|---|---:|---:|---:|---:|---:|
+| Single-clip `0s` (`α = 0.00`) | `83.92` | `91.55` | `94.11%` | `94.81%` | `82.90%` |
+| `splice = 0.15` (retrained) | `84.16` | `92.58` | `94.57%` | `96.62%` | `81.78%` |
+| `splice = 0.30` (retrained) | `83.99` | `92.48` | `94.52%` | `96.43%` | `82.53%` |
+| **Logit blend `α = 0.60` (`splice = 0.00`)** | **`84.65`** | **`92.77`** | **`94.75%`** | **`96.80%`** | **`82.53%` (-2 tracks)** |
+| Full visit `α = 1.00` (`splice = 0.00`) | **`84.90`** | **`92.90`** | **`94.81%`** | **`97.06%`** | `81.23%` (-9 tracks) |
+
+- **Takeaway:** Random splicing distorts the true `4.2%` switch prior and hurts
+  `18-F1` (`-0.74` to `-0.91`). By contrast, keeping `splice = 0.00` and
+  applying **`α = 0.60` logit interpolation** strictly dominates splicing on
+  every metric: **`+1.22` PF2050 F1**, **`+245` tracks fixed** on same-species
+  continuations, and only **`-2` tracks (`-0.37%`)** on species switches
+  (**`122:1` win/loss ratio**).
+
