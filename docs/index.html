@@ -562,7 +562,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <button class="pill" data-cm="atto">convnext-atto Pi (2.12M)</button>
   </div>
   <figure>
-    <img id="cmImg" src="assets/v8_L_cm18.png?v=4" alt="TVAC v8.3 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
+    <img id="cmImg" src="assets/v8_L_cm18.png?v=5" alt="TVAC v8.3 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
     <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8.3 v8_L</code> (<code>ft3</code> + Cross-Track 70K, <code>τ = 1.0</code>, 38,308 tracks across 140 unseen camera units — 84.6 F1 / 94.1% Acc). Full comparison with <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
   </figure>
 
@@ -722,7 +722,7 @@ document.getElementById("tauSlider").addEventListener("input", e => renderTau(Nu
 
 const CM_META = {
   v8_L: {
-    src: "assets/v8_L_cm18.png?v=4",
+    src: "assets/v8_L_cm18.png?v=5",
     cap: 'Row-normalized 18-class confusion matrix for <code>v8.3 v8_L</code> (304M ViT-L <code>ft3</code> + Cross-Track 70K, <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras — 84.6 F1 / 94.1% Acc).'
   },
   nano: {
