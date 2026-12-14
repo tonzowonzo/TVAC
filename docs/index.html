@@ -160,13 +160,13 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 <body>
 <main>
   <div class="topbar">
-    <span class="badge"><span class="dot"></span> TVAC v8 · 288,281 Clips · 38,308 Test Tracks</span>
+    <span class="badge"><span class="dot"></span> TVAC v8.3 · 288,281 Clips · 38,308 Test Tracks</span>
     <button class="theme-btn" id="themeBtn" type="button">Toggle theme</button>
   </div>
 
   <h1>TVAC: Thermal Video Animal Classifier</h1>
   <p class="lede">
-    Radiometric 3-channel thermal video tubes, a 76-feature zero-leakage physics token, and a fine-tuned V-JEPA 2.1 ViT-L teacher distilled over 573,726 labelled &amp; unlabelled tracks into Raspberry Pi and server models — open-source for New Zealand's <em>Predator Free 2050</em>.
+    Radiometric thermal video species classification and standalone multi-animal tracking — a fine-tuned V-JEPA 2.1 ViT-L teacher distilled into Raspberry Pi, server, and zero-Python Rust edge models for New Zealand's <em>Predator Free 2050</em>.
   </p>
   <div class="links">
     <a href="demo.html">Live in-browser demo</a>
@@ -181,29 +181,29 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="tiles">
     <div class="tile highlight">
-      <div class="big">91.3<span class="delta">+14.4 F1</span></div>
-      <div class="what">Predator Free 2050 Predators (v8.2 + Cross-Track)</div>
-      <div class="vs">88.8 per-track · 84.0 18-cls F1 / 94.1% Acc w/ v8_L+nano (14,181 tracks vs 76.9 baseline)</div>
+      <div class="big">91.6<span class="delta">+14.7 F1</span></div>
+      <div class="what">Predator Free 2050 Predators (v8.3 + Cross-Track)</div>
+      <div class="vs">84.6 18-cls F1 · 86.5 16-cls F1 · 94.1% Acc (14,181 predator tracks vs 76.9 baseline)</div>
     </div>
     <div class="tile">
-      <div class="big">96.1<span class="delta">+18.8 F1</span></div>
-      <div class="what">Mustelid F1 (94.5% Recall, v8.2 + Cross-Track)</div>
-      <div class="vs">94.6 per-track · 2,649 unseen test mustelids vs 77.3 F1 baseline (~6× fewer misses)</div>
+      <div class="big">96.0<span class="delta">+18.7 F1</span></div>
+      <div class="what">Mustelid F1 (94.0% Recall, v8.3 + Cross-Track)</div>
+      <div class="vs">2,649 unseen test mustelids vs 77.3 F1 baseline (~6× fewer misses)</div>
     </div>
     <div class="tile">
       <div class="big">93.4%<span class="delta">+5.4%</span></div>
       <div class="what">9.2M Server Student (convnext-nano + Cross-Track)</div>
-      <div class="vs">82.8 F1 · 90.0 PF2050 (76.2 per-track · 2.2 ms MPS · 53 ms ONNX CPU)</div>
+      <div class="vs">82.8 F1 · 90.0 PF2050 (2.2 ms MPS · 53 ms ONNX CPU)</div>
     </div>
     <div class="tile">
       <div class="big">92.4%<span class="delta">+4.4%</span></div>
       <div class="what">2.2M Raspberry Pi Student (convnext-atto + Cross-Track)</div>
-      <div class="vs">79.3 F1 · 87.6 PF2050 (74.3 per-track · 9.0 MB ONNX · 9.6 ms CPU)</div>
+      <div class="vs">79.3 F1 · 87.6 PF2050 (8.6 MB ONNX · 9.5 ms CPU · optional 0.8M E2E tracker)</div>
     </div>
   </div>
 
   <div class="callout">
-    <b>Zero leakage, zero location shortcuts, zero test tuning:</b> Every clip overlapping The Cacophony Project's 38,890-track <code>test-tracks.json</code> or LILA's held-out splits is excluded from training at the clip level. Core models omit GPS coordinates (biosecurity incursion safety) and third-party YOLO features. All v8 scores below are pure per-track predictions with untuned Bayes training-prior rescaling (<code>τ = 1.0</code>) — before clip pooling or ±5 min visit smoothing.
+    <b>Geographic-agnostic evaluation:</b> Core models omit GPS/geographic priors so predictions generalize safely to unseen cameras and biosecurity incursions; all test clips are strictly excluded from training and scored at untuned Bayes prior <code>τ = 1.0</code>.
   </div>
 
   <h2>How TVAC v8 Works</h2>
@@ -255,6 +255,26 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num">76.9</td>
           <td class="num">88.0%</td>
           <td class="num">Server</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC v8.3 v8_L (ft3, + Cross-Track 70K)</td>
+          <td>Cross-Track</td>
+          <td class="num">304M</td>
+          <td class="num">83.7 / <b>89.4</b> / <b>84.6</b></td>
+          <td class="num"><b>86.5</b></td>
+          <td class="num"><b>91.6</b></td>
+          <td class="num"><b>94.1%</b></td>
+          <td class="num">GPU (+0.1 ms)</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC v8.3 v8_L (ft3, per-track)</td>
+          <td>Per-track</td>
+          <td class="num">304M</td>
+          <td class="num">80.3 / 84.0 / <b>79.6</b></td>
+          <td class="num"><b>82.0</b></td>
+          <td class="num"><b>89.0</b></td>
+          <td class="num"><b>92.4%</b></td>
+          <td class="num">GPU</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8.2 v8_L + 0.35·nano (+ Cross-Track 70K)</td>
@@ -370,7 +390,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     </table>
   </div>
 
-  <h2>Per-Species 18-Class Benchmark (TVAC v8.2 + Cross-Track)</h2>
+  <h2>Per-Species 18-Class Benchmark (TVAC v8.3 + Cross-Track)</h2>
   <p>
     Compared to The Cacophony Project's production baseline, <code>v8_L + Cross-Track</code> improves F1 on <strong>17 of 18 classes</strong> — and the compact <strong>2.2M Raspberry Pi student</strong> (<code>convnext-atto + Cross-Track</code>) improves on <strong>16 of 18 classes</strong> including <code>mustelid (+15.7)</code>, <code>wallaby (+30.0)</code>, <code>hedgehog (+15.7)</code>, <code>cat (+11.3)</code>, <code>deer (+10.7)</code>, and <code>kiwi (+6.4)</code>.
   </p>
@@ -549,15 +569,17 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   <h2>Quick Start &amp; Citation</h2>
   <div class="code-box">
     <button class="copy-btn" data-copy="qsCode" type="button">Copy</button>
-    <pre id="qsCode"># Full CLI (CUDA / Apple MPS / CPU — auto-downloads weights from Hugging Face)
+    <pre id="qsCode"># End-to-end Python CLI (raw .cptv, optional --detector for zero .txt metadata)
 git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
-uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
+uv run tvac classify \
+  --detector runs/v8_3/detector_v8_3/detector.pt \
+  --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
+  --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors clip.cptv
 
-# Or zero-PyTorch ONNX on Raspberry Pi / laptop CPU (8.7 MB)
-pip install onnxruntime numpy huggingface_hub
-hf download tonzowonzo/TVAC --revision v0.8.1 config.json student_atto_pi/model.onnx student_atto_pi/pi_infer.py --local-dir tvac_pi
-python tvac_pi/student_atto_pi/pi_infer.py --model tvac_pi/student_atto_pi/model.onnx --config tvac_pi/config.json</pre>
+# Or zero-Python Rust E2E edge runner (360 ms cold-start, 706 ms/clip on 4-thread CPU)
+cd rust/tvac-edge && cargo build --release
+./target/release/tvac-edge --detector detector.onnx --classifier atto.onnx --stride 3 clip.cptv</pre>
   </div>
   <div class="code-box">
     <button class="copy-btn" data-copy="bibCode" type="button">Copy BibTeX</button>
@@ -565,7 +587,7 @@ python tvac_pi/student_atto_pi/pi_infer.py --model tvac_pi/student_atto_pi/model
   title   = {TVAC: Thermal Video Animal Classifier},
   author  = {Iles, Tim},
   year    = {2026},
-  version = {0.8.2},
+  version = {0.8.3},
   url     = {https://github.com/tonzowonzo/TVAC}
 }</pre>
   </div>
@@ -582,24 +604,24 @@ python tvac_pi/student_atto_pi/pi_infer.py --model tvac_pi/student_atto_pi/model
 
 <script>
 const DATA = [
-  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 88.4, atto: 77.3, r: 92.7, group: "other" },
-  { cls: "sheep",          n: 52,   prod: 50.6, v8: 77.7, atto: 44.7, r: 76.9, group: "other" },
-  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 82.3, atto: 77.7, r: 85.0, group: "predators" },
-  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 96.1, atto: 93.0, r: 94.5, group: "predators" },
-  { cls: "dog",            n: 143,  prod: 70.1, v8: 87.2, atto: 78.1, r: 88.1, group: "other" },
-  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.0, atto: 86.3, r: 89.2, group: "predators" },
-  { cls: "weka",           n: 69,   prod: 36.4, v8: 48.1, atto: 46.6, r: 36.2, group: "birds" },
-  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.4, atto: 84.8, r: 91.9, group: "other" },
-  { cls: "possum",         n: 1622, prod: 81.7, v8: 90.8, atto: 87.2, r: 93.1, group: "predators" },
-  { cls: "deer",           n: 24,   prod: 70.1, v8: 79.1, atto: 80.8, r: 70.8, group: "other" },
-  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 92.6, atto: 88.8, r: 91.0, group: "other" },
-  { cls: "rodent",         n: 8352, prod: 88.6, v8: 95.5, atto: 93.7, r: 95.6, group: "predators" },
-  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 93.1, atto: 93.3, r: 94.9, group: "birds" },
-  { cls: "human",          n: 2102, prod: 89.1, v8: 95.2, atto: 92.4, r: 95.7, group: "other" },
-  { cls: "bird",           n: 8230, prod: 88.4, v8: 93.4, atto: 92.4, r: 92.9, group: "birds" },
-  { cls: "chicken",        n: 490,  prod: 83.2, v8: 86.8, atto: 84.9, r: 87.8, group: "birds" },
-  { cls: "penguin",        n: 52,   prod: 23.0, v8: 25.1, atto: 28.5, r: 96.2, group: "birds" },
-  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.2, atto: 97.0, r: 96.2, group: "other" },
+  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 90.7, atto: 77.3, r: 95.1, group: "other" },
+  { cls: "sheep",          n: 52,   prod: 50.6, v8: 75.9, atto: 44.7, r: 78.8, group: "other" },
+  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 82.9, atto: 77.7, r: 87.0, group: "predators" },
+  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 96.0, atto: 93.0, r: 94.0, group: "predators" },
+  { cls: "dog",            n: 143,  prod: 70.1, v8: 88.5, atto: 78.1, r: 88.8, group: "other" },
+  { cls: "deer",           n: 24,   prod: 70.1, v8: 88.0, atto: 80.8, r: 91.7, group: "other" },
+  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.5, atto: 86.3, r: 89.9, group: "predators" },
+  { cls: "weka",           n: 69,   prod: 36.4, v8: 53.6, atto: 46.6, r: 43.5, group: "birds" },
+  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.3, atto: 84.8, r: 91.9, group: "other" },
+  { cls: "possum",         n: 1622, prod: 81.7, v8: 90.8, atto: 87.2, r: 93.5, group: "predators" },
+  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 93.2, atto: 88.8, r: 92.4, group: "other" },
+  { cls: "rodent",         n: 8352, prod: 88.6, v8: 95.6, atto: 93.7, r: 95.6, group: "predators" },
+  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 92.9, atto: 93.3, r: 95.8, group: "birds" },
+  { cls: "human",          n: 2102, prod: 89.1, v8: 95.4, atto: 92.4, r: 96.0, group: "other" },
+  { cls: "bird",           n: 8230, prod: 88.4, v8: 93.5, atto: 92.4, r: 92.3, group: "birds" },
+  { cls: "chicken",        n: 490,  prod: 83.2, v8: 86.6, atto: 84.9, r: 90.0, group: "birds" },
+  { cls: "penguin",        n: 52,   prod: 23.0, v8: 23.9, atto: 28.5, r: 96.2, group: "birds" },
+  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, atto: 97.0, r: 96.0, group: "other" },
 ];
 
 let curFilter = "all";
