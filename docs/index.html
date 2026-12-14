@@ -181,24 +181,24 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="tiles">
     <div class="tile highlight">
-      <div class="big">91.6<span class="delta">+14.7 F1</span></div>
-      <div class="what">Predator Free 2050 Predators (v8.3 + Cross-Track)</div>
-      <div class="vs">84.6 18-cls F1 · 86.5 16-cls F1 · 94.1% Acc (14,181 predator tracks vs 76.9 baseline)</div>
+      <div class="big">92.8<span class="delta">+15.9 F1</span></div>
+      <div class="what">Predator Free 2050 Predators (Causal 5-min Visit, default)</div>
+      <div class="vs">84.7 18-cls F1 · 86.5 16-cls F1 · 94.8% Acc (past-only, α=0.60, zero GPS, <0.1 ms ONNX)</div>
     </div>
     <div class="tile">
-      <div class="big">96.0<span class="delta">+18.7 F1</span></div>
-      <div class="what">Mustelid F1 (94.0% Recall, v8.3 + Cross-Track)</div>
-      <div class="vs">2,649 unseen test mustelids vs 77.3 F1 baseline (~6× fewer misses)</div>
+      <div class="big">97.6<span class="delta">+20.3 F1</span></div>
+      <div class="what">Mustelid F1 (Causal 5-min Visit, past-only)</div>
+      <div class="vs">2,649 unseen test mustelids vs 77.3 F1 baseline · rodent 96.6 · kiwi 94.7 · cat 92.7</div>
+    </div>
+    <div class="tile">
+      <div class="big">94.1%<span class="delta">+6.1%</span></div>
+      <div class="what">9.2M Server Student (convnext-nano + Causal 5-min)</div>
+      <div class="vs">91.3 PF2050 (+14.4) · 80.5 18-F1 (2.2 ms MPS · 53 ms ONNX CPU)</div>
     </div>
     <div class="tile">
       <div class="big">93.4%<span class="delta">+5.4%</span></div>
-      <div class="what">9.2M Server Student (convnext-nano + Cross-Track)</div>
-      <div class="vs">82.8 F1 · 90.0 PF2050 (2.2 ms MPS · 53 ms ONNX CPU)</div>
-    </div>
-    <div class="tile">
-      <div class="big">92.4%<span class="delta">+4.4%</span></div>
-      <div class="what">2.2M Raspberry Pi Student (convnext-atto + Cross-Track)</div>
-      <div class="vs">79.3 F1 · 87.6 PF2050 (8.6 MB ONNX · 9.5 ms CPU · optional 0.8M E2E tracker)</div>
+      <div class="what">2.2M Raspberry Pi Student (convnext-atto + Causal 5-min)</div>
+      <div class="vs">89.6 PF2050 (+12.7) · 77.4 18-F1 (8.6 MB ONNX · 9.5 ms CPU · optional 0.8M E2E tracker)</div>
     </div>
   </div>
 
@@ -255,6 +255,36 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num">76.9</td>
           <td class="num">88.0%</td>
           <td class="num">Server</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC v8_L (ft3, + Causal 5-min Visit 72K, default)</td>
+          <td>Causal 5m (α=0.60)</td>
+          <td class="num">304M</td>
+          <td class="num"><b>84.8</b> / 88.6 / <b>84.7</b></td>
+          <td class="num"><b>86.5</b></td>
+          <td class="num"><b>92.8</b></td>
+          <td class="num"><b>94.8%</b></td>
+          <td class="num">GPU (+0.1 ms)</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC convnext-nano (+ Causal 5-min Visit 72K, default)</td>
+          <td>Causal 5m (Server)</td>
+          <td class="num">9.23M</td>
+          <td class="num">82.7 / 82.5 / <b>80.5</b></td>
+          <td class="num"><b>81.9</b></td>
+          <td class="num"><b>91.3</b></td>
+          <td class="num"><b>94.1%</b></td>
+          <td class="num">2.2 ms MPS · 53 ms ONNX</td>
+        </tr>
+        <tr class="ours">
+          <td>TVAC convnext-atto (+ Causal 5-min Visit 72K, default)</td>
+          <td>Causal 5m (Pi)</td>
+          <td class="num">2.19M</td>
+          <td class="num">79.1 / 79.8 / <b>77.4</b></td>
+          <td class="num"><b>78.8</b></td>
+          <td class="num"><b>89.6</b></td>
+          <td class="num"><b>93.4%</b></td>
+          <td class="num">0.42 ms MPS · 9.5 ms ONNX</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8.3 v8_L (ft3, + Cross-Track 70K)</td>
@@ -410,7 +440,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   </div>
 
   <div class="legend">
-    <span><span class="swatch" style="background:var(--accent)"></span>TVAC v8.2 v8_L + Cross-Track (304M, τ=1.0)</span>
+    <span><span class="swatch" style="background:var(--accent)"></span>TVAC v8_L + Causal 5-min Visit (304M, α=0.60, τ=1.0)</span>
     <span><span class="swatch" style="background:var(--atto)"></span>TVAC v8.2 convnext-atto + Cross-Track (2.2M Pi, τ=1.0)</span>
     <span><span class="swatch" style="background:var(--prod)"></span>Cacophony Prod (CM ref)</span>
   </div>
@@ -562,8 +592,8 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <button class="pill" data-cm="atto">convnext-atto Pi (2.12M)</button>
   </div>
   <figure>
-    <img id="cmImg" src="assets/v8_L_cm18.png?v=5" alt="TVAC v8.3 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
-    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8.3 v8_L</code> (<code>ft3</code> + Cross-Track 70K, <code>τ = 1.0</code>, 38,308 tracks across 140 unseen camera units — 84.6 F1 / 94.1% Acc). Full comparison with <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
+    <img id="cmImg" src="assets/v8_L_cm18.png?v=6" alt="TVAC 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
+    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 unseen camera units — 84.7 F1 / 92.8 PF2050 / 94.8% Acc). Full comparison with <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
   </figure>
 
   <h2>Quick Start &amp; Citation</h2>
@@ -604,24 +634,24 @@ cd rust/tvac-edge && cargo build --release
 
 <script>
 const DATA = [
-  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 90.7, atto: 77.3, r: 95.1, group: "other" },
-  { cls: "sheep",          n: 52,   prod: 50.6, v8: 75.9, atto: 44.7, r: 78.8, group: "other" },
-  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 82.9, atto: 77.7, r: 87.0, group: "predators" },
-  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 96.0, atto: 93.0, r: 94.0, group: "predators" },
-  { cls: "dog",            n: 143,  prod: 70.1, v8: 88.5, atto: 78.1, r: 88.8, group: "other" },
-  { cls: "deer",           n: 24,   prod: 70.1, v8: 88.0, atto: 80.8, r: 91.7, group: "other" },
-  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.5, atto: 86.3, r: 89.9, group: "predators" },
-  { cls: "weka",           n: 69,   prod: 36.4, v8: 53.6, atto: 46.6, r: 43.5, group: "birds" },
-  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.3, atto: 84.8, r: 91.9, group: "other" },
-  { cls: "possum",         n: 1622, prod: 81.7, v8: 90.8, atto: 87.2, r: 93.5, group: "predators" },
-  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 93.2, atto: 88.8, r: 92.4, group: "other" },
-  { cls: "rodent",         n: 8352, prod: 88.6, v8: 95.6, atto: 93.7, r: 95.6, group: "predators" },
-  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 92.9, atto: 93.3, r: 95.8, group: "birds" },
-  { cls: "human",          n: 2102, prod: 89.1, v8: 95.4, atto: 92.4, r: 96.0, group: "other" },
-  { cls: "bird",           n: 8230, prod: 88.4, v8: 93.5, atto: 92.4, r: 92.3, group: "birds" },
-  { cls: "chicken",        n: 490,  prod: 83.2, v8: 86.6, atto: 84.9, r: 90.0, group: "birds" },
-  { cls: "penguin",        n: 52,   prod: 23.0, v8: 23.9, atto: 28.5, r: 96.2, group: "birds" },
-  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, atto: 97.0, r: 96.0, group: "other" },
+  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 92.7, atto: 71.8, r: 92.7, group: "other" },
+  { cls: "sheep",          n: 52,   prod: 50.6, v8: 75.4, atto: 55.8, r: 82.7, group: "other" },
+  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 85.1, atto: 79.4, r: 86.8, group: "predators" },
+  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 97.6, atto: 96.6, r: 97.0, group: "predators" },
+  { cls: "dog",            n: 143,  prod: 70.1, v8: 87.9, atto: 78.1, r: 88.8, group: "other" },
+  { cls: "deer",           n: 24,   prod: 70.1, v8: 77.3, atto: 27.0, r: 70.8, group: "other" },
+  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.7, atto: 87.0, r: 90.0, group: "predators" },
+  { cls: "weka",           n: 69,   prod: 36.4, v8: 54.1, atto: 47.6, r: 43.5, group: "birds" },
+  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.7, atto: 84.0, r: 90.9, group: "other" },
+  { cls: "possum",         n: 1622, prod: 81.7, v8: 91.9, atto: 89.5, r: 94.5, group: "predators" },
+  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 94.2, atto: 90.1, r: 93.3, group: "other" },
+  { cls: "rodent",         n: 8352, prod: 88.6, v8: 96.6, atto: 95.4, r: 96.6, group: "predators" },
+  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 94.7, atto: 93.3, r: 96.4, group: "birds" },
+  { cls: "human",          n: 2102, prod: 89.1, v8: 95.4, atto: 93.3, r: 95.5, group: "other" },
+  { cls: "bird",           n: 8230, prod: 88.4, v8: 94.1, atto: 93.1, r: 93.1, group: "birds" },
+  { cls: "chicken",        n: 490,  prod: 83.2, v8: 87.2, atto: 85.7, r: 88.0, group: "birds" },
+  { cls: "penguin",        n: 52,   prod: 23.0, v8: 24.3, atto: 28.2, r: 98.1, group: "birds" },
+  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, atto: 96.9, r: 96.1, group: "other" },
 ];
 
 let curFilter = "all";
@@ -697,11 +727,11 @@ document.getElementById("themeBtn").addEventListener("click", () => {
 });
 
 const TAU_POINTS = [
-  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 66.5, r: 86.2, f1: 72.0, acc: 89.7, pf: 85.1, must_r: 96.4, kiwi_r: 95.6 },
-  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 70.3, r: 85.4, f1: 74.6, acc: 90.8, pf: 86.5, must_r: 96.0, kiwi_r: 95.0 },
-  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 73.5, r: 84.5, f1: 76.3, acc: 91.5, pf: 87.6, must_r: 95.0, kiwi_r: 94.3 },
-  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 77.7, r: 83.5, f1: 77.8, acc: 92.0, pf: 88.4, must_r: 94.1, kiwi_r: 93.6 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 81.2, r: 81.2, f1: 78.0, acc: 92.3, pf: 88.8, must_r: 92.8, kiwi_r: 91.3 },
+  { tau: 0.00, mode: "Biosecurity Alert Mode (τ = 0.00 — Max Rare-Species Recall)", p: 68.9, r: 92.7, f1: 73.9, acc: 90.9, pf: 90.5, must_r: 97.8, kiwi_r: 97.9 },
+  { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 75.9, r: 92.4, f1: 81.0, acc: 93.6, pf: 91.5, must_r: 97.8, kiwi_r: 98.1 },
+  { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 80.0, r: 91.5, f1: 83.4, acc: 94.2, pf: 92.2, must_r: 97.5, kiwi_r: 97.8 },
+  { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 82.4, r: 89.9, f1: 84.1, acc: 94.5, pf: 92.5, must_r: 97.4, kiwi_r: 97.5 },
+  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 84.8, r: 88.6, f1: 84.7, acc: 94.7, pf: 92.8, must_r: 97.0, kiwi_r: 96.4 },
 ];
 
 function renderTau(idx) {
@@ -722,16 +752,16 @@ document.getElementById("tauSlider").addEventListener("input", e => renderTau(Nu
 
 const CM_META = {
   v8_L: {
-    src: "assets/v8_L_cm18.png?v=5",
-    cap: 'Row-normalized 18-class confusion matrix for <code>v8.3 v8_L</code> (304M ViT-L <code>ft3</code> + Cross-Track 70K, <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras — 84.6 F1 / 94.1% Acc).'
+    src: "assets/v8_L_cm18.png?v=6",
+    cap: 'Row-normalized 18-class confusion matrix for <code>v8_L</code> (304M ViT-L <code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras — 84.7 F1 / 92.8 PF2050 / 94.8% Acc).'
   },
   nano: {
-    src: "assets/v8_nano_cm18.png?v=3",
-    cap: 'Row-normalized 18-class confusion matrix for <code>convnext-nano</code> (9.16M server student, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).'
+    src: "assets/v8_nano_cm18.png?v=6",
+    cap: 'Row-normalized 18-class confusion matrix for <code>convnext-nano</code> (9.23M server student + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras — 80.5 F1 / 91.3 PF2050 / 94.1% Acc).'
   },
   atto: {
-    src: "assets/v8_atto_cm18.png?v=3",
-    cap: 'Row-normalized 18-class confusion matrix for <code>convnext-atto</code> (2.12M Raspberry Pi student, per-track <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras).'
+    src: "assets/v8_atto_cm18.png?v=6",
+    cap: 'Row-normalized 18-class confusion matrix for <code>convnext-atto</code> (2.19M Raspberry Pi student + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks, 140 unseen cameras — 77.4 F1 / 89.6 PF2050 / 93.4% Acc).'
   }
 };
 

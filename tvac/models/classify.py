@@ -23,6 +23,7 @@ from tvac.features import physics
 from tvac.fusion import cross_track
 from tvac.fusion import fuse
 from tvac.fusion import pooling
+from tvac.fusion import visit_cross_track
 from tvac.models import augment
 from tvac.models import backbone
 from tvac.models import head as head_lib
@@ -292,6 +293,8 @@ def classify_clip(
     min_window: int = DEFAULT_MIN_WINDOW,
     scores_path: str | os.PathLike[str] | None = None,
     cross_track_checkpoint: str | os.PathLike[str] | None = None,
+    visit_buffer: visit_cross_track.VisitRingBuffer | None = None,
+    clip_timestamp: int = 0,
     detector_checkpoint: str | os.PathLike[str] | None = None,
     top_k: int = 3,
     fps: float = DEFAULT_FPS,
@@ -304,7 +307,10 @@ def classify_clip(
         min_window: Minimum v3 crop window in frame pixels (32 for v7, 48 v6).
         scores_path: Optional `<phase>_scores.json` to apply clip pooling.
         cross_track_checkpoint: Optional `ClipCrossTrackTransformer` checkpoint
-            (`.pt`, `.safetensors`, or `hf://` URI) for cross-track attention.
+            (`.pt`, `.safetensors`, or `hf://` URI) for single-clip attention.
+        visit_buffer: Optional rolling `VisitRingBuffer` for causal 5-min
+            same-camera visit context (default pipeline mode for 19-class v8+).
+        clip_timestamp: Clip UNIX timestamp in seconds for `visit_buffer`.
         detector_checkpoint: Optional `ThermalCenterNet` checkpoint (`.pt`,
             `.safetensors`, or `hf://` URI) to auto-track raw frames without
             upstream `.txt` boxes.
@@ -366,14 +372,20 @@ def classify_clip(
         pool=model.pool,
         multilayer=model.multilayer,
     )
-    if cross_track_checkpoint is not None and len(probs) > 1:
+    phys_df = (
+        pd.DataFrame(phys_arr, columns=list(model.physics_columns))
+        if phys_arr is not None and model.physics_columns
+        else None
+    )
+    if visit_buffer is not None and len(probs) > 0:
+        probs = visit_buffer.step(
+            probs,
+            clip_timestamp,
+            physics_df=phys_df,
+        ).astype(np.float32)
+    elif cross_track_checkpoint is not None and len(probs) > 1:
         ct_path = resolve_checkpoint(cross_track_checkpoint)
         ct_model = cross_track.load_cross_track(ct_path, device="cpu")
-        phys_df = (
-            pd.DataFrame(phys_arr, columns=list(model.physics_columns))
-            if phys_arr is not None and model.physics_columns
-            else None
-        )
         probs = cross_track.apply_cross_track(
             probs,
             np.full(len(probs), clip.id, dtype=np.int64),
