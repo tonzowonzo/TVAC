@@ -34,7 +34,7 @@ predictions generalize to unseen cameras and biosecurity incursions.
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 predators** (`mustelid` **96.0**, `rodent` **95.6**, `cat` **92.5**, `possum` **90.8**, `hedgehog` **82.9**): **91.6 Macro F1** (+14.7 over Prod), beating Prod on **17 of 18 classes** (`deer` **88.0**, `wallaby` **90.7**, `weka` **53.6**).
-- **Standalone E2E auto-tracker (`ThermalCenterNet`, 0.80M / 3.2 MB):** Trained on 60k non-test clips (`131,717` frames), reaches **96.0% R@30** on 300 unseen official test clips with zero `.txt` metadata. Chained into the Pi `convnext-atto` ONNX model, it hits **81.7 PF2050 F1 / 88.2% micro recall** vs **82.9 PF2050 F1 / 89.0% recall** with official `.txt` tracks (see [docs/results.md](docs/results.md) for full E2E and Rust CPU benchmarks).
+- **Optional standalone auto-tracker (`ThermalCenterNet`, 0.80M / 3.2 MB):** Fallback for raw `.cptv` clips **without** `.txt` track metadata (`96.0%` R@30; `82.4` PF2050 F1 / `88.6%` recall with `convnext-atto` vs `82.9` PF2050 F1 / `89.0%` recall with `.txt` tracks; keep `.txt` boxes when available — full ablation in [docs/results.md](docs/results.md)).
 - **Zero-Python Rust edge runner (`rust/tvac-edge`):** Runs raw `.cptv` → `ThermalCenterNet` → tracker → `convnext-atto` in **360 ms cold-start / 706 ms/clip** (`stride=3`, 4-thread ARM64 CPU) at **~2× lower RAM** than Python (`315 MB` vs `599 MB`).
 
 Full per-class tables, ablations, and LILA v2–v7 history are in [docs/results.md](docs/results.md) and [MODEL_CARD.md](MODEL_CARD.md).
@@ -57,45 +57,41 @@ ClipCrossTrackTransformer (70K, <0.1 ms) ──► Bayes prior dial τ ∈ [0, 1
 ### 1. In-browser demo (zero install)
 Open [tonzowonzo.github.io/TVAC/demo.html](https://tonzowonzo.github.io/TVAC/demo.html) to test 6 unseen-camera clips or drop your own `.cptv` + `.txt` locally in WebAssembly.
 
-### 2. End-to-End raw `.cptv` (zero `.txt` metadata required)
-
-**Python CLI** (CUDA / Apple MPS / CPU; auto-downloads `hf://` weights):
+### 2. Python CLI (recommended — uses `.txt` track boxes)
+Requires Python 3.12 and [uv](https://docs.astral.sh/uv/); auto-selects CUDA → Apple MPS → CPU and downloads `hf://` weights on first run:
 ```bash
 git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
 
-# End-to-end: ThermalCenterNet auto-tracker + classifier + Cross-Track
+# Classify a .cptv (paired with .txt) or LILA .hdf5 clip
 uv run tvac classify \
-  --detector runs/v8_3/detector_v8_3/detector.pt \
   --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
   --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors \
   clip.cptv --device cpu
 ```
-*(Omit `--detector` to use existing `.txt` track boxes.)*
+*No `.txt` metadata?* Pass `--detector runs/v8_3/detector_v8_3/detector.pt` to run the optional `ThermalCenterNet` auto-tracker fallback.
 
-**Zero-Python Rust CLI (`rust/tvac-edge`, fastest on CPU / Raspberry Pi):**
-```bash
-# Export FP32/INT8 ONNX bundle once
-uv run --extra export --with onnxruntime python scripts/export_edge_onnx.py \
-  --detector runs/v8_3/detector_v8_3/detector.pt \
-  --atto-onnx runs/v8_local/v8_student_convnext_atto/student.onnx \
-  --out runs/v8_3/edge_onnx
-
-# Build & run standalone Rust binary
-cd rust/tvac-edge && cargo build --release
-./target/release/tvac-edge \
-  --detector ../../runs/v8_3/edge_onnx/detector.onnx \
-  --classifier ../../runs/v8_3/edge_onnx/atto.onnx \
-  --stride 3 --threads 4 clip.cptv
-```
-
-### 3. Raspberry Pi ONNX (zero PyTorch, existing `.txt` tracks)
+### 3. Raspberry Pi ONNX (zero PyTorch, uses `.txt` tracks)
 ```bash
 pip install onnxruntime numpy huggingface_hub
 hf download tonzowonzo/TVAC --revision v0.8.2 \
   config.json student_atto_pi/model.onnx student_atto_pi/pi_infer.py --local-dir tvac_pi
 python tvac_pi/student_atto_pi/pi_infer.py \
   --model tvac_pi/student_atto_pi/model.onnx --config tvac_pi/config.json --tau 1.0
+```
+
+### 4. Optional zero-Python Rust E2E runner (`rust/tvac-edge`, raw `.cptv` fallback)
+```bash
+uv run --extra export --with onnxruntime python scripts/export_edge_onnx.py \
+  --detector runs/v8_3/detector_v8_3/detector.pt \
+  --atto-onnx runs/v8_local/v8_student_convnext_atto/student.onnx \
+  --out runs/v8_3/edge_onnx
+
+cd rust/tvac-edge && cargo build --release
+./target/release/tvac-edge \
+  --detector ../../runs/v8_3/edge_onnx/detector.onnx \
+  --classifier ../../runs/v8_3/edge_onnx/atto.onnx \
+  --stride 3 --threads 4 clip.cptv
 ```
 
 ### Development & Cloud Training

@@ -569,15 +569,15 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   <h2>Quick Start &amp; Citation</h2>
   <div class="code-box">
     <button class="copy-btn" data-copy="qsCode" type="button">Copy</button>
-    <pre id="qsCode"># End-to-end Python CLI (raw .cptv, optional --detector for zero .txt metadata)
+    <pre id="qsCode"># Recommended Python CLI (CUDA / Apple MPS / CPU — uses .txt track boxes)
 git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
 uv run tvac classify \
-  --detector runs/v8_3/detector_v8_3/detector.pt \
   --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
   --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors clip.cptv
 
-# Or zero-Python Rust E2E edge runner (360 ms cold-start, 706 ms/clip on 4-thread CPU)
+# Optional raw-.cptv fallback (no .txt metadata): add --detector detector.pt
+# Or zero-Python Rust E2E binary (360 ms cold-start, 706 ms/clip on 4-thread CPU):
 cd rust/tvac-edge && cargo build --release
 ./target/release/tvac-edge --detector detector.onnx --classifier atto.onnx --stride 3 clip.cptv</pre>
   </div>
