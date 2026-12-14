@@ -2,6 +2,35 @@
 
 All notable model and codebase milestones for TVAC.
 
+## [0.8.3] - 2026-12-14
+
+### Added
+- **Targeted Rare-Species Polish (`v8.3` `v8_L` `ft3`, +8,331 mined rare tracks):**
+  Mined high-confidence (`≥ 0.85`) rare unlabelled tracks (`+244 deer`, `+320 wallaby`,
+  `+185 weka`, `+615 kiwi`, `+125 mustelid`, etc.) and ran a 6k-step clean-`bw16` polish,
+  lifting single-model `v8_L` to **79.6** per-track and **84.6 18-cls F1 / 86.5 16-cls F1 /
+  91.6 PF2050 F1 / 94.1% Acc** with Cross-Track (`deer` **88.0**, `weka` **53.6**,
+  `wallaby` **90.7**, `mustelid` **96.0**, `rodent` **95.6**; 17/18 > Prod).
+- **Optional Standalone Auto-Tracker (`tvac.detect`, 0.80M `ThermalCenterNet`):**
+  Trained on 60k non-test `.cptv` clips (`131,717` frames, FP32 focal loss), achieving
+  **96.0% R@30** and near-parity PF2050 F1 (`82.8` vs `83.1` with `.txt` tracks under
+  `max_age=12 + clip_pool`) as a fallback when `.txt` track metadata is unavailable.
+- **Zero-Python Rust Edge Runner (`rust/tvac-edge`) & ONNX Exporter (`scripts/export_edge_onnx.py`):**
+  Self-contained Rust CLI (`.cptv` → ONNX Runtime → JSON) delivering **4.3× faster
+  cold-start (`360 ms` vs `1,552 ms`)**, **~2× lower RAM (`315 MB` vs `599 MB`)**, and
+  `705.8 ms/clip` warm CPU latency (`FP32 stride=3`), plus reproducible CPU benchmark
+  (`scripts/bench_edge_cpu.py`).
+
+## [0.8.2] - 2026-12-13
+
+### Added
+- **Clip-Level Cross-Track Attention (`tvac.fusion.cross_track`, 70.1K params / 276 KB, `< 0.1 ms`):**
+  Shared 2-layer residual Transformer over per-track log-probs + 8 clip-relative geometry/time/entropy
+  features, lifting `v8_L` (`78.0 → 83.7` F1), `convnext-nano` (`76.2 → 82.8` F1), and
+  `convnext-atto` (`74.3 → 79.3` F1) while passing unseen-site and multi-species stress tests.
+- **Hugging Face & Client-Side Demo:** Added `hf://` checkpoint resolver (`tvac/models/classify.py`),
+  100% client-side ONNX WebAssembly demo (`docs/demo.html`), and Hugging Face Static Space.
+
 ## [0.8.1] - 2026-12-13
 
 ### Added
