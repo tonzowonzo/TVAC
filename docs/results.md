@@ -18,7 +18,9 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 | Model | Context | Params | 18-cls Macro P | 18-cls Macro R | **18-cls Macro F1** | **16-cls Macro F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
-| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 | **88.8** | **84.0** (+12.5) | **85.8** (+12.7) | **91.3** (+14.4) | **94.1%** (+6.1%) |
+| **TVAC `v8.3` `v8_L` (`ft3`, +8.3k rare)** | **+ Cross-Track (70K)** | 304M | 83.7 | **89.4** | **84.6** (+13.1) | **86.5** (+13.4) | **91.6** (+14.7) | **94.1%** (+6.1%) |
+| **TVAC `v8.3` `v8_L` (`ft3`, +8.3k rare)** | Per-track | 304M | 80.3 | 84.0 | **79.6** (+8.1) | **82.0** (+8.9) | **89.0** (+12.1) | **92.4%** (+4.4%) |
+| **TVAC `v8.2` `v8_L` + 0.35·`nano`** | **+ Cross-Track (70K)** | 313M | 83.3 | 88.8 | **84.0** (+12.5) | **85.8** (+12.7) | **91.3** (+14.4) | **94.1%** (+6.1%) |
 | **TVAC `v8.2` `v8_L` (`ft2`, `τ = 1.0`)** | **+ Cross-Track (70K)** | 304M | **84.4** | 87.2 | **83.7** (+12.2) | **85.8** (+12.7) | **91.3** (+14.4) | **94.0%** (+6.0%) |
 | **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | **9.23M** | 84.2 | 85.2 | **82.8** (+11.3) | **84.7** (+11.6) | **90.0** (+13.1) | **93.4%** (+5.4%) |
 | **TVAC `v8.2` `convnext-atto` (403k lbl)** | **+ Cross-Track (70K)** | **2.19M** | 81.7 | 81.8 | **79.3** (+7.8) | **81.1** (+8.0) | **87.6** (+10.7) | **92.4%** (+4.4%) |
@@ -34,6 +36,25 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 | **TVAC `v8.1` `convnext-atto` (573k semi)** | Per-track | **2.12M** | 76.4 | 76.2 | **73.6** (+2.1) | **75.6** (+2.5) | **84.4** (+7.5) | **90.7%** (+2.7%) |
 | **TVAC `v8.1` `convnext-atto` (573k semi)** | **+ `clip_pool`** | **2.12M** | 77.1 | 79.7 | **75.7** (+4.2) | **76.9** (+3.8) | **86.9** (+10.0) | **91.9%** (+3.9%) |
 
+- **TVAC v8.3 `v8_L` (`ft3`, 6,000-step polish on clean `bw16` + 8,331 mined rare unlabelled tracks):** Lifts single-model
+  `v8_L` per-track F1 by **+1.6** (`78.0 → 79.6`) and Cross-Track F1 to **84.6 18-cls / 86.5 16-cls / 91.6 PF2050 / 94.1%
+  Acc** (surpassing the `v8.2` teacher+nano ensemble), driven by rare-species gains: `deer` **88.0** (+8.9, 91.7% recall),
+  `weka` **53.6** (+5.5), `wallaby` **90.7** (+2.3, 95.1% recall), `cat` **92.5**, and `hedgehog` **82.9**.
+- **TVAC v8.3 Standalone `ThermalCenterNet` (0.80M, 3.2 MB) + Pi (`convnext-atto`) E2E Benchmark (300 unseen official test clips):**
+  Trained on `60,000` strictly non-test `.cptv` clips (`131,717` frames, `96,881` boxes; 15 epochs on H100 BF16 with FP32
+  focal loss, `loss 2.02 → 0.368`). Scored end-to-end with zero `.txt` metadata into `convnext-atto` ONNX:
+
+| Pipeline | Track R@30 | Mean IoU | Clip Macro F1 | **PF2050 F1** | Micro P | Micro R | **Micro F1** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Cacophony `.txt` tracks → `atto` | — | — | 87.9 | **82.9** | 84.0% | 89.0% | **86.4** |
+| **v8.3 60k `ThermalCenterNet` (`stride=1`) → `atto`** | **96.0%** | **0.712** | 75.8 | **81.7** | 72.7% | 88.2% | **79.7** |
+| v8.3 60k `ThermalCenterNet` (`stride=3`) → `atto` | 94.9% | 0.692 | 73.1 | 75.8 | 69.5% | 87.0% | 77.3 |
+
+  *Takeaway:* `ThermalCenterNet` (`stride=1`) matches `.txt` boxes within **-1.2 PF2050 F1** (`81.7` vs `82.9`) and **-0.8% micro recall** (`88.2%` vs `89.0%`) with zero `.txt` metadata; extra low-threshold background proposals at `score_thresh=0.30` reduce precision (`84.0% → 72.7%`), so existing `.txt` boxes remain slightly stronger when available.
+- **Zero-Python Rust Edge Runner (`rust/tvac-edge`) CPU Benchmark (5 real `.cptv` clips, 4 threads, Apple Silicon ARM64):**
+  - `FP32 stride=3`: **360 ms cold-start** (vs `1,552 ms` Python, **4.3× faster**), **315 MB peak RSS** (vs `599 MB`, **~2× lower**), **705.8 ms/clip warm** (vs `802.1 ms` Python; non-NN glue `58.6 ms` vs `138.6 ms`, **2.4× faster**).
+  - `FP32 stride=1`: **1,399 ms cold-start** (vs `2,132 ms` Python), **1,858.7 ms/clip warm** (vs `2,039.1 ms` Python).
+  - Dynamic `QUInt8` shrinks ONNX footprint **3.6×** (`11.3 MB → 3.2 MB`) but is slower than FP32 on ARM64 CPU (`1,085.5 ms/clip` at `stride=3`).
 - **TVAC v8.2 Clip-Level Cross-Track Attention (`tvac.fusion.cross_track`, 70.1K params / 276 KB, `< 0.1 ms`):** A
   shared 2-layer residual Transformer trained on 94,234 non-test multi-track clips (using only 19-class log-probs + 8
   clip-relative geometry/time/entropy features, zero site features) replaces hand-coded `clip_pool`, lifting `v8_L`
