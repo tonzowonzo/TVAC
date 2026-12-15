@@ -86,21 +86,31 @@ function readSection(r) {
   for (let i = 0; i < fieldCount; i++) {
     const len = r.readU8();
     const ftype = String.fromCharCode(r.readU8());
+    const fbytes = r.readBytes(len);
+    const dv = new DataView(
+      fbytes.buffer,
+      fbytes.byteOffset,
+      fbytes.byteLength
+    );
     let val;
-    if (UINT8_FIELDS.has(ftype)) {
-      val = r.readU8();
-    } else if (UINT16_FIELDS.has(ftype)) {
-      val = r.readU16LE();
-    } else if (UINT32_FIELDS.has(ftype)) {
-      val = r.readU32LE();
-    } else if (FLOAT_FIELDS.has(ftype)) {
-      val = r.readF32LE();
-    } else if (STRING_FIELDS.has(ftype)) {
-      val = r.readString(len);
-    } else if (TIMESTAMP_FIELDS.has(ftype)) {
-      val = r.readU64LE(); // microseconds since epoch
+    if (STRING_FIELDS.has(ftype)) {
+      val = new TextDecoder("utf-8").decode(fbytes);
+    } else if (FLOAT_FIELDS.has(ftype) && len === 4) {
+      val = dv.getFloat32(0, true);
+    } else if (TIMESTAMP_FIELDS.has(ftype) && len === 8) {
+      val = dv.getUint32(4, true) * 4294967296 + dv.getUint32(0, true);
+    } else if (
+      (UINT8_FIELDS.has(ftype) ||
+        UINT16_FIELDS.has(ftype) ||
+        UINT32_FIELDS.has(ftype)) &&
+      (len === 1 || len === 2 || len === 4 || len === 8)
+    ) {
+      if (len === 1) val = fbytes[0];
+      else if (len === 2) val = dv.getUint16(0, true);
+      else if (len === 4) val = dv.getUint32(0, true);
+      else val = dv.getUint32(4, true) * 4294967296 + dv.getUint32(0, true);
     } else {
-      val = r.readBytes(len);
+      val = fbytes;
     }
     fields[ftype] = val;
   }
@@ -214,7 +224,7 @@ export async function decodeCPTV(arrayBuffer) {
     : "2024-06-01T21:30:00Z";
 
   const snake = buildSnakeMap(width, height);
-  const currentFrame = new Int16Array(width * height);
+  const currentFrame = new Int32Array(width * height);
   const frames = [];
   const ffcFrames = [];
 
@@ -251,11 +261,15 @@ export async function decodeCPTV(arrayBuffer) {
 
 /**
  * Parses a Cacophony `.txt` / `.json` metadata file into track region arrays.
+ * Supports all Cacophony position schemas:
+ *   1. Archive `.txt` dict: `{ x, y, width, height, order|frame_number, mass, blank }`
+ *   2. Classifier `.txt` dict: `{ frame|frame_num|frame_number|order, rect|box: [x1,y1,x2,y2] }`
+ *   3. Tuple array: `[frame_or_time_sec, [x1, y1, x2, y2]]`
  * Each track has `{ id, humanTags, regions: Array<[x1, y1, x2, y2, frame, mass, blank]> }`.
  */
-export function parseMetadataJSON(text) {
+export function parseMetadataJSON(text, fps = 9) {
   const meta = JSON.parse(text);
-  const rawTracks = meta.tracks || meta.Tracks || [];
+  const rawTracks = meta.Tracks || meta.tracks || [];
   const tracks = [];
   for (let idx = 0; idx < rawTracks.length; idx++) {
     const tr = rawTracks[idx];
@@ -267,26 +281,48 @@ export function parseMetadataJSON(text) {
     const positions = tr.positions || [];
     const regions = [];
     for (const p of positions) {
+      let x1 = NaN, y1 = NaN, x2 = NaN, y2 = NaN, frame = NaN, mass = 0;
       if (Array.isArray(p) && p.length >= 2 && Array.isArray(p[1])) {
-        const frame = Number(p[0]);
-        const [x1, y1, x2, y2] = p[1].map(Number);
-        regions.push([x1, y1, x2, y2, frame, 0, 0]);
+        const rawT = Number(p[0]);
+        // Some Cacophony web exports store timestamp in seconds (float) instead of integer frame index.
+        frame = Number.isInteger(rawT) ? rawT : Math.round(rawT * fps);
+        [x1, y1, x2, y2] = p[1].map(Number);
       } else if (p && typeof p === "object") {
-        const frame = Number(p.frame ?? p.frame_num ?? 0);
-        const rect = p.rect || p.box || [p.x1, p.y1, p.x2, p.y2];
-        if (rect && rect.length >= 4) {
-          regions.push([
-            Number(rect[0]),
-            Number(rect[1]),
-            Number(rect[2]),
-            Number(rect[3]),
-            frame,
-            Number(p.mass || 0),
-            p.blank ? 1 : 0,
-          ]);
+        if (p.blank) continue;
+        const rawFrame = p.order ?? p.frame_number ?? p.frame ?? p.frame_num;
+        if (rawFrame === undefined || rawFrame === null) continue;
+        frame = Math.round(Number(rawFrame));
+        if (
+          p.x !== undefined &&
+          p.y !== undefined &&
+          p.width !== undefined &&
+          p.height !== undefined
+        ) {
+          x1 = Number(p.x);
+          y1 = Number(p.y);
+          x2 = x1 + Number(p.width);
+          y2 = y1 + Number(p.height);
+        } else {
+          const rect = p.rect || p.box || [p.x1, p.y1, p.x2, p.y2];
+          if (rect && rect.length >= 4) {
+            [x1, y1, x2, y2] = rect.map(Number);
+          }
         }
+        mass = Number(p.mass || 0);
+      }
+      if (
+        Number.isFinite(x1) &&
+        Number.isFinite(y1) &&
+        Number.isFinite(x2) &&
+        Number.isFinite(y2) &&
+        Number.isFinite(frame) &&
+        x2 > x1 &&
+        y2 > y1
+      ) {
+        regions.push([x1, y1, x2, y2, frame, mass, 0]);
       }
     }
+    regions.sort((a, b) => a[4] - b[4]);
     if (regions.length > 0) {
       tracks.push({ id, humanTags: tags, regions });
     }
