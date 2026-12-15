@@ -12,10 +12,12 @@ Usage:
 
 import argparse
 import pathlib
+import time
 
 import numpy as np
 import pandas as pd
 import torch
+from torch.utils import data as torch_data
 
 from tvac import device as device_lib
 from tvac.models import augment
@@ -26,14 +28,43 @@ from tvac.models import vjepa
 CHUNK = 256
 
 
+class _TubeEvalDataset(torch_data.Dataset[tuple[torch.Tensor, np.ndarray]]):
+    """Parallel CPU worker dataset for `augment.eval_view` over `tubes.npy`."""
+
+    def __init__(
+        self,
+        tubes_path: pathlib.Path,
+        lengths: np.ndarray,
+        phys: np.ndarray | None,
+    ) -> None:
+        self._tubes_path = tubes_path
+        self._tubes: np.ndarray | None = None
+        self._lengths = lengths
+        self._phys = phys
+        self._empty_phys = np.empty(0, dtype=np.float32)
+
+    def __len__(self) -> int:
+        return len(self._lengths)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, np.ndarray]:
+        if self._tubes is None:
+            self._tubes = np.load(self._tubes_path, mmap_mode="r")
+        view = augment.eval_view(
+            self._tubes[idx], int(self._lengths[idx]), augment.V3
+        )
+        ph = self._empty_phys if self._phys is None else self._phys[idx]
+        return view, ph
+
+
 @torch.no_grad()
 def _predict_logits_chunked(
     model: classify_lib.LoadedModel,
-    tubes: np.ndarray,
+    tubes_path: pathlib.Path,
     lengths: np.ndarray,
     phys: np.ndarray | None,
     device: str,
     batch_size: int,
+    workers: int = 8,
 ) -> np.ndarray:
     dev = torch.device(device)
     if dev.type == "cuda":
@@ -46,17 +77,22 @@ def _predict_logits_chunked(
     else:
         amp = torch.autocast("cpu", enabled=False)
 
+    ds = _TubeEvalDataset(tubes_path, lengths, phys)
+    loader = torch_data.DataLoader(
+        ds,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=workers,
+        pin_memory=dev.type == "cuda",
+        prefetch_factor=2 if workers > 0 else None,
+        persistent_workers=False,
+    )
     out = []
-    n = len(tubes)
+    n = len(lengths)
+    seen = 0
+    t0 = time.perf_counter()
     with amp:
-        for lo in range(0, n, batch_size):
-            hi = min(n, lo + batch_size)
-            views = torch.stack(
-                [
-                    augment.eval_view(tubes[i], int(lengths[i]), augment.V3)
-                    for i in range(lo, hi)
-                ]
-            )
+        for views, ph_batch in loader:
             tok = backbone.pooled_tokens(
                 model.encoder,
                 views,
@@ -67,9 +103,18 @@ def _predict_logits_chunked(
             if phys is None:
                 logits = model.head(tok)
             else:
-                ph = torch.from_numpy(np.ascontiguousarray(phys[lo:hi])).to(dev)
+                ph = ph_batch.to(dev, non_blocking=True)
                 logits = model.head(tok, ph)
             out.append(logits.float().cpu().numpy())
+            seen += len(views)
+            if seen == len(views) or seen % 50000 < batch_size or seen == n:
+                dt = max(time.perf_counter() - t0, 1e-3)
+                rate = seen / dt
+                eta_m = (n - seen) / max(rate, 1e-3) / 60.0
+                print(
+                    f"  dumped {seen}/{n} ({rate:.0f} trk/s, ETA {eta_m:.1f}m)",
+                    flush=True,
+                )
     return np.concatenate(out, axis=0)
 
 
@@ -80,12 +125,13 @@ def main() -> None:
     ap.add_argument("--checkpoint", default="ft2")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument("--batch-size", type=int, default=CHUNK)
+    ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--device", default=device_lib.default())
     ap.add_argument("--compile", action="store_true")
     args = ap.parse_args()
 
     first = args.runs[0]
-    tubes = np.load(first / "tubes.npy", mmap_mode="r")
+    tubes_path = first / "tubes.npy"
     lengths = np.load(first / "tube_len.npy")
     tube_rows = np.load(first / "tube_rows.npy")
     phys_df = pd.read_parquet(first / "physics.parquet")
@@ -108,11 +154,12 @@ def main() -> None:
         )
         logits = _predict_logits_chunked(
             loaded,
-            tubes,
+            tubes_path,
             lengths,
             phys_all,
             args.device,
             args.batch_size,
+            workers=args.workers,
         )
         acc = logits.astype(np.float64) if acc is None else acc + logits
         print(f"scored teacher {ckpt_path} ({len(logits)} tubes)")

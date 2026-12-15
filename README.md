@@ -28,10 +28,11 @@ predictions generalize to unseen cameras and biosecurity incursions.
 | Model | Context | Params | 18-cls **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
 | **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, default)** | 304M | **84.7** | **86.5** | **92.8** (+15.9) | **94.8%** | GPU (+0.1 ms) |
-| **TVAC `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **80.5** | **81.9** | **91.3** (+14.4) | **94.1%** | **2.2 ms** MPS / **53 ms** CPU |
-| **TVAC `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **77.4** | **78.8** | **89.6** (+12.7) | **93.4%** | **0.42 ms** MPS / **9.5 ms** CPU |
-| TVAC `v8.3` `v8_L` (`ft3`) | Single-clip Cross-Track (70K) | 304M | **84.6** | **86.5** | **91.6** (+14.7) | **94.1%** | GPU (+0.1 ms) |
+| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **82.2** | **83.7** | **92.0** (+15.1) | **94.3%** | **2.2 ms** MPS / **53 ms** CPU |
+| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **78.8** | **80.9** | **90.3** (+13.4) | **93.5%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | **79.6** | **82.0** | **89.0** (+12.1) | **92.4%** | GPU |
+| TVAC `v8.3` `convnext-nano` ($T=32$) | Per-track | **9.16M** | **78.1** | **80.6** | **87.3** (+10.4) | **92.0%** | **2.2 ms** MPS / **53 ms** CPU |
+| TVAC `v8.3` `convnext-atto` ($T=16$) | Per-track | **2.12M** | **75.4** | **77.6** | **85.2** (+8.3) | **90.7%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
 - **Predator Free 2050 predators (default Causal 5-min Visit, `α = 0.60`, past-only, zero GPS):** `mustelid` **97.6**, `rodent` **96.6**, `cat` **92.7**, `possum` **91.9**, `hedgehog` **85.1** (**92.8 Macro F1**, +15.9 over Prod), beating Prod on **17 of 18 classes** (`kiwi` **94.7**, `wallaby` **92.7**, `deer` **77.3**, `weka` **54.1**). Full per-class breakdown and species-switch audit in [docs/v9_visit_context.md](docs/v9_visit_context.md).
