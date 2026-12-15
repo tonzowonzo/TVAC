@@ -11,7 +11,7 @@
   --bg: #fcfcfb; --surface: #ffffff; --paper: #fcfcfb; --ink: #1d1c1a; --ink-2: #4a4945; --muted: #64625d;
   --rule: #e4e3dc; --accent: #1d63b8; --accent-soft: #e8f0fb;
   --ok: #1f7a44; --ok-soft: #e7f6ed; --bad: #b4331b; --bad-soft: #fcebe8;
-  --atto: #6d4aff; --prod: #b5b2a8; --tile: #0d0d0c; --chip: #f1f0ea;
+  --nano: #0f9d58; --atto: #6d4aff; --prod: #b5b2a8; --tile: #0d0d0c; --chip: #f1f0ea;
   --fig-filter: none;
 }
 @media (prefers-color-scheme: dark) {
@@ -20,7 +20,7 @@
     --bg: #131312; --surface: #1b1b19; --paper: #fcfcfb; --ink: #ecebe6; --ink-2: #c6c4bd; --muted: #98968f;
     --rule: #2e2d2a; --accent: #7cb1f0; --accent-soft: #1a2838;
     --ok: #5cd18d; --ok-soft: #142c1e; --bad: #f2866f; --bad-soft: #311a16;
-    --atto: #a88fff; --prod: #585752; --tile: #000000; --chip: #262623;
+    --nano: #34d399; --atto: #a88fff; --prod: #585752; --tile: #000000; --chip: #262623;
     --fig-filter: brightness(0.9);
   }
 }
@@ -29,7 +29,7 @@
   --bg: #131312; --surface: #1b1b19; --paper: #fcfcfb; --ink: #ecebe6; --ink-2: #c6c4bd; --muted: #98968f;
   --rule: #2e2d2a; --accent: #7cb1f0; --accent-soft: #1a2838;
   --ok: #5cd18d; --ok-soft: #142c1e; --bad: #f2866f; --bad-soft: #311a16;
-  --atto: #a88fff; --prod: #585752; --tile: #000000; --chip: #262623;
+  --nano: #34d399; --atto: #a88fff; --prod: #585752; --tile: #000000; --chip: #262623;
   --fig-filter: brightness(0.9);
 }
 * { box-sizing: border-box; }
@@ -98,10 +98,12 @@ p { color: var(--ink-2); max-width: 800px; margin: 0 0 12px; }
 .bar-bg { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 4px; transition: width 0.35s ease; }
 .bar-fill.v8 { background: var(--accent); }
+.bar-fill.nano { background: var(--nano); }
 .bar-fill.atto { background: var(--atto); }
 .bar-fill.prod { background: var(--prod); }
 .scores { text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .scores .main { font-weight: 700; color: var(--ink); }
+.scores .nano { color: var(--nano); font-weight: 600; margin-left: 5px; }
 .scores .sub { color: var(--atto); font-weight: 600; margin-left: 5px; }
 .scores .d { display: inline-block; min-width: 46px; text-align: right; font-weight: 650; margin-left: 4px; }
 .scores .d.pos { color: var(--ok); }
@@ -440,9 +442,9 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     </table>
   </div>
 
-  <h2>Per-Species 18-Class Benchmark (TVAC v8.3 + Cross-Track)</h2>
+  <h2>Per-Species 18-Class Benchmark (TVAC v8.3 + Causal 5-min Visit, α = 0.60)</h2>
   <p>
-    Compared to The Cacophony Project's production baseline, <code>v8_L + Cross-Track</code> improves F1 on <strong>17 of 18 classes</strong> — and the compact <strong>2.2M Raspberry Pi student</strong> (<code>convnext-atto + Cross-Track</code>) improves on <strong>16 of 18 classes</strong> including <code>mustelid (+15.7)</code>, <code>wallaby (+30.0)</code>, <code>hedgehog (+15.7)</code>, <code>cat (+11.3)</code>, <code>deer (+10.7)</code>, and <code>kiwi (+6.4)</code>.
+    With the default full setup (<strong>Causal 5-min Visit Transformer, 72K params, past-only, <code>α = 0.60</code>, <code>τ = 1.0</code>, zero GPS</strong>), <code>v8_L</code> improves F1 on <strong>17 of 18 classes</strong> over The Cacophony Project's production baseline. Both distilled students improve on <strong>16 of 18 classes</strong>: the <strong>9.2M server student</strong> (<code>convnext-nano</code>) reaches <code>mustelid 96.8 (+19.5)</code>, <code>rodent 96.4 (+7.8)</code>, <code>kiwi 94.3 (+7.4)</code>, <code>cat 90.3 (+15.3)</code>, <code>wallaby 86.8 (+39.5)</code>, <code>hedgehog 85.4 (+23.4)</code>, and <code>weka 55.0 (+18.6)</code>; the <strong>2.2M Raspberry Pi student</strong> (<code>convnext-atto</code>) reaches <code>mustelid 96.0 (+18.7)</code>, <code>rodent 95.4 (+6.8)</code>, <code>kiwi 93.1 (+6.2)</code>, <code>cat 88.6 (+13.6)</code>, <code>hedgehog 82.5 (+20.5)</code>, and <code>wallaby 80.5 (+33.2)</code>.
   </p>
 
   <div class="controls">
@@ -460,8 +462,9 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   </div>
 
   <div class="legend">
-    <span><span class="swatch" style="background:var(--accent)"></span>TVAC v8_L + Causal 5-min Visit (304M, α=0.60, τ=1.0)</span>
-    <span><span class="swatch" style="background:var(--atto)"></span>TVAC v8.2 convnext-atto + Cross-Track (2.2M Pi, τ=1.0)</span>
+    <span><span class="swatch" style="background:var(--accent)"></span>TVAC v8.3 v8_L + Causal 5-min (304M, α=0.60, τ=1.0)</span>
+    <span><span class="swatch" style="background:var(--nano)"></span>TVAC v8.3 convnext-nano + Causal 5-min (9.2M, α=0.60, τ=1.0)</span>
+    <span><span class="swatch" style="background:var(--atto)"></span>TVAC v8.3 convnext-atto + Causal 5-min (2.2M Pi, α=0.60, τ=1.0)</span>
     <span><span class="swatch" style="background:var(--prod)"></span>Cacophony Prod (CM ref)</span>
   </div>
 
@@ -654,24 +657,24 @@ cd rust/tvac-edge && cargo build --release
 
 <script>
 const DATA = [
-  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 92.7, atto: 80.5, r: 92.7, group: "other" },
-  { cls: "sheep",          n: 52,   prod: 50.6, v8: 75.4, atto: 59.8, r: 82.7, group: "other" },
-  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 85.1, atto: 82.5, r: 86.8, group: "predators" },
-  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 97.6, atto: 96.0, r: 97.0, group: "predators" },
-  { cls: "dog",            n: 143,  prod: 70.1, v8: 87.9, atto: 80.0, r: 88.8, group: "other" },
-  { cls: "deer",           n: 24,   prod: 70.1, v8: 77.3, atto: 38.1, r: 70.8, group: "other" },
-  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.7, atto: 88.6, r: 90.0, group: "predators" },
-  { cls: "weka",           n: 69,   prod: 36.4, v8: 54.1, atto: 40.0, r: 43.5, group: "birds" },
-  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.7, atto: 86.3, r: 90.9, group: "other" },
-  { cls: "possum",         n: 1622, prod: 81.7, v8: 91.9, atto: 89.1, r: 94.5, group: "predators" },
-  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 94.2, atto: 90.6, r: 93.3, group: "other" },
-  { cls: "rodent",         n: 8352, prod: 88.6, v8: 96.6, atto: 95.4, r: 96.6, group: "predators" },
-  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 94.7, atto: 93.1, r: 96.4, group: "birds" },
-  { cls: "human",          n: 2102, prod: 89.1, v8: 95.4, atto: 93.3, r: 95.5, group: "other" },
-  { cls: "bird",           n: 8230, prod: 88.4, v8: 94.1, atto: 93.2, r: 93.1, group: "birds" },
-  { cls: "chicken",        n: 490,  prod: 83.2, v8: 87.2, atto: 86.6, r: 88.0, group: "birds" },
-  { cls: "penguin",        n: 52,   prod: 23.0, v8: 24.3, atto: 28.5, r: 98.1, group: "birds" },
-  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, atto: 97.0, r: 96.1, group: "other" },
+  { cls: "wallaby",        n: 41,   prod: 47.3, v8: 92.7, nano: 86.8, atto: 80.5, r: 92.7, group: "other" },
+  { cls: "sheep",          n: 52,   prod: 50.6, v8: 75.4, nano: 61.7, atto: 59.8, r: 82.7, group: "other" },
+  { cls: "hedgehog",       n: 508,  prod: 62.0, v8: 85.1, nano: 85.4, atto: 82.5, r: 86.8, group: "predators" },
+  { cls: "mustelid",       n: 2649, prod: 77.3, v8: 97.6, nano: 96.8, atto: 96.0, r: 97.0, group: "predators" },
+  { cls: "dog",            n: 143,  prod: 70.1, v8: 87.9, nano: 84.9, atto: 80.0, r: 88.8, group: "other" },
+  { cls: "deer",           n: 24,   prod: 70.1, v8: 77.3, nano: 60.5, atto: 38.1, r: 70.8, group: "other" },
+  { cls: "cat",            n: 1050, prod: 75.0, v8: 92.7, nano: 90.3, atto: 88.6, r: 90.0, group: "predators" },
+  { cls: "weka",           n: 69,   prod: 36.4, v8: 54.1, nano: 55.0, atto: 40.0, r: 43.5, group: "birds" },
+  { cls: "vehicle",        n: 407,  prod: 75.4, v8: 85.7, nano: 84.3, atto: 86.3, r: 90.9, group: "other" },
+  { cls: "possum",         n: 1622, prod: 81.7, v8: 91.9, nano: 90.8, atto: 89.1, r: 94.5, group: "predators" },
+  { cls: "leporidae",      n: 2454, prod: 85.1, v8: 94.2, nano: 92.7, atto: 90.6, r: 93.3, group: "other" },
+  { cls: "rodent",         n: 8352, prod: 88.6, v8: 96.6, nano: 96.4, atto: 95.4, r: 96.6, group: "predators" },
+  { cls: "kiwi",           n: 722,  prod: 86.9, v8: 94.7, nano: 94.3, atto: 93.1, r: 96.4, group: "birds" },
+  { cls: "human",          n: 2102, prod: 89.1, v8: 95.4, nano: 94.3, atto: 93.3, r: 95.5, group: "other" },
+  { cls: "bird",           n: 8230, prod: 88.4, v8: 94.1, nano: 93.9, atto: 93.2, r: 93.1, group: "birds" },
+  { cls: "chicken",        n: 490,  prod: 83.2, v8: 87.2, nano: 86.9, atto: 86.6, r: 88.0, group: "birds" },
+  { cls: "penguin",        n: 52,   prod: 23.0, v8: 24.3, nano: 27.2, atto: 28.5, r: 98.1, group: "birds" },
+  { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, nano: 97.0, atto: 97.0, r: 96.1, group: "other" },
 ];
 
 let curFilter = "all";
@@ -695,15 +698,17 @@ function render() {
     const sign = delta >= 0 ? "+" : "";
     const cls = delta >= 0 ? "pos" : "neg";
     return `
-      <div class="bar-row" title="${d.cls}: v8_L F1=${d.v8} (R=${d.r}%), atto F1=${d.atto}, Prod F1=${d.prod} (N=${d.n.toLocaleString()})">
+      <div class="bar-row" title="${d.cls}: v8_L F1=${d.v8} (R=${d.r}%), nano F1=${d.nano}, atto F1=${d.atto}, Prod F1=${d.prod} (N=${d.n.toLocaleString()})">
         <div class="cls-name">${d.cls}<span class="cls-n">N = ${d.n.toLocaleString()}</span></div>
         <div class="tracks">
           <div class="bar-bg"><div class="bar-fill v8" style="width:${d.v8}%"></div></div>
+          <div class="bar-bg"><div class="bar-fill nano" style="width:${d.nano}%"></div></div>
           <div class="bar-bg"><div class="bar-fill atto" style="width:${d.atto}%"></div></div>
           <div class="bar-bg"><div class="bar-fill prod" style="width:${d.prod}%"></div></div>
         </div>
         <div class="scores">
           <span class="main">${d.v8.toFixed(1)}</span>
+          <span class="nano">${d.nano.toFixed(1)}</span>
           <span class="sub">${d.atto.toFixed(1)}</span>
           <span class="d ${cls}">${sign}${delta.toFixed(1)}</span>
         </div>
