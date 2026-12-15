@@ -195,7 +195,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px
 </main>
 
 <script type="module">
-import { decodeCPTV, parseMetadataJSON } from "./demo/cptv.js";
+import { decodeCPTV, parseMetadataJSON } from "./demo/cptv.js?v=2";
 import {
   PF2050_PREDATORS,
   clipBackground,
@@ -593,10 +593,11 @@ document.getElementById("runBtn").addEventListener("click", async () => {
   }
   try {
     setStatus(`Decoding ${cptvFile.name}…`);
-    const [clip, meta] = await Promise.all([
-      decodeCPTV(await cptvFile.arrayBuffer()),
-      metaFile.text().then(parseMetadataJSON),
-    ]);
+    const clip = await decodeCPTV(await cptvFile.arrayBuffer());
+    const meta = parseMetadataJSON(await metaFile.text(), clip.fps || 9);
+    if (!meta.tracks.length) {
+      throw new Error("No valid tracks found in metadata file.");
+    }
     if (meta.startTime) clip.startTime = meta.startTime;
     if (meta.model) clip.model = meta.model;
     await runInference(clip, meta.tracks);
