@@ -61,6 +61,15 @@ PRETRAINED_PRESETS: dict[str, PretrainedSpec] = {
         head_heads=4,
         input_size=64,
     ),
+    # ~16.0M params (stage 2 = stride 16; EffNetV2-B3 / ConvNeXt-Tiny tier).
+    "convnext-tiny": PretrainedSpec(
+        backbone="convnext_tiny",
+        out_index=2,
+        head_dim=384,
+        head_layers=2,
+        head_heads=6,
+        input_size=64,
+    ),
     # ~3.4M params (layer3 = stride 16).
     "resnet18d": PretrainedSpec(
         backbone="resnet18d",
