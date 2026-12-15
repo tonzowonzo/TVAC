@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TVAC v8.1 — Live In-Browser Demo (ONNX Web)</title>
-<meta name="description" content="Run TVAC v8.1 thermal wildlife classification (convnext-atto 2.12M Pi & convnext-nano 9.16M server) 100% locally in your browser via ONNX Runtime Web.">
+<title>TVAC v8.3 — Live In-Browser Demo (ONNX Web)</title>
+<meta name="description" content="Run TVAC v8.3 thermal wildlife classification (convnext-atto 2.19M Pi & convnext-nano 9.23M server) 100% locally in your browser via ONNX Runtime Web.">
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <style>
 :root {
@@ -85,13 +85,13 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px
     <button class="btn-ghost" id="themeBtn" type="button">Toggle theme</button>
   </div>
 
-  <h1>TVAC v8.1 Live Thermal Classifier</h1>
+  <h1>TVAC v8.3 Live Thermal Classifier</h1>
   <p class="lede">
-    Run distilled TVAC v8.1 ONNX models (<code>convnext-atto</code> 2.12M Pi &amp; <code>convnext-nano</code> 9.16M Server) locally inside your browser via WebAssembly. Your <code>.cptv</code> clips never leave your machine.
+    Run distilled TVAC v8.3 ONNX models (<code>convnext-atto</code> 2.19M Pi &amp; <code>convnext-nano</code> 9.23M Server) locally inside your browser via WebAssembly. Your <code>.cptv</code> clips never leave your machine.
   </p>
   <div class="links">
     <a href="index.html">← Project page</a>
-    <a href="https://huggingface.co/tonzowonzo/TVAC">Hugging Face weights (v0.8.1)</a>
+    <a href="https://huggingface.co/tonzowonzo/TVAC">Hugging Face weights (v0.8.3)</a>
     <a href="https://github.com/tonzowonzo/TVAC">GitHub (MIT)</a>
   </div>
 
@@ -190,7 +190,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); border-top: 1px
   </div>
 
   <footer>
-    TVAC v8.1 · Author: Tim Iles · Code: MIT · Weights: CC BY-SA 4.0 attributing <a href="https://cacophony.org.nz">The Cacophony Project</a>.
+    TVAC v8.3 · Author: Tim Iles · Code: MIT · Weights: CC BY-SA 4.0 attributing <a href="https://cacophony.org.nz">The Cacophony Project</a>.
   </footer>
 </main>
 
@@ -207,7 +207,7 @@ import {
   usableRegions,
 } from "./demo/tvac_prep.js";
 
-const HF_BASE = "https://huggingface.co/tonzowonzo/TVAC/resolve/v0.8.2";
+const HF_BASE = "https://huggingface.co/tonzowonzo/TVAC/resolve/main";
 const MODEL_URLS = {
   atto: `${HF_BASE}/student_atto_pi/model.onnx`,
   nano: `${HF_BASE}/student_nano/model.onnx`,
