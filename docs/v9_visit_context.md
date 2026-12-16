@@ -10,7 +10,7 @@ future clips.
 ## Unseen-Camera Benchmark (`n = 38,308` tracks, 140 cameras, `τ = 1.0`)
 
 Trained on `573,726` non-test teacher logits (`runs/v8_local/v8_teacher/teacher_logits.npz`)
-and evaluated cold on `v8.3 v8_L ft3` unseen-camera test tracks:
+and evaluated cold on `v8.3 v8_L ft3` official held-out test tracks:
 
 | Model | 18-F1 | PF2050 F1 | Acc | Notes |
 |---|---:|---:|---:|---|
@@ -38,7 +38,7 @@ and evaluated cold on `v8.3 v8_L ft3` unseen-camera test tracks:
 
 ### Adversarial Stress Test: Species-Switch Inertia
 
-| Subset (unseen-camera test) | `n` | `0s` | `Causal 5m` | `Causal 10m` |
+| Subset (official held-out test) | `n` | `0s` | `Causal 5m` | `Causal 10m` |
 |---|---:|---:|---:|---:|
 | Lone-clip visits (no prior clip) | `15,649` | `93.05%` | `93.08%` | `93.03%` |
 | Clip #1 of multi-clip visit | `5,700` | `94.16%` | `94.28%` | `94.18%` |
@@ -66,7 +66,7 @@ penalty more acutely.
     **`max_abs_diff <= 1.91e-6`**.
   - ONNX Runtime CPU latency: **`0.068 ms/clip`** (`L = 5`),
     **`0.104 ms/clip`** (`L = 12`).
-  - `VisitRingBuffer` streaming on unseen camera `A209` (`700` clips, `4,655`
+  - `VisitRingBuffer` streaming on held-out test camera `A209` (`700` clips, `4,655`
     tracks): **`0.416 ms/clip`** in PyTorch CPU (~`2.3 KB` RAM for 20 tracks,
     zero disk persistence).
 - **Remaining edge wiring before merge:** Wire `--visit-window 300` into

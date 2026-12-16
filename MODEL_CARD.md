@@ -44,7 +44,7 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
 
 ## Evaluation Results
 
-### TVAC v8 on 2026 `cacophony-test` (38,308 Tracks, 140 Unseen Camera Units, 18 Classes)
+### TVAC v8 on 2026 `cacophony-test` (38,308 Tracks, 140 Camera Units, Clip-Disjoint Official Split, 18 Classes)
 
 Evaluated with untuned Bayes training prior (`τ = 1.0`, zero test tuning; see
 [docs/results.md](docs/results.md) for full per-class tables and ablations):

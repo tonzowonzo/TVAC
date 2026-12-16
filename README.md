@@ -21,8 +21,8 @@
 
 ## Results (TVAC v8.3)
 
-Trained on **288,281** Cacophony `.cptv` clips (excluding all test clips) and scored on **38,308** official test tracks
-across **140 unseen camera units** (`18` classes, untuned Bayes prior `τ = 1.0`). Models omit GPS/geographic priors so
+Trained on **288,281** Cacophony `.cptv` clips (strictly excluding all test clips) and scored on **38,308** official test tracks
+across **140 camera units** (clip-disjoint `test-tracks.json` split, `18` classes, untuned Bayes prior `τ = 1.0`; `95.0%` acc on the 17 strictly unseen sites). Models omit GPS/geographic priors so
 predictions generalize to unseen cameras and biosecurity incursions.
 
 | Model | Context | Params | 18-cls **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
@@ -59,7 +59,7 @@ CausalVisitTransformer (72K, 5-min past-only, α=0.60, <0.1 ms) ──► Bayes 
 ## Quick Start
 
 ### 1. In-browser demo (zero install)
-Open [tonzowonzo.github.io/TVAC/demo.html](https://tonzowonzo.github.io/TVAC/demo.html) to test 6 unseen-camera clips or drop your own `.cptv` + `.txt` locally in WebAssembly.
+Open [tonzowonzo.github.io/TVAC/demo.html](https://tonzowonzo.github.io/TVAC/demo.html) to test 6 held-out test clips or drop your own `.cptv` + `.txt` locally in WebAssembly.
 
 ### 2. Python CLI (recommended — uses `.txt` track boxes)
 Requires Python 3.12 and [uv](https://docs.astral.sh/uv/); auto-selects CUDA → Apple MPS → CPU and downloads `hf://` weights on first run:

@@ -11,7 +11,7 @@ token (`V8_TOKEN_COLUMNS`, no GPS or YOLO features).
 
 All v8 numbers below are **pure per-track** predictions with untuned Bayes training-prior rescaling (`τ = 1.0`, zero
 test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,308** non-insect labelled tracks across
-**140 unseen camera units** (`scripts/evaluate_v8.py --prior-tau 1.0`):
+**140 camera units** (official clip-disjoint `test-tracks.json` split; `95.0%` acc on the 17 strictly unseen sites, `scripts/evaluate_v8.py --prior-tau 1.0`):
 
 ### Headline Comparison
 
