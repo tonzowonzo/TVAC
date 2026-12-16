@@ -78,7 +78,7 @@ uv run tvac classify \
 ### 3. Raspberry Pi ONNX (zero PyTorch, uses `.txt` tracks)
 ```bash
 pip install onnxruntime numpy huggingface_hub
-hf download tonzowonzo/TVAC --revision v0.8.2 \
+hf download tonzowonzo/TVAC \
   config.json student_atto_pi/model.onnx student_atto_pi/pi_infer.py --local-dir tvac_pi
 python tvac_pi/student_atto_pi/pi_infer.py \
   --model tvac_pi/student_atto_pi/model.onnx --config tvac_pi/config.json --tau 1.0
