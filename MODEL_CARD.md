@@ -11,14 +11,17 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
   100%-clean `bw16` crops + 8,331 mined rare unlabelled tracks), 1,216-token foveated
   attentive head (`--pool foveated`), and a **76-feature location-agnostic physics token**
   (`tvac.features.physics.V8_TOKEN_COLUMNS`).
-- **Clip-Level Cross-Track Attention (`v8.2`, 70.1K params, 276 KB, `< 0.1 ms`):**
-  Shared 2-layer residual Transformer (`tvac.fusion.cross_track`) over per-track log-probs
-  and 8 clip-relative geometry/time/entropy features (zero site features).
-- **Server Student (`v8.2` `convnext-nano`, 9.23M params, $T=32$, ~35 MB ONNX FP32 / 10 MB INT8):**
-  Pretrained `convnext_nano` backbone + 76-feature physics token + Cross-Track. Runs at
-  **2.15 ms/track** (MPS batched, 464 tracks/s) and **52.8 ms/track** on 4-thread CPU.
-- **Edge / Raspberry Pi Student (`v8.2` `convnext-atto`, 2.19M params, 8.6 MB ONNX FP32 / 2.4 MB INT8):**
-  Pretrained `convnext_atto` backbone ($T=16$) + 76-feature physics token + Cross-Track.
+- **Causal 5-Minute Visit Transformer (`tvac.fusion.visit_cross_track`, 72K params, 284 KB, `< 0.1 ms` ONNX, default):**
+  Strictly clip-causal (past-only, zero lookahead) 2-layer Transformer over per-track
+  log-probs and clip-relative geometry/time/entropy features across a 5-minute
+  same-camera window (`α = 0.60` logit blend, zero GPS).
+- **Server Students (`v8.3` `convnext-tiny` 16.05M & `convnext-nano` 9.23M, $T=32$):**
+  Distilled from `v8_L (ft3)` logits + 76-feature physics token + Causal 5-min Visit.
+  `convnext-tiny` (`64 MB` ONNX FP32 / `18 MB` INT8) runs at **3.4 ms/track** MPS and
+  **55.6 ms/track** 4-thread CPU; `convnext-nano` (`36 MB` FP32 / `10 MB` INT8) runs at
+  **2.2 ms/track** MPS and **52.8 ms/track** 4-thread CPU.
+- **Edge / Raspberry Pi Student (`v8.3` `convnext-atto`, 2.19M params, 8.6 MB ONNX FP32 / 2.4 MB INT8):**
+  Pretrained `convnext_atto` backbone ($T=16$) + 76-feature physics token + Causal 5-min Visit.
   Runs at **0.42 ms/track** (MPS batched) and **9.5 ms/track** on 4-thread CPU (**105 tracks/s**).
 - **Optional Auto-Tracker Fallback (`v8.3` `ThermalCenterNet`, 0.80M params, 3.2 MB):**
   Stride-4 radiometric thermal detector (`tvac.detect`) for raw `.cptv` clips without `.txt`
@@ -43,17 +46,19 @@ radiometric thermal clips from [The Cacophony Project](https://cacophony.org.nz)
 
 ### TVAC v8 on 2026 `cacophony-test` (38,308 Tracks, 140 Unseen Camera Units, 18 Classes)
 
-Pure per-track evaluation with untuned Bayes training prior (`τ = 1.0`, zero clip/visit
-smoothing; see [docs/results.md](docs/results.md) for full per-class tables):
+Evaluated with untuned Bayes training prior (`τ = 1.0`, zero test tuning; see
+[docs/results.md](docs/results.md) for full per-class tables and ablations):
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|
-| **TVAC `v8.3` `v8_L` (`ft3`)** | **+ Cross-Track (70K)** | 304M | 83.7 / **89.4** / **84.6** | **86.5** | **91.6** | **94.1%** |
-| **TVAC `v8.2` `convnext-nano` ($T=32$)** | **+ Cross-Track (70K)** | 9.23M | 84.2 / 85.2 / **82.8** | **84.7** | **90.0** | **93.4%** |
-| **TVAC `v8.2` `convnext-atto` ($T=16$)** | **+ Cross-Track (70K)** | 2.19M | 81.7 / 81.8 / **79.3** | **81.1** | **87.6** | **92.4%** |
-| **TVAC `v8.3` `v8_L` (`ft3`)** | Per-track | 304M | 80.3 / 84.0 / **79.6** | **82.0** | **89.0** | **92.4%** |
-| TVAC `v8.1` `convnext-nano` ($T=32$) | Per-track | 9.16M | 80.3 / 78.1 / 76.2 | 78.0 | 86.5 | 91.6% |
-| TVAC `v8.1` `convnext-atto` ($T=16$) | Per-track | 2.12M | 77.6 / 76.5 / 74.3 | 76.7 | 84.1 | 90.5% |
+| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 304M | **84.8** / **88.6** / **84.7** | **86.5** | **92.8** | **94.8%** |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 16.05M | 83.5 / 85.0 / **82.5** | **83.8** | **91.7** | **94.4%** |
+| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 9.23M | 83.8 / 84.5 / **82.2** | **83.7** | **92.0** | **94.3%** |
+| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 2.19M | 80.0 / 81.7 / **78.8** | **80.9** | **90.3** | **93.5%** |
+| TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | 80.3 / 84.0 / **79.6** | **82.0** | **89.0** | **92.4%** |
+| TVAC `v8.3` `convnext-tiny` ($T=32$) | Per-track | 15.98M | 81.3 / 81.4 / **79.0** | **81.0** | **87.9** | **92.2%** |
+| TVAC `v8.3` `convnext-nano` ($T=32$) | Per-track | 9.16M | 80.2 / 80.7 / **78.1** | **80.6** | **87.3** | **92.0%** |
+| TVAC `v8.3` `convnext-atto` ($T=16$) | Per-track | 2.12M | 78.0 / 78.2 / **75.4** | **77.6** | **85.2** | **90.7%** |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 / 75.7 / ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 
 ### TVAC v7 on LILA Held-Out Half (15,034 Tracks / 14,739 Non-Insect, 16 Classes)
@@ -86,21 +91,22 @@ Single-seed `v7_s0` (`ft2`, ViT-B 86M), dev-tuned clip/visit post-processing:
 
 ## Weights Access
 
-Pretrained TVAC v8.1 weights (tagged `v0.8.1`, CC BY-SA 4.0) are hosted on
+Pretrained TVAC v8.3 weights (CC BY-SA 4.0) are hosted on
 [Hugging Face (`tonzowonzo/TVAC`)](https://huggingface.co/tonzowonzo/TVAC), with
 a zero-server in-browser ONNX Web demo on
 [GitHub Pages](https://tonzowonzo.github.io/TVAC/demo.html) and
 [Hugging Face Spaces](https://huggingface.co/spaces/tonzowonzo/TVAC):
 
-- `teacher_v8_L/model.safetensors` — `v8_L` ViT-L teacher (FP16, 584 MiB)
-- `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32/INT8)
-- `student_atto_pi/` — `convnext-atto` 2.12M Raspberry Pi student (`safetensors`, ONNX FP32/INT8, standalone `pi_infer.py`)
-- `cross_track/` — TVAC v8.2 70K `ClipCrossTrackTransformer` (`model.safetensors` 276 KB, `model.onnx` 342 KB)
+- `teacher_v8_L/model.safetensors` — `v8_L` ViT-L (`ft3`) teacher (FP16, 612 MB)
+- `student_tiny/` — `convnext-tiny` 15.98M server student (`safetensors`, ONNX FP32 64 MB / INT8 18 MB)
+- `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32 36 MB / INT8 10 MB)
+- `student_atto_pi/` — `convnext-atto` 2.12M Raspberry Pi student (`safetensors`, ONNX FP32 8.6 MB / INT8 2.4 MB, standalone `pi_infer.py`)
+- `visit_cross_track/` — 72K `CausalVisitTransformer` (`model.safetensors` 284 KB, `model.onnx` 298 KB, enabled by default)
+- `detector_v8_3/` — optional 0.80M `ThermalCenterNet` auto-tracker fallback (`detector.safetensors` / `detector.onnx`, 3.2 MB)
 
 `tvac classify` accepts local paths, `hf://` Hub URIs (auto-cached via
 `huggingface_hub`), or private `r2:` URIs:
 
 ```bash
-uv run tvac classify --checkpoint hf://tonzowonzo/TVAC@v0.8.1/teacher_v8_L/model.safetensors clip.cptv
-uv run tvac classify --checkpoint r2:runs_v8/v8_L/ft2.pt clip.cptv
+uv run tvac classify --checkpoint hf://tonzowonzo/TVAC/teacher_v8_L/model.safetensors clip.cptv
 ```

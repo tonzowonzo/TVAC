@@ -230,7 +230,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <div class="step">
       <div class="num">04 · Edge Students</div>
       <b>573k Semi-Sup Distill</b>
-      <span>Cached soft teacher logits → 2.12M Raspberry Pi &amp; 9.16M server ONNX students.</span>
+      <span>Cached <code>ft3</code> teacher logits → 2.2M Pi, 9.2M nano &amp; 16.0M tiny ONNX students.</span>
     </div>
   </div>
 
@@ -528,7 +528,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         <span class="chip ok">v8_L: kiwi (0.76)</span>
         <span class="chip ok">atto Pi: kiwi (0.82)</span>
       </div>
-      <p class="cap">Foraging posture and ground-bird thermal profile cleanly separated from generic birds (89.5 F1 for <code>v8_L</code>, 89.0 for <code>atto</code>).</p>
+      <p class="cap">Foraging posture and ground-bird thermal profile cleanly separated from generic birds (94.7 F1 for <code>v8_L</code>, 93.1 for <code>atto</code> with Causal 5-min Visit).</p>
     </div>
 
     <div class="demo-card" data-kind="ok">
@@ -539,7 +539,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
         <span class="chip ok">v8_L: cat (0.73)</span>
         <span class="chip ok">atto Pi: cat (0.82)</span>
       </div>
-      <p class="cap">Feral cat on an unseen camera site — both teacher and Raspberry Pi student agree cleanly (<code>v8_L</code> reaches 87.6 F1 across 1,050 test cats).</p>
+      <p class="cap">Feral cat on an unseen camera site — both teacher and Raspberry Pi student agree cleanly (<code>v8_L</code> reaches 92.7 F1 across 1,050 test cats).</p>
     </div>
 
     <div class="demo-card" data-kind="ok">
@@ -640,7 +640,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   </div>
   <figure>
     <img id="cmImg" src="assets/v8_L_cm18.png?v=6" alt="TVAC 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
-    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 unseen camera units — 84.7 F1 / 92.8 PF2050 / 94.8% Acc). Full comparison with <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
+    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 unseen camera units — 84.7 F1 / 92.8 PF2050 / 94.8% Acc). Full comparison with <code>convnext-tiny</code>, <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
   </figure>
 
   <h2>Quick Start &amp; Citation</h2>
@@ -650,8 +650,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 git clone --recurse-submodules https://github.com/tonzowonzo/TVAC.git
 cd TVAC && uv sync
 uv run tvac classify \
-  --checkpoint hf://tonzowonzo/TVAC@v0.8.2/teacher_v8_L/model.safetensors \
-  --cross-track hf://tonzowonzo/TVAC@v0.8.2/cross_track/model.safetensors clip.cptv
+  --checkpoint hf://tonzowonzo/TVAC/teacher_v8_L/model.safetensors clip.cptv
 
 # Optional raw-.cptv fallback (no .txt metadata): add --detector detector.pt
 # Or zero-Python Rust E2E binary (360 ms cold-start, 706 ms/clip on 4-thread CPU):
@@ -782,7 +781,7 @@ const TAU_POINTS = [
   { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 75.9, r: 92.4, f1: 81.0, acc: 93.6, pf: 91.5, must_r: 97.8, kiwi_r: 98.1 },
   { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 80.0, r: 91.5, f1: 83.4, acc: 94.2, pf: 92.2, must_r: 97.5, kiwi_r: 97.8 },
   { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 82.4, r: 89.9, f1: 84.1, acc: 94.5, pf: 92.5, must_r: 97.4, kiwi_r: 97.5 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 84.8, r: 88.6, f1: 84.7, acc: 94.7, pf: 92.8, must_r: 97.0, kiwi_r: 96.4 },
+  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 84.8, r: 88.6, f1: 84.7, acc: 94.8, pf: 92.8, must_r: 97.0, kiwi_r: 96.4 },
 ];
 
 function renderTau(idx) {
