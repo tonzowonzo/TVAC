@@ -28,9 +28,11 @@ predictions generalize to unseen cameras and biosecurity incursions.
 | Model | Context | Params | 18-cls **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
 | **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, default)** | 304M | **84.7** | **86.5** | **92.8** (+15.9) | **94.8%** | GPU (+0.1 ms) |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **16.05M** | **82.5** | **83.8** | **91.7** (+14.8) | **94.4%** | **3.4 ms** MPS / **56 ms** CPU |
 | **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **82.2** | **83.7** | **92.0** (+15.1) | **94.3%** | **2.2 ms** MPS / **53 ms** CPU |
 | **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **78.8** | **80.9** | **90.3** (+13.4) | **93.5%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | **79.6** | **82.0** | **89.0** (+12.1) | **92.4%** | GPU |
+| TVAC `v8.3` `convnext-tiny` ($T=32$) | Per-track | **15.98M** | **79.0** | **81.0** | **87.9** (+11.0) | **92.2%** | **3.4 ms** MPS / **56 ms** CPU |
 | TVAC `v8.3` `convnext-nano` ($T=32$) | Per-track | **9.16M** | **78.1** | **80.6** | **87.3** (+10.4) | **92.0%** | **2.2 ms** MPS / **53 ms** CPU |
 | TVAC `v8.3` `convnext-atto` ($T=16$) | Per-track | **2.12M** | **75.4** | **77.6** | **85.2** (+8.3) | **90.7%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
@@ -49,7 +51,7 @@ raw .cptv / .hdf5 (uint16 thermals; auto-endianness bw16 decoder)
   ▼
 3-channel scale-adaptive v3 tube (48×48) + 76 physics features (motion, heat, sensor)
   ├─► V-JEPA 2.1 ViT-L teacher (304M, 1,216 foveated tokens)
-  ├─► Distilled ConvNeXt 2.5D students: nano (9.2M server) / atto (2.2M Pi)
+  ├─► Distilled ConvNeXt 2.5D students: tiny (16.0M) / nano (9.2M server) / atto (2.2M Pi)
   ▼
 CausalVisitTransformer (72K, 5-min past-only, α=0.60, <0.1 ms) ──► Bayes prior dial τ ∈ [0, 1] ──► 18 classes
 ```

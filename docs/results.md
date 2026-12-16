@@ -19,8 +19,10 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤76.8 | 75.7 | ≤71.5 | ≤73.1 | 76.9 | 88.0% |
 | **TVAC `v8_L` (`ft3`, +8.3k rare)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 304M | **84.8** | 88.6 | **84.7** (+13.2) | **86.5** (+13.4) | **92.8** (+15.9) | **94.8%** (+6.8%) |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | **16.05M** | 83.5 | 85.0 | **82.5** (+11.0) | **83.8** (+10.7) | **91.7** (+14.8) | **94.4%** (+6.4%) |
 | **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | **9.23M** | 83.8 | 84.5 | **82.2** (+10.7) | **83.7** (+10.6) | **92.0** (+15.1) | **94.3%** (+6.3%) |
 | **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | **2.19M** | 80.0 | 81.7 | **78.8** (+7.3) | **80.9** (+7.8) | **90.3** (+13.4) | **93.5%** (+5.5%) |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | Per-track | **15.98M** | 81.3 | 81.4 | **79.0** (+7.5) | **81.0** (+7.9) | **87.9** (+11.0) | **92.2%** (+4.2%) |
 | **TVAC `v8.3` `convnext-nano` ($T=32$)** | Per-track | **9.16M** | 80.2 | 80.7 | **78.1** (+6.6) | **80.6** (+7.5) | **87.3** (+10.4) | **92.0%** (+4.0%) |
 | **TVAC `v8.3` `convnext-atto` ($T=16$)** | Per-track | **2.12M** | 78.0 | 78.2 | **75.4** (+3.9) | **77.6** (+4.5) | **85.2** (+8.3) | **90.7%** (+2.7%) |
 | **TVAC `v8.3` `v8_L` (`ft3`, +8.3k rare)** | **+ Cross-Track (70K)** | 304M | 83.7 | **89.4** | **84.6** (+13.1) | **86.5** (+13.4) | **91.6** (+14.7) | **94.1%** (+6.1%) |
@@ -82,6 +84,7 @@ test-set tuning and no clip pooling or ±5 min visit smoothing) over the **38,30
 - **Measured latencies:**
   - `convnext-atto` (2.12M, $T=16$): **0.42 ms/track** Apple MPS (`bs=64`), **9.5 ms/track** 4-thread ONNX CPU FP32 (`8.6 MB`, 105 tracks/s; `2.4 MB` INT8).
   - `convnext-nano` (9.16M, $T=32$): **2.15 ms/track** Apple MPS (`bs=64`, 464 tracks/s), **52.8 ms/track** 4-thread ONNX CPU FP32 (`~35 MB`, 18.9 tracks/s; `10.0 MB` INT8).
+  - `convnext-tiny` (15.98M, $T=32$): **3.38 ms/track** Apple MPS (`bs=16`, 295 tracks/s), **55.6 ms/track** 4-thread ONNX CPU FP32 (`64.1 MB`, 18.0 tracks/s; `17.8 MB` INT8).
 
 ### Per-Class 18-Class Breakdown (`τ = 1.0`, 38,308 Tracks)
 
