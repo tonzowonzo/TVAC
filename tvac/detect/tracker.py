@@ -144,9 +144,120 @@ class _ActiveTrack:
     scores: list[float]
 
 
+def _merge_two_tracks(a: hdf5.HdfTrack, b: hdf5.HdfTrack) -> hdf5.HdfTrack:
+    """Merges two fragment tracks, taking the union box on shared frames."""
+    by_f: dict[int, list[int]] = {}
+    for r in a.regions:
+        by_f[int(r[4])] = [int(v) for v in r]
+    for r in b.regions:
+        fi = int(r[4])
+        if fi in by_f:
+            cur = by_f[fi]
+            x1 = min(cur[0], int(r[0]))
+            y1 = min(cur[1], int(r[1]))
+            x2 = max(cur[2], int(r[2]))
+            y2 = max(cur[3], int(r[3]))
+            by_f[fi] = [x1, y1, x2, y2, fi, (x2 - x1) * (y2 - y1), 0]
+        else:
+            by_f[fi] = [int(v) for v in r]
+    rows = [by_f[f] for f in sorted(by_f)]
+    return hdf5.HdfTrack(
+        id=a.id,
+        regions=np.asarray(rows, dtype=np.int64),
+        human_tags=a.human_tags or b.human_tags,
+        ai_tag=a.ai_tag or b.ai_tag,
+    )
+
+
+def _box_edge_gap(a: np.ndarray, b: np.ndarray) -> float:
+    """Euclidean gap (px) between two boxes (`0.0` when overlapping)."""
+    dx = max(0.0, float(max(a[0], b[0]) - min(a[2], b[2])))
+    dy = max(0.0, float(max(a[1], b[1]) - min(a[3], b[3])))
+    return float(np.hypot(dx, dy))
+
+
+def stitch_tracks(
+    tracks: tuple[hdf5.HdfTrack, ...] | list[hdf5.HdfTrack],
+    *,
+    max_gap: int = 10,
+    max_overlap: int = 18,
+    max_dist_px: float = 24.0,
+    max_edge_gap_px: float = 14.0,
+) -> tuple[hdf5.HdfTrack, ...]:
+    """Stitches fragmented tracks from pauses or body-part splits.
+
+    Handles two common thermal tracking failure modes without merging two
+    separate animals foraging side-by-side:
+    1. Sequential handoff (`0 < start(B) - end(A) <= max_gap`) where `A`'s end
+       box is within `max_dist_px` of `B`'s start box.
+    2. Brief part-split handoff (`1 <= overlap <= max_overlap`, `end(B) >
+       end(A)`) where two boxes on the same moving animal (e.g. head and feet
+       separated by insulated feathers) stay within `max_edge_gap_px` on their
+       shared frames before one dies and the other continues.
+    """
+    cur = sorted(tracks, key=lambda t: int(t.regions[0, 4]))
+    changed = True
+    while changed and len(cur) > 1:
+        changed = False
+        for i in range(len(cur)):
+            a = cur[i]
+            fa = {int(r[4]): r for r in a.regions}
+            end_a = int(a.regions[-1, 4])
+            best_j = -1
+            best_dist = 1e9
+            for j in range(len(cur)):
+                if i == j:
+                    continue
+                b = cur[j]
+                start_b = int(b.regions[0, 4])
+                end_b = int(b.regions[-1, 4])
+                if end_b <= end_a and start_b >= int(a.regions[0, 4]):
+                    # Contained time span: only merge if physically close.
+                    fb = {int(r[4]): r for r in b.regions}
+                    shared = sorted(set(fa) & set(fb))
+                    if shared and len(shared) <= max_overlap:
+                        gaps = [_box_edge_gap(fa[f], fb[f]) for f in shared]
+                        med_gap = float(np.median(gaps))
+                        if med_gap <= max_edge_gap_px and med_gap < best_dist:
+                            best_dist = med_gap
+                            best_j = j
+                    continue
+
+                gap = start_b - end_a
+                if 0 < gap <= max_gap:
+                    # Case 1: sequential handoff after brief pause/dropout.
+                    ra = a.regions[-1]
+                    rb = b.regions[0]
+                    cxa, cya = 0.5 * (ra[0] + ra[2]), 0.5 * (ra[1] + ra[3])
+                    cxb, cyb = 0.5 * (rb[0] + rb[2]), 0.5 * (rb[1] + rb[3])
+                    dist = float(np.hypot(cxb - cxa, cyb - cya))
+                    if dist <= max_dist_px and dist < best_dist:
+                        best_dist = dist
+                        best_j = j
+                elif gap <= 0 and end_b > end_a:
+                    # Case 2: brief co-occurring body-part split handoff.
+                    fb = {int(r[4]): r for r in b.regions}
+                    shared = sorted(set(fa) & set(fb))
+                    if 1 <= len(shared) <= max_overlap:
+                        gaps = [_box_edge_gap(fa[f], fb[f]) for f in shared]
+                        med_gap = float(np.median(gaps))
+                        if med_gap <= max_edge_gap_px and med_gap < best_dist:
+                            best_dist = med_gap
+                            best_j = j
+            if best_j >= 0:
+                merged = _merge_two_tracks(cur[i], cur[best_j])
+                cur[i] = merged
+                cur.pop(best_j)
+                changed = True
+                break
+    cur.sort(key=lambda t: int(t.regions[0, 4]))
+    return tuple(cur)
+
+
 def associate_detections(
     per_frame: list[list[Detection]],
     *,
+    low_per_frame: list[list[Detection]] | None = None,
     max_age: int = 6,
     min_hits: int = 3,
     max_dist_px: float = 28.0,
@@ -154,6 +265,7 @@ def associate_detections(
     min_motion_px: float = 0.0,
     size_penalty: float = 0.25,
     smooth_wh_alpha: float = 0.45,
+    stitch: bool = True,
 ) -> tuple[hdf5.HdfTrack, ...]:
     """Associates per-frame detections into multi-object tracks via Hungarian.
 
@@ -164,6 +276,9 @@ def associate_detections(
 
     Args:
         per_frame: Per-frame `Detection` lists from a detector or proposal step.
+        low_per_frame: Optional low-confidence detections per frame used in
+            ByteTrack stage-2 matching to recover paused active tracks without
+            spawning new tracks.
         max_age: Maximum missed frames before terminating an active track.
         min_hits: Minimum matched frames required to keep a finished track.
         max_dist_px: Maximum centroid distance (px) for non-overlapping matches.
@@ -174,6 +289,8 @@ def associate_detections(
             cost so tracks prefer detections with consistent scale.
         smooth_wh_alpha: EMA weight on the new detection's `(w, h)` (`1.0`
             disables smoothing, lower values damp single-frame size flicker).
+        stitch: When `True`, run `stitch_tracks` after association to merge
+            sequential pauses and brief body-part split handoffs.
 
     Returns:
         Tuple of `hdf5.HdfTrack` objects ready for `tvac` crop/physics/classify.
@@ -247,6 +364,70 @@ def associate_detections(
                     tr.rows.append([sx1, sy1, sx2, sy2, frame_idx, d.mass, 0])
                     tr.scores.append(d.score)
 
+        # Stage 2 (ByteTrack): recover unmatched active tracks using low-score
+        # detections (never spawning new tracks from low-score detections).
+        low_dets = (
+            low_per_frame[frame_idx]
+            if (low_per_frame is not None and frame_idx < len(low_per_frame))
+            else []
+        )
+        unmatched_tr_idx = [
+            i for i in range(len(active)) if i not in matched_tr
+        ]
+        if unmatched_tr_idx and low_dets:
+            big = 1e6
+            cost2 = np.full(
+                (len(unmatched_tr_idx), len(low_dets)), big, dtype=np.float64
+            )
+            for ui, ti in enumerate(unmatched_tr_idx):
+                pbox = pred_boxes[ti]
+                pcx = 0.5 * (pbox[0] + pbox[2])
+                pcy = 0.5 * (pbox[1] + pbox[3])
+                p_area = max(1.0, (pbox[2] - pbox[0]) * (pbox[3] - pbox[1]))
+                for j, d in enumerate(low_dets):
+                    iou = _box_iou(pbox, d)
+                    dcx = 0.5 * (d.x1 + d.x2)
+                    dcy = 0.5 * (d.y1 + d.y2)
+                    dist = float(np.hypot(dcx - pcx, dcy - pcy))
+                    if iou >= min_iou or dist <= max_dist_px:
+                        d_area = max(1.0, float((d.x2 - d.x1) * (d.y2 - d.y1)))
+                        size_cost = size_penalty * abs(
+                            float(np.log(d_area / p_area))
+                        )
+                        cost2[ui, j] = (
+                            (1.0 - iou) + 0.5 * (dist / max_dist_px) + size_cost
+                        )
+            r2, c2 = optimize.linear_sum_assignment(cost2)
+            for ui, cj in zip(r2, c2, strict=True):
+                if cost2[ui, cj] < big * 0.5:
+                    ti = unmatched_tr_idx[int(ui)]
+                    matched_tr.add(ti)
+                    tr = active[ti]
+                    d = low_dets[int(cj)]
+                    old_cx = 0.5 * (tr.box[0] + tr.box[2])
+                    old_cy = 0.5 * (tr.box[1] + tr.box[3])
+                    old_w = max(2.0, tr.box[2] - tr.box[0])
+                    old_h = max(2.0, tr.box[3] - tr.box[1])
+                    new_cx = 0.5 * (d.x1 + d.x2)
+                    new_cy = 0.5 * (d.y1 + d.y2)
+                    det_w = max(2.0, float(d.x2 - d.x1))
+                    det_h = max(2.0, float(d.y2 - d.y1))
+                    alpha = float(np.clip(smooth_wh_alpha, 0.05, 1.0))
+                    sm_w = alpha * det_w + (1.0 - alpha) * old_w
+                    sm_h = alpha * det_h + (1.0 - alpha) * old_h
+                    sx1 = max(0, int(round(new_cx - 0.5 * sm_w)))
+                    sy1 = max(0, int(round(new_cy - 0.5 * sm_h)))
+                    sx2 = max(sx1 + 2, int(round(new_cx + 0.5 * sm_w)))
+                    sy2 = max(sy1 + 2, int(round(new_cy + 0.5 * sm_h)))
+                    dt = max(tr.age + 1, 1)
+                    tr.vx = 0.5 * tr.vx + 0.5 * ((new_cx - old_cx) / dt)
+                    tr.vy = 0.5 * tr.vy + 0.5 * ((new_cy - old_cy) / dt)
+                    tr.box = (float(sx1), float(sy1), float(sx2), float(sy2))
+                    tr.age = 0
+                    tr.hits += 1
+                    tr.rows.append([sx1, sy1, sx2, sy2, frame_idx, d.mass, 0])
+                    tr.scores.append(d.score)
+
         still_active: list[_ActiveTrack] = []
         for i, tr in enumerate(active):
             if i not in matched_tr:
@@ -301,6 +482,8 @@ def associate_detections(
             )
         )
     tracks.sort(key=lambda t: int(t.regions[0, 4]))
+    if stitch and len(tracks) > 1:
+        return stitch_tracks(tracks)
     return tuple(tracks)
 
 

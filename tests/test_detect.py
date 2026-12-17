@@ -103,3 +103,57 @@ def test_associate_detections_damps_single_frame_size_flicker():
     heights = tracks[0].regions[:, 3] - tracks[0].regions[:, 1]
     assert int(widths[3]) >= 18
     assert int(heights[3]) >= 22
+
+
+def test_bytetrack_low_score_recovery_and_stitch_tracks():
+    """Low-score detections bridge pauses and stitch_tracks merges handoffs."""
+    high = [
+        [tracker.Detection(x1=40, y1=40, x2=60, y2=60, score=0.7, mass=400)]
+        if f in (0, 1, 2, 6, 7, 8)
+        else []
+        for f in range(9)
+    ]
+    low = [
+        [tracker.Detection(x1=41, y1=40, x2=61, y2=60, score=0.18, mass=400)]
+        if f in (3, 4, 5)
+        else []
+        for f in range(9)
+    ]
+    tracks = tracker.associate_detections(
+        high, low_per_frame=low, max_age=2, min_hits=3, stitch=False
+    )
+    assert len(tracks) == 1
+    assert len(tracks[0].regions) == 9
+
+    # Two sequential fragment tracks separated by a 4-frame gap stitch into 1.
+    a = hdf5.HdfTrack(
+        id=1,
+        regions=np.array([[40, 40, 60, 60, f, 400, 0] for f in range(5)]),
+        human_tags=(),
+        ai_tag=None,
+    )
+    b = hdf5.HdfTrack(
+        id=2,
+        regions=np.array([[45, 42, 65, 62, f, 400, 0] for f in range(8, 13)]),
+        human_tags=(),
+        ai_tag=None,
+    )
+    stitched = tracker.stitch_tracks([a, b])
+    assert len(stitched) == 1
+    assert len(stitched[0].regions) == 10
+
+
+def test_temporal_5frame_centernet_forward_and_load(tmp_path):
+    """7-channel 5-frame temporal ThermalCenterNet runs and auto-loads."""
+    clip = _synthetic_moving_clip()
+    bg = np.median(clip.thermals, axis=0)
+    bg_zero = bg - float(np.median(bg))
+    x = centernet.build_temporal_frame_tensor(clip.thermals, 5, bg_zero, 100.0)
+    assert x.shape == (7, 120, 160)
+    model = centernet.ThermalCenterNet(base=16, in_channels=7).eval()
+    hm, wh, off = model(torch.from_numpy(x)[None])
+    assert hm.shape == (1, 1, 30, 40)
+    pt = tmp_path / "det_t5.pt"
+    torch.save({"model": model.state_dict(), "base": 16, "in_channels": 7}, pt)
+    loaded = centernet.load_detector(pt, device="cpu")
+    assert loaded.in_channels == 7
