@@ -22,9 +22,9 @@ NON_ANIMAL = metrics.NON_ANIMAL_TAGS
 
 
 def _extract_clip(
-    args: tuple[str, int, int],
+    args: tuple[str, int, int, bool],
 ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
-    path_str, pos_frames_n, fp_frames_n = args
+    path_str, pos_frames_n, fp_frames_n, use_temporal = args
     try:
         clip = cptv.read_clip(pathlib.Path(path_str))
     except Exception:
@@ -55,13 +55,18 @@ def _extract_clip(
     samples: list[
         tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
     ] = []
+    build_fn = (
+        centernet.build_temporal_frame_tensor
+        if use_temporal
+        else centernet.build_frame_tensor
+    )
     if frame_boxes:
         pos_frames = sorted(frame_boxes.keys())
         n_pick = min(pos_frames_n, len(pos_frames))
         pick = np.linspace(0, len(pos_frames) - 1, n_pick).round().astype(int)
         for idx in np.unique(pick):
             f = pos_frames[int(idx)]
-            x = centernet.build_frame_tensor(clip.thermals, f, bg_zero, scale)
+            x = build_fn(clip.thermals, f, bg_zero, scale)
             hm, wh, off, mask = centernet.make_targets(frame_boxes[f])
             samples.append((x, hm, wh, off, mask))
     elif has_fp_only:
@@ -71,9 +76,7 @@ def _extract_clip(
             pick_fp = np.linspace(0, len(valid) - 1, n_fp).round().astype(int)
             for idx in np.unique(pick_fp):
                 f = valid[int(idx)]
-                x = centernet.build_frame_tensor(
-                    clip.thermals, f, bg_zero, scale
-                )
+                x = build_fn(clip.thermals, f, bg_zero, scale)
                 hm, wh, off, mask = centernet.make_targets([])
                 samples.append((x, hm, wh, off, mask))
     return samples
@@ -89,6 +92,11 @@ def main() -> None:
     ap.add_argument("--frames-per-clip", type=int, default=2)
     ap.add_argument("--fp-frames-per-clip", type=int, default=3)
     ap.add_argument("--base", type=int, default=64)
+    ap.add_argument(
+        "--temporal-5",
+        action="store_true",
+        help="Use 7-channel 5-frame temporal stack (t-4, t-2, t, t+2, t+4).",
+    )
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--workers", type=int, default=16)
@@ -127,7 +135,12 @@ def main() -> None:
     t0 = time.perf_counter()
     xs, hms, whs, offs, masks = [], [], [], [], []
     jobs = [
-        (str(p), args.frames_per_clip, args.fp_frames_per_clip)
+        (
+            str(p),
+            args.frames_per_clip,
+            args.fp_frames_per_clip,
+            bool(args.temporal_5),
+        )
         for p in train_paths
     ]
     with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
@@ -160,7 +173,10 @@ def main() -> None:
     )
 
     dev = device_lib.default()
-    model = centernet.ThermalCenterNet(base=args.base).to(dev)
+    in_ch = 7 if args.temporal_5 else 3
+    model = centernet.ThermalCenterNet(base=args.base, in_channels=in_ch).to(
+        dev
+    )
     opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     use_bf16 = dev == "cuda"
@@ -217,7 +233,14 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     model_cpu = model.to("cpu").eval()
     pt_path = args.out / "detector.pt"
-    torch.save({"model": model_cpu.state_dict(), "base": args.base}, pt_path)
+    torch.save(
+        {
+            "model": model_cpu.state_dict(),
+            "base": args.base,
+            "in_channels": in_ch,
+        },
+        pt_path,
+    )
     print(f"Saved {pt_path} ({pt_path.stat().st_size / 1e6:.2f} MB)")
 
     try:
