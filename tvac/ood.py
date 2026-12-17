@@ -164,3 +164,230 @@ class MahalanobisOOD:
                 threshold=float(d["threshold"][0]),
                 shrinkage=float(d["shrinkage"][0]),
             )
+
+
+def _l2_normalize(x: np.ndarray) -> np.ndarray:
+    """L2-normalizes rows of a 2-D float32 array."""
+    arr = np.asarray(x, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[None, :]
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    return arr / np.maximum(norms, 1e-8)
+
+
+def _prep_physics(
+    physics: np.ndarray,
+    median: np.ndarray | None = None,
+    iqr: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Applies signed-log + robust median/IQR scaling to raw physics."""
+    clean = np.nan_to_num(
+        np.asarray(physics, dtype=np.float64),
+        nan=0.0,
+        posinf=0.0,
+        neginf=0.0,
+    )
+    if clean.ndim == 1:
+        clean = clean[None, :]
+    x = np.sign(clean) * np.log1p(np.abs(clean))
+    if median is None or iqr is None:
+        median = np.median(x, axis=0)
+        q75 = np.percentile(x, 75, axis=0)
+        q25 = np.percentile(x, 25, axis=0)
+        iqr = np.maximum(q75 - q25, 1e-3)
+    scaled = np.clip((x - median) / iqr, -10.0, 10.0).astype(np.float32)
+    return scaled, median.astype(np.float32), iqr.astype(np.float32)
+
+
+@dataclasses.dataclass(frozen=True)
+class CosineKNNOOD:
+    """L2-normalized k-NN OOD scorer (Sun et al., ICML 2022).
+
+    Non-parametric complement to `MahalanobisOOD` that avoids single-Gaussian
+    class assumptions (handling multimodal classes such as `bird`) and excels
+    on near-OOD wildlife species. Optionally concatenates robust-scaled raw
+    physics features (`[l2(emb), physics_weight * l2(physics)]`) so scale and
+    motion anomalies that 48x48 crop resizing erases are caught jointly.
+
+    Attributes:
+        bank: L2-normalized reference embeddings of shape `(N, D)` (float32).
+        k: Number of nearest neighbors averaged for cosine distance.
+        threshold: Recommended OOD alert threshold (e.g. 95th pct of ID).
+        physics_weight: Relative weight for optional raw physics features.
+        phys_median: Fitted median of signed-log physics (or `None`).
+        phys_iqr: Fitted IQR of signed-log physics (or `None`).
+    """
+
+    bank: np.ndarray
+    k: int
+    threshold: float
+    physics_weight: float = 0.0
+    phys_median: np.ndarray | None = None
+    phys_iqr: np.ndarray | None = None
+
+    @classmethod
+    def fit(
+        cls,
+        embeddings: np.ndarray,
+        *,
+        physics: np.ndarray | None = None,
+        physics_weight: float = 0.25,
+        k: int = 10,
+        quantile: float = 0.95,
+    ) -> CosineKNNOOD:
+        """Builds an L2-normalized reference bank and calibrates threshold.
+
+        Args:
+            embeddings: In-distribution penultimate embeddings `(N, D)`.
+            physics: Optional raw physics features `(N, P)` fused jointly with
+                `embeddings` as `[l2(emb), physics_weight * l2(physics)]`.
+            physics_weight: Weight `alpha` applied to L2-normalized physics.
+            k: Number of nearest neighbors (`1 <= k < N`).
+            quantile: In-distribution quantile for the default OOD threshold.
+
+        Returns:
+            Fitted `CosineKNNOOD` instance.
+
+        Raises:
+            ValueError: If `embeddings` is empty or `k` is out of range.
+        """
+        emb = _l2_normalize(embeddings)
+        if emb.ndim != 2 or len(emb) < 2:
+            raise ValueError("embeddings must be a 2-D array with >= 2 rows")
+        k_eff = min(int(k), len(emb) - 1)
+        if k_eff < 1:
+            raise ValueError("k must be >= 1")
+
+        p_weight = 0.0
+        p_med: np.ndarray | None = None
+        p_iqr: np.ndarray | None = None
+        if physics is not None and physics_weight > 0.0:
+            p_scaled, p_med, p_iqr = _prep_physics(physics)
+            if len(p_scaled) != len(emb):
+                raise ValueError("physics row count must match embeddings")
+            p_weight = float(physics_weight)
+            joint = np.concatenate(
+                [emb, p_weight * _l2_normalize(p_scaled)], axis=1
+            )
+            bank = _l2_normalize(joint)
+        else:
+            bank = emb
+
+        sims = bank @ bank.T
+        np.fill_diagonal(sims, -2.0)
+        topk = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        id_dists = 1.0 - topk.mean(axis=1)
+        thresh = float(np.quantile(id_dists, quantile))
+        return cls(
+            bank=bank.astype(np.float32),
+            k=k_eff,
+            threshold=thresh,
+            physics_weight=p_weight,
+            phys_median=p_med,
+            phys_iqr=p_iqr,
+        )
+
+    def _encode_query(
+        self,
+        embeddings: np.ndarray,
+        physics: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """L2-normalizes query embeddings (and optional physics)."""
+        emb = _l2_normalize(embeddings)
+        if self.physics_weight > 0.0 and self.phys_median is not None:
+            if physics is None:
+                raise ValueError(
+                    "physics must be provided when CosineKNNOOD was fitted "
+                    "with physics features"
+                )
+            p_scaled, _, _ = _prep_physics(
+                physics, self.phys_median, self.phys_iqr
+            )
+            joint = np.concatenate(
+                [emb, self.physics_weight * _l2_normalize(p_scaled)], axis=1
+            )
+            return _l2_normalize(joint)
+        return emb
+
+    def score(
+        self,
+        embeddings: np.ndarray,
+        physics: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Returns mean cosine distance `(N,)` to the `k` nearest ID neighbors.
+
+        Args:
+            embeddings: Query embeddings `(N, D)` or `(D,)`.
+            physics: Optional raw physics `(N, P)` or `(P,)` when fitted with
+                joint physics.
+
+        Returns:
+            float32 array of shape `(N,)`; higher values indicate OOD tracks.
+        """
+        q = self._encode_query(embeddings, physics)
+        sims = q @ self.bank.T
+        k_eff = min(self.k, len(self.bank))
+        topk = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        return (1.0 - topk.mean(axis=1)).astype(np.float32)
+
+    def is_ood(
+        self,
+        embeddings: np.ndarray,
+        physics: np.ndarray | None = None,
+        threshold: float | None = None,
+    ) -> np.ndarray:
+        """Returns boolean OOD flags `(N,)` where `score > threshold`."""
+        t = self.threshold if threshold is None else float(threshold)
+        return self.score(embeddings, physics=physics) > t
+
+    def save(self, path: str | os.PathLike[str]) -> pathlib.Path:
+        """Saves compact `.npz` k-NN bank."""
+        out = pathlib.Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if self.phys_median is not None and self.phys_iqr is not None:
+            np.savez_compressed(
+                out,
+                bank=self.bank.astype(np.float32),
+                k=np.asarray([self.k], dtype=np.int64),
+                threshold=np.asarray([self.threshold], dtype=np.float32),
+                physics_weight=np.asarray(
+                    [self.physics_weight], dtype=np.float32
+                ),
+                phys_median=self.phys_median.astype(np.float32),
+                phys_iqr=self.phys_iqr.astype(np.float32),
+            )
+        else:
+            np.savez_compressed(
+                out,
+                bank=self.bank.astype(np.float32),
+                k=np.asarray([self.k], dtype=np.int64),
+                threshold=np.asarray([self.threshold], dtype=np.float32),
+                physics_weight=np.asarray(
+                    [self.physics_weight], dtype=np.float32
+                ),
+            )
+        return out
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str]) -> CosineKNNOOD:
+        """Loads a saved `.npz` cosine k-NN OOD bank."""
+        with np.load(path, allow_pickle=False) as d:
+            p_weight = (
+                float(d["physics_weight"][0]) if "physics_weight" in d else 0.0
+            )
+            p_med = (
+                d["phys_median"].astype(np.float32)
+                if "phys_median" in d
+                else None
+            )
+            p_iqr = (
+                d["phys_iqr"].astype(np.float32) if "phys_iqr" in d else None
+            )
+            return cls(
+                bank=d["bank"].astype(np.float32),
+                k=int(d["k"][0]),
+                threshold=float(d["threshold"][0]),
+                physics_weight=p_weight,
+                phys_median=p_med,
+                phys_iqr=p_iqr,
+            )
