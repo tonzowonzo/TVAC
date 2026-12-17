@@ -152,12 +152,15 @@ def associate_detections(
     max_dist_px: float = 28.0,
     min_iou: float = 0.05,
     min_motion_px: float = 0.0,
+    size_penalty: float = 0.25,
+    smooth_wh_alpha: float = 0.45,
 ) -> tuple[hdf5.HdfTrack, ...]:
     """Associates per-frame detections into multi-object tracks via Hungarian.
 
-    Matches active tracks to new detections using a combined IoU + predicted-
-    centroid distance cost matrix, bridging brief occlusions up to `max_age`
-    frames.
+    Matches active tracks to new detections using a combined IoU, predicted-
+    centroid distance, and log-area consistency cost matrix, bridging brief
+    occlusions up to `max_age` frames and applying EMA smoothing to box `(w, h)`
+    so single-frame sub-part detections cannot cause box-size flicker.
 
     Args:
         per_frame: Per-frame `Detection` lists from a detector or proposal step.
@@ -167,6 +170,10 @@ def associate_detections(
         min_iou: Minimum IoU that always permits a match regardless of distance.
         min_motion_px: Optional minimum total centroid displacement (px) to
             suppress static warm background objects.
+        size_penalty: Weight on `|log(area_det / area_track)|` in the matching
+            cost so tracks prefer detections with consistent scale.
+        smooth_wh_alpha: EMA weight on the new detection's `(w, h)` (`1.0`
+            disables smoothing, lower values damp single-frame size flicker).
 
     Returns:
         Tuple of `hdf5.HdfTrack` objects ready for `tvac` crop/physics/classify.
@@ -190,13 +197,20 @@ def associate_detections(
             for i, pbox in enumerate(pred_boxes):
                 pcx = 0.5 * (pbox[0] + pbox[2])
                 pcy = 0.5 * (pbox[1] + pbox[3])
+                p_area = max(1.0, (pbox[2] - pbox[0]) * (pbox[3] - pbox[1]))
                 for j, d in enumerate(dets):
                     iou = _box_iou(pbox, d)
                     dcx = 0.5 * (d.x1 + d.x2)
                     dcy = 0.5 * (d.y1 + d.y2)
                     dist = float(np.hypot(dcx - pcx, dcy - pcy))
                     if iou >= min_iou or dist <= max_dist_px:
-                        cost[i, j] = (1.0 - iou) + 0.5 * (dist / max_dist_px)
+                        d_area = max(1.0, float((d.x2 - d.x1) * (d.y2 - d.y1)))
+                        size_cost = size_penalty * abs(
+                            float(np.log(d_area / p_area))
+                        )
+                        cost[i, j] = (
+                            (1.0 - iou) + 0.5 * (dist / max_dist_px) + size_cost
+                        )
             row_ind, col_ind = optimize.linear_sum_assignment(cost)
             for r, c in zip(row_ind, col_ind, strict=True):
                 if cost[r, c] < big * 0.5:
@@ -206,22 +220,31 @@ def associate_detections(
                     d = dets[int(c)]
                     old_cx = 0.5 * (tr.box[0] + tr.box[2])
                     old_cy = 0.5 * (tr.box[1] + tr.box[3])
+                    old_w = max(2.0, tr.box[2] - tr.box[0])
+                    old_h = max(2.0, tr.box[3] - tr.box[1])
                     new_cx = 0.5 * (d.x1 + d.x2)
                     new_cy = 0.5 * (d.y1 + d.y2)
+                    det_w = max(2.0, float(d.x2 - d.x1))
+                    det_h = max(2.0, float(d.y2 - d.y1))
+                    alpha = float(np.clip(smooth_wh_alpha, 0.05, 1.0))
+                    sm_w = alpha * det_w + (1.0 - alpha) * old_w
+                    sm_h = alpha * det_h + (1.0 - alpha) * old_h
+                    sx1 = max(0, int(round(new_cx - 0.5 * sm_w)))
+                    sy1 = max(0, int(round(new_cy - 0.5 * sm_h)))
+                    sx2 = max(sx1 + 2, int(round(new_cx + 0.5 * sm_w)))
+                    sy2 = max(sy1 + 2, int(round(new_cy + 0.5 * sm_h)))
                     dt = max(tr.age + 1, 1)
                     tr.vx = 0.5 * tr.vx + 0.5 * ((new_cx - old_cx) / dt)
                     tr.vy = 0.5 * tr.vy + 0.5 * ((new_cy - old_cy) / dt)
                     tr.box = (
-                        float(d.x1),
-                        float(d.y1),
-                        float(d.x2),
-                        float(d.y2),
+                        float(sx1),
+                        float(sy1),
+                        float(sx2),
+                        float(sy2),
                     )
                     tr.age = 0
                     tr.hits += 1
-                    tr.rows.append(
-                        [d.x1, d.y1, d.x2, d.y2, frame_idx, d.mass, 0]
-                    )
+                    tr.rows.append([sx1, sy1, sx2, sy2, frame_idx, d.mass, 0])
                     tr.scores.append(d.score)
 
         still_active: list[_ActiveTrack] = []

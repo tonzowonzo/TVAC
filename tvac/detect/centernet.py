@@ -236,6 +236,80 @@ def centernet_loss(
     }
 
 
+def nms_detections(
+    dets: list[tracker.Detection],
+    *,
+    nms_iou: float = 0.35,
+    contain_thresh: float = 0.50,
+) -> list[tracker.Detection]:
+    """Suppresses overlapping duplicates and nested sub-part boxes.
+
+    Thermal animals with hot extremities (e.g. a feathered bird's bare head
+    or legs) often trigger a small high-scoring heatmap peak *inside* the
+    enclosing whole-body detection. This filter first drops any smaller box
+    that is mostly contained inside a larger valid box (`contain_thresh`),
+    then applies standard score-ordered greedy IoU NMS (`nms_iou`).
+
+    Args:
+        dets: Candidate detections for one frame (any order).
+        nms_iou: Greedy IoU suppression threshold (`<= 0` disables).
+        contain_thresh: Drop smaller box if this fraction of its area lies
+            inside a larger valid box (`<= 0` disables).
+
+    Returns:
+        Filtered detections sorted by score descending.
+    """
+    if len(dets) <= 1:
+        return list(dets)
+
+    def _area(d: tracker.Detection) -> int:
+        return max(1, (d.x2 - d.x1) * (d.y2 - d.y1))
+
+    def _inter(a: tracker.Detection, b: tracker.Detection) -> int:
+        iw = max(0, min(a.x2, b.x2) - max(a.x1, b.x1))
+        ih = max(0, min(a.y2, b.y2) - max(a.y1, b.y1))
+        return iw * ih
+
+    # Pass 1: drop sub-part boxes nested inside a larger valid detection.
+    candidates = list(dets)
+    if contain_thresh > 0.0:
+        kept_outer: list[tracker.Detection] = []
+        for i, d in enumerate(candidates):
+            area_d = _area(d)
+            nested = False
+            for j, other in enumerate(candidates):
+                if i == j:
+                    continue
+                if _area(other) <= area_d:
+                    continue
+                if _inter(d, other) / area_d >= contain_thresh:
+                    nested = True
+                    break
+            if not nested:
+                kept_outer.append(d)
+        candidates = kept_outer
+
+    # Pass 2: standard score-sorted greedy IoU NMS.
+    candidates.sort(key=lambda d: -d.score)
+    if nms_iou <= 0.0:
+        return candidates
+    kept: list[tracker.Detection] = []
+    for d in candidates:
+        area_d = _area(d)
+        overlap = False
+        for k in kept:
+            inter = _inter(d, k)
+            if inter == 0:
+                continue
+            iou = inter / (area_d + _area(k) - inter)
+            if iou >= nms_iou:
+                overlap = True
+                break
+        if not overlap:
+            kept.append(d)
+    return kept
+
+
 @torch.no_grad()
 def decode_peaks(
     hm_logits: torch.Tensor,
@@ -246,8 +320,10 @@ def decode_peaks(
     max_dets: int = 8,
     height: int = IN_H,
     width: int = IN_W,
+    nms_iou: float = 0.35,
+    contain_thresh: float = 0.50,
 ) -> list[list[tracker.Detection]]:
-    """Extracts multi-animal detections via 3x3 max-pool NMS on the heatmap."""
+    """Extracts detections via 3x3 heatmap max-pool + box/containment NMS."""
     probs = torch.sigmoid(hm_logits)
     pooled = F.max_pool2d(probs, kernel_size=3, stride=1, padding=1)
     peaks = (probs == pooled) & (probs >= score_thresh)
@@ -286,7 +362,9 @@ def decode_peaks(
                         mass=(x2 - x1) * (y2 - y1),
                     )
                 )
-        batch_out.append(dets)
+        batch_out.append(
+            nms_detections(dets, nms_iou=nms_iou, contain_thresh=contain_thresh)
+        )
     return batch_out
 
 

@@ -70,3 +70,36 @@ def test_thermal_centernet_forward_loss_and_load(tmp_path):
     dets = centernet.decode_peaks(hm, wh, off, score_thresh=0.05)
     assert len(dets) == 2
     assert isinstance(loaded, centernet.ThermalCenterNet)
+
+
+def test_nms_detections_prefers_enclosing_box_over_hot_subpart():
+    """A small higher-scoring head peak inside a whole-body box is dropped."""
+    big = tracker.Detection(x1=100, y1=28, x2=123, y2=63, score=0.37, mass=805)
+    small_head = tracker.Detection(
+        x1=102, y1=30, x2=112, y2=40, score=0.70, mass=100
+    )
+    far = tracker.Detection(x1=10, y1=10, x2=25, y2=25, score=0.60, mass=225)
+    kept = centernet.nms_detections([small_head, big, far])
+    assert big in kept
+    assert far in kept
+    assert small_head not in kept
+
+
+def test_associate_detections_damps_single_frame_size_flicker():
+    """EMA (w, h) smoothing prevents a 1-frame sub-part box from collapsing."""
+    per_frame = [
+        [tracker.Detection(x1=40, y1=40, x2=70, y2=76, score=0.8, mass=1080)]
+        for _ in range(6)
+    ]
+    # Frame 3 flickers to a tiny 10x10 head box at the same center
+    per_frame[3] = [
+        tracker.Detection(x1=50, y1=53, x2=60, y2=63, score=0.8, mass=100)
+    ]
+    tracks = tracker.associate_detections(
+        per_frame, smooth_wh_alpha=0.45, min_hits=3
+    )
+    assert len(tracks) == 1
+    widths = tracks[0].regions[:, 2] - tracks[0].regions[:, 0]
+    heights = tracks[0].regions[:, 3] - tracks[0].regions[:, 1]
+    assert int(widths[3]) >= 18
+    assert int(heights[3]) >= 22
