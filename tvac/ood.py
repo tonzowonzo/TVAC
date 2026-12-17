@@ -164,3 +164,111 @@ class MahalanobisOOD:
                 threshold=float(d["threshold"][0]),
                 shrinkage=float(d["shrinkage"][0]),
             )
+
+
+def _l2_normalize(x: np.ndarray) -> np.ndarray:
+    """L2-normalizes rows of a 2-D float32 array."""
+    arr = np.asarray(x, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[None, :]
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    return arr / np.maximum(norms, 1e-8)
+
+
+@dataclasses.dataclass(frozen=True)
+class CosineKNNOOD:
+    """L2-normalized k-NN OOD scorer (Sun et al., ICML 2022).
+
+    Non-parametric complement to `MahalanobisOOD` that avoids single-Gaussian
+    class assumptions (handling multimodal classes such as `bird`) and excels
+    on near-OOD wildlife species.
+
+    Attributes:
+        bank: L2-normalized reference embeddings of shape `(N, D)` (float32).
+        k: Number of nearest neighbors averaged for cosine distance.
+        threshold: Recommended OOD alert threshold (e.g. 95th pct of ID).
+    """
+
+    bank: np.ndarray
+    k: int
+    threshold: float
+
+    @classmethod
+    def fit(
+        cls,
+        embeddings: np.ndarray,
+        *,
+        k: int = 10,
+        quantile: float = 0.95,
+    ) -> CosineKNNOOD:
+        """Builds an L2-normalized reference bank and calibrates threshold.
+
+        Args:
+            embeddings: In-distribution penultimate embeddings `(N, D)`.
+            k: Number of nearest neighbors (`1 <= k < N`).
+            quantile: In-distribution quantile for the default OOD threshold.
+
+        Returns:
+            Fitted `CosineKNNOOD` instance.
+
+        Raises:
+            ValueError: If `embeddings` is empty or `k` is out of range.
+        """
+        bank = _l2_normalize(embeddings)
+        if bank.ndim != 2 or len(bank) < 2:
+            raise ValueError("embeddings must be a 2-D array with >= 2 rows")
+        k_eff = min(int(k), len(bank) - 1)
+        if k_eff < 1:
+            raise ValueError("k must be >= 1")
+        sims = bank @ bank.T
+        np.fill_diagonal(sims, -2.0)
+        topk = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        id_dists = 1.0 - topk.mean(axis=1)
+        thresh = float(np.quantile(id_dists, quantile))
+        return cls(bank=bank.astype(np.float32), k=k_eff, threshold=thresh)
+
+    def score(self, embeddings: np.ndarray) -> np.ndarray:
+        """Returns mean cosine distance `(N,)` to the `k` nearest ID neighbors.
+
+        Args:
+            embeddings: Query embeddings `(N, D)` or `(D,)`.
+
+        Returns:
+            float32 array of shape `(N,)`; higher values indicate OOD tracks.
+        """
+        q = _l2_normalize(embeddings)
+        sims = q @ self.bank.T
+        k_eff = min(self.k, len(self.bank))
+        topk = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        return (1.0 - topk.mean(axis=1)).astype(np.float32)
+
+    def is_ood(
+        self,
+        embeddings: np.ndarray,
+        threshold: float | None = None,
+    ) -> np.ndarray:
+        """Returns boolean OOD flags `(N,)` where `score > threshold`."""
+        t = self.threshold if threshold is None else float(threshold)
+        return self.score(embeddings) > t
+
+    def save(self, path: str | os.PathLike[str]) -> pathlib.Path:
+        """Saves compact `.npz` k-NN bank."""
+        out = pathlib.Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            out,
+            bank=self.bank.astype(np.float32),
+            k=np.asarray([self.k], dtype=np.int64),
+            threshold=np.asarray([self.threshold], dtype=np.float32),
+        )
+        return out
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str]) -> CosineKNNOOD:
+        """Loads a saved `.npz` cosine k-NN OOD bank."""
+        with np.load(path, allow_pickle=False) as d:
+            return cls(
+                bank=d["bank"].astype(np.float32),
+                k=int(d["k"][0]),
+                threshold=float(d["threshold"][0]),
+            )
