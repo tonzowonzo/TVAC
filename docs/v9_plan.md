@@ -97,3 +97,15 @@ Building on the zero-retraining `tvac.ood` module shipped in `v8.4`
   individual tracks within a visit rather than adding uniform noise to all
   tracks in a batch), plus **visit-level OOD pooling** across the 5-minute
   window.
+---
+
+## Pillar 5 — Temporal Query Tracking (TrackFormer-Style)
+
+- `v8.4` eliminated single-frame flicker and brief dropouts via enclosing-box
+  containment NMS, ByteTrack stage-2 low-score recovery, handoff stitching, and
+  5-frame temporal `ThermalCenterNet` (`in_channels=7`).
+- In `v9`, replace per-frame detect-then-associate with a **TrackFormer-style
+  temporal query tracker** that carries each active animal's learned query
+  embedding from frame `t-1` to `t`, updating existing boxes directly so even
+  heavily insulated feathered birds or pausing animals never fragment across
+  long clips.
