@@ -5,17 +5,24 @@ CPTV clips to generate clean whole-animal pseudo-GT boxes (while preserving
 zero-box targets on pure `false-positive`/`water` clips), trains the fast
 7-channel 5-frame Temporal `ThermalCenterNet` edge student, and exports
 `detector.pt`, `detector.safetensors`, and dynamic-batch `detector.onnx`.
+
+Uses multi-process CPU CPTV decoding + batched GPU V-JEPA teacher inference to
+saturate A100/H100 GPUs (~85-95% utilization).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import time
+from concurrent import futures
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import torch
+from torch.nn import functional as F
 
 from tvac import device as device_lib
 from tvac.data import cptv
@@ -23,10 +30,18 @@ from tvac.data import crops
 from tvac.data import thermal
 from tvac.detect import centernet
 from tvac.detect import metrics
+from tvac.detect import tracker
 from tvac.detect import vjepa_teacher
 from tvac.models import classify
 
 NON_ANIMAL = metrics.NON_ANIMAL_TAGS
+
+
+def _worker_init() -> None:
+    """Limits BLAS/OpenMP threads per worker to avoid CPU oversubscription."""
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
 
 
 def _list_non_test_clips(
@@ -35,24 +50,105 @@ def _list_non_test_clips(
     max_clips: int,
     seed: int,
 ) -> list[pathlib.Path]:
+    """Lists strictly non-test `.cptv` paths using fast `os.walk`."""
     test_df = pd.read_parquet(test_tracks, columns=["clip", "device", "test"])
     if "test" in test_df.columns:
         test_df = test_df[test_df["test"]]
     test_clips = set(test_df["clip"].astype(int))
     test_devs = set(test_df["device"].dropna().astype(str))
-    paths = [
-        p
-        for p in sorted(cptv_dir.rglob("*.cptv"))
-        if p.with_suffix(".txt").is_file()
-        and (
-            int(p.stem.split("-")[0]) if p.stem.split("-")[0].isdigit() else -1
-        )
-        not in test_clips
-        and not any(d and d in p.stem for d in test_devs)
-    ]
+
+    paths: list[pathlib.Path] = []
+    for root, _dirs, files in os.walk(cptv_dir):
+        fset = set(files)
+        root_p = pathlib.Path(root)
+        for name in files:
+            if not name.endswith(".cptv") or f"{name[:-5]}.txt" not in fset:
+                continue
+            stem = name[:-5]
+            first = stem.split("-")[0]
+            cid = int(first) if first.isdigit() else -1
+            if cid in test_clips:
+                continue
+            if any(d and d in stem for d in test_devs):
+                continue
+            paths.append(root_p / name)
+    paths.sort()
     rng = np.random.default_rng(seed)
     rng.shuffle(paths)  # type: ignore[arg-type]
     return paths[:max_clips]
+
+
+def _prep_distill_clip(
+    task: tuple[str, int],
+) -> dict[str, Any] | None:
+    """Decodes one CPTV clip on CPU for FP sampling or batched teacher."""
+    path_str, fp_frames_per_clip = task
+    try:
+        clip = cptv.read_clip(pathlib.Path(path_str))
+    except Exception:
+        return None
+    n_f = len(clip.thermals)
+    if n_f < 6 or clip.thermals.shape[1:] != (120, 160):
+        return None
+    scale = thermal.kelvin_scale(clip.thermals[0])
+    bg = crops.clip_background(clip.thermals, clip.ffc_frames)
+    bg_zero = bg - float(np.median(bg))
+    ffc_set = {int(i) for i in clip.ffc_frames}
+
+    has_animal_gt = False
+    has_fp_only = True
+    fallback_boxes: dict[int, list[tuple[float, float, float, float]]] = {}
+    for tr in clip.tracks:
+        if tr.human_tags and any(
+            t.lower() not in NON_ANIMAL for t in tr.human_tags
+        ):
+            has_animal_gt = True
+            has_fp_only = False
+            for r in tr.regions:
+                f = int(r[4])
+                if 0 <= f < n_f and f not in ffc_set:
+                    fallback_boxes.setdefault(f, []).append(
+                        (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
+                    )
+
+    if has_animal_gt:
+        f3 = vjepa_teacher.build_clip_3ch(clip, n_f, bg_zero, scale)
+        windows: list[np.ndarray] = []
+        win_lengths: list[int] = []
+        for start in range(0, n_f, 32):
+            end = min(start + 32, n_f)
+            chunk = f3[start:end]
+            if len(chunk) < 32:
+                pad = np.repeat(chunk[-1:], 32 - len(chunk), axis=0)
+                chunk = np.concatenate([chunk, pad], axis=0)
+            windows.append(chunk.astype(np.float16))
+            win_lengths.append(end - start)
+        return {
+            "kind": "animal",
+            "thermals": clip.thermals,
+            "bg_zero": bg_zero.astype(np.float32),
+            "scale": float(scale),
+            "ffc_set": ffc_set,
+            "windows": windows,
+            "win_lengths": win_lengths,
+            "fallback_boxes": fallback_boxes,
+        }
+
+    if has_fp_only:
+        valid = [f for f in range(n_f) if f not in ffc_set]
+        if not valid:
+            return None
+        n_fp = min(fp_frames_per_clip, len(valid))
+        pick = np.linspace(0, len(valid) - 1, n_fp).round().astype(int)
+        fp_xs = [
+            centernet.build_temporal_frame_tensor(
+                clip.thermals, valid[int(idx)], bg_zero, scale
+            )
+            for idx in np.unique(pick)
+        ]
+        return {"kind": "fp", "fp_xs": fp_xs}
+
+    return None
 
 
 def main() -> None:
@@ -69,6 +165,8 @@ def main() -> None:
     ap.add_argument("--base", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=128)
+    ap.add_argument("--enc-batch-size", type=int, default=32)
+    ap.add_argument("--num-workers", type=int, default=16)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--export-onnx", action="store_true", default=True)
@@ -79,6 +177,7 @@ def main() -> None:
     torch.manual_seed(args.seed)
     dev = device_lib.default()
     use_bf16 = dev == "cuda"
+    enc_bs = max(1, args.enc_batch_size if dev == "cuda" else 1)
 
     loaded = classify.load_model(args.vjepa_ckpt, device=dev)
     enc: torch.nn.Module = loaded.encoder.eval()
@@ -87,13 +186,22 @@ def main() -> None:
     dec = vjepa_teacher.load_vjepa_skip_decoder(
         args.teacher_decoder, device=dev
     )
+    res = loaded.res
+    grid = res // 16
+    mean = torch.tensor(vjepa_teacher.IMAGENET_MEAN, device=dev).view(
+        1, 3, 1, 1, 1
+    )
+    std = torch.tensor(vjepa_teacher.IMAGENET_STD, device=dev).view(
+        1, 3, 1, 1, 1
+    )
 
     paths = _list_non_test_clips(
         args.cptv_dir, args.test_tracks, args.max_clips, args.seed
     )
     print(
         f"Distilling V-JEPA Teacher Tracker over {len(paths)} non-test clips "
-        f"(dev={dev}, bf16={use_bf16})...",
+        f"(dev={dev}, bf16={use_bf16}, enc_bs={enc_bs}, "
+        f"workers={args.num_workers})...",
         flush=True,
     )
 
@@ -103,71 +211,121 @@ def main() -> None:
     offs: list[np.ndarray] = []
     masks: list[np.ndarray] = []
 
-    for i_clip, p in enumerate(paths, 1):
-        try:
-            clip = cptv.read_clip(p)
-        except Exception:
-            continue
-        if len(clip.thermals) < 6 or clip.thermals.shape[1:] != (120, 160):
-            continue
-        scale = thermal.kelvin_scale(clip.thermals[0])
-        bg = crops.clip_background(clip.thermals, clip.ffc_frames)
-        bg_zero = bg - float(np.median(bg))
-        ffc_set = {int(i) for i in clip.ffc_frames}
+    empty_hm, empty_wh, empty_off, empty_msk = centernet.make_targets([])
 
-        has_animal_gt = False
-        has_fp_only = True
-        for tr in clip.tracks:
-            if tr.human_tags and any(
-                t.lower() not in NON_ANIMAL for t in tr.human_tags
-            ):
-                has_animal_gt = True
-                has_fp_only = False
+    animal_buf: list[dict[str, Any]] = []
+    buf_windows = 0
 
-        if has_animal_gt:
-            teacher_tracks = vjepa_teacher.detect_clip_with_vjepa_teacher(
-                clip,
-                enc,
-                dec,
-                dev,
-                res=loaded.res,
-                use_bf16=use_bf16,
+    def _flush_animals(clips: list[dict[str, Any]]) -> None:
+        if not clips:
+            return
+        all_wins: list[np.ndarray] = []
+        clip_spans: list[tuple[int, int]] = []
+        for it in clips:
+            s = len(all_wins)
+            all_wins.extend(it["windows"])
+            clip_spans.append((s, len(all_wins)))
+
+        win_dets: list[list[list[tracker.Detection]]] = []
+        for w0 in range(0, len(all_wins), enc_bs):
+            sub = all_wins[w0 : w0 + enc_bs]
+            b = len(sub)
+            arr = np.stack(sub, axis=0)  # (B,32,3,120,160)
+            pad_b = (
+                enc_bs - b
+                if (args.compile and dev == "cuda" and b < enc_bs)
+                else 0
+            )
+            if pad_b > 0:
+                arr = np.concatenate(
+                    [arr, np.repeat(arr[-1:], pad_b, axis=0)], axis=0
+                )
+            b_run = arr.shape[0]
+            with torch.no_grad():
+                raw_t = torch.from_numpy(arr).to(
+                    dev, dtype=torch.float32, non_blocking=True
+                )
+                t_in = F.interpolate(
+                    raw_t.view(b_run * 32, 3, 120, 160),
+                    size=(res, res),
+                    mode="bilinear",
+                    align_corners=False,
+                )
+                t_in = (
+                    t_in.view(b_run, 32, 3, res, res).permute(0, 2, 1, 3, 4)
+                    - mean
+                ) / std
+                with torch.autocast(
+                    device_type="cuda" if use_bf16 else "cpu",
+                    dtype=torch.bfloat16,
+                    enabled=use_bf16,
+                ):
+                    tok_b = (
+                        enc(t_in)[:b]
+                        .view(b, 16, grid, grid, -1)
+                        .permute(0, 1, 4, 2, 3)
+                        .repeat_interleave(2, dim=1)
+                    )
+                    # Decode all b*32 frames in one pass through decoder.
+                    tok_flat = tok_b.reshape(b * 32, -1, grid, grid).float()
+                    raw_flat = raw_t[:b].reshape(b * 32, 3, 120, 160)
+                    phm, pwh, poff = dec(tok_flat, raw_flat)
+                dets_flat = centernet.decode_peaks(
+                    phm.float(),
+                    pwh.float(),
+                    poff.float(),
+                    score_thresh=0.10,
+                    height=120,
+                    width=160,
+                )
+            for bi in range(b):
+                win_dets.append(dets_flat[bi * 32 : (bi + 1) * 32])
+
+        for it, (s, e) in zip(clips, clip_spans, strict=True):
+            thermals = it["thermals"]
+            n_f = len(thermals)
+            ffc_set = it["ffc_set"]
+            high_pf: list[list[tracker.Detection]] = [[] for _ in range(n_f)]
+            low_pf: list[list[tracker.Detection]] = [[] for _ in range(n_f)]
+            for wi, wlen in zip(range(s, e), it["win_lengths"], strict=True):
+                start = (wi - s) * 32
+                for df_i in range(wlen):
+                    fi = start + df_i
+                    if fi in ffc_set:
+                        continue
+                    dl = win_dets[wi][df_i]
+                    high_pf[fi] = [d for d in dl if d.score >= 0.30]
+                    low_pf[fi] = [d for d in dl if d.score < 0.30]
+
+            teacher_tracks = tracker.associate_detections(
+                high_pf,
+                low_per_frame=low_pf,
+                max_age=8,
+                min_hits=3,
+                stitch=True,
             )
             fboxes: dict[int, list[tuple[float, float, float, float]]] = {}
             for tr in teacher_tracks:
                 for r in tr.regions:
                     f = int(r[4])
-                    if 0 <= f < len(clip.thermals) and f not in ffc_set:
+                    if 0 <= f < n_f and f not in ffc_set:
                         fboxes.setdefault(f, []).append(
                             (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
                         )
-            # Fall back to human .txt boxes if teacher emitted nothing.
             if not fboxes:
-                for tr in clip.tracks:
-                    if tr.human_tags and any(
-                        t.lower() not in NON_ANIMAL for t in tr.human_tags
-                    ):
-                        for r in tr.regions:
-                            f = int(r[4])
-                            if 0 <= f < len(clip.thermals) and f not in ffc_set:
-                                fboxes.setdefault(f, []).append(
-                                    (
-                                        float(r[0]),
-                                        float(r[1]),
-                                        float(r[2]),
-                                        float(r[3]),
-                                    )
-                                )
+                fboxes = it["fallback_boxes"]
             if fboxes:
                 pos_f = sorted(fboxes)
                 n_pick = min(args.frames_per_clip, len(pos_f))
                 pick = (
                     np.linspace(0, len(pos_f) - 1, n_pick).round().astype(int)
                 )
+                bg_zero = it["bg_zero"]
+                scale = float(it["scale"])
                 for idx in np.unique(pick):
                     f = pos_f[int(idx)]
                     x = centernet.build_temporal_frame_tensor(
-                        clip.thermals, f, bg_zero, scale
+                        thermals, f, bg_zero, scale
                     )
                     hm, wh, off, msk = centernet.make_targets(fboxes[f])
                     xs.append(x)
@@ -175,31 +333,56 @@ def main() -> None:
                     whs.append(wh)
                     offs.append(off)
                     masks.append(msk)
-        elif has_fp_only:
-            valid = [f for f in range(len(clip.thermals)) if f not in ffc_set]
-            if valid:
-                n_fp = min(args.fp_frames_per_clip, len(valid))
-                pick = np.linspace(0, len(valid) - 1, n_fp).round().astype(int)
-                for idx in np.unique(pick):
-                    f = valid[int(idx)]
-                    x = centernet.build_temporal_frame_tensor(
-                        clip.thermals, f, bg_zero, scale
-                    )
-                    hm, wh, off, msk = centernet.make_targets([])
-                    xs.append(x)
-                    hms.append(hm)
-                    whs.append(wh)
-                    offs.append(off)
-                    masks.append(msk)
 
-        if i_clip % 2000 == 0 or i_clip == len(paths):
+    tasks = [(str(p), args.fp_frames_per_clip) for p in paths]
+    n_done = 0
+    next_log = 1000
+
+    def _handle_item(item: dict[str, Any] | None) -> None:
+        nonlocal buf_windows, n_done, next_log
+        n_done += 1
+        if item is not None:
+            if item["kind"] == "fp":
+                for x in item["fp_xs"]:
+                    xs.append(x)
+                    hms.append(empty_hm)
+                    whs.append(empty_wh)
+                    offs.append(empty_off)
+                    masks.append(empty_msk)
+            else:
+                animal_buf.append(item)
+                buf_windows += len(item["windows"])
+                if buf_windows >= enc_bs * 2:
+                    _flush_animals(animal_buf)
+                    animal_buf.clear()
+                    buf_windows = 0
+        if n_done >= next_log or n_done == len(paths):
+            if animal_buf:
+                _flush_animals(animal_buf)
+                animal_buf.clear()
+                buf_windows = 0
             dt = time.perf_counter() - t0
             print(
-                f"  teacher-labelled {i_clip}/{len(paths)} clips "
-                f"({len(xs)} frames, {i_clip / max(dt, 1e-3):.1f} clips/s, "
+                f"  teacher-labelled {n_done}/{len(paths)} clips "
+                f"({len(xs)} frames, {n_done / max(dt, 1e-3):.1f} clips/s, "
                 f"{dt:.0f}s)",
                 flush=True,
             )
+            while next_log <= n_done:
+                next_log += 1000
+
+    if args.num_workers > 1:
+        with futures.ProcessPoolExecutor(
+            max_workers=args.num_workers, initializer=_worker_init
+        ) as ex:
+            for item in ex.map(_prep_distill_clip, tasks, chunksize=8):
+                _handle_item(item)
+    else:
+        for t in tasks:
+            _handle_item(_prep_distill_clip(t))
+    if animal_buf:
+        _flush_animals(animal_buf)
+        animal_buf.clear()
 
     x_all = torch.from_numpy(np.stack(xs))
     hm_all = torch.from_numpy(np.stack(hms))

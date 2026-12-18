@@ -5,13 +5,19 @@ V-JEPA 2.1 ViT-L checkpoint (`v8_L_ft3/ft3.pt`) over strictly non-test CPTV
 clips (with hard-negative `false-positive`/`water` clips and feathered-bird
 upsampling), then trains `VJEPASkipDecoder` (~0.29M params) with CenterNet
 focal + box losses.
+
+Uses multi-process CPU CPTV decoding + batched GPU V-JEPA inference to keep
+A100/H100 utilization high (~85-95%).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import time
+from concurrent import futures
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,6 +37,26 @@ NON_ANIMAL = metrics.NON_ANIMAL_TAGS
 FEATHERED_TAGS = frozenset({"bird", "kiwi", "kakapo", "weka", "penguin"})
 
 
+def _worker_init() -> None:
+    """Limits BLAS/OpenMP threads per worker to avoid CPU oversubscription."""
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+
+
+def _list_cptv_pairs(cptv_dir: pathlib.Path) -> list[pathlib.Path]:
+    """Lists `.cptv` files that have a sibling `.txt` using fast `os.walk`."""
+    out: list[pathlib.Path] = []
+    for root, _dirs, files in os.walk(cptv_dir):
+        fset = set(files)
+        root_p = pathlib.Path(root)
+        for name in files:
+            if name.endswith(".cptv") and f"{name[:-5]}.txt" in fset:
+                out.append(root_p / name)
+    out.sort()
+    return out
+
+
 def _load_non_test_paths(
     cptv_dir: pathlib.Path,
     test_tracks: pathlib.Path,
@@ -45,9 +71,7 @@ def _load_non_test_paths(
     test_devs = set(test_df["device"].dropna().astype(str))
 
     paths: list[pathlib.Path] = []
-    for p in sorted(cptv_dir.rglob("*.cptv")):
-        if not p.with_suffix(".txt").is_file():
-            continue
+    for p in _list_cptv_pairs(cptv_dir):
         first = p.stem.split("-")[0]
         cid = int(first) if first.isdigit() else -1
         if cid in test_clips:
@@ -59,6 +83,72 @@ def _load_non_test_paths(
     rng = np.random.default_rng(seed)
     rng.shuffle(paths)  # type: ignore[arg-type]
     return paths[:max_clips]
+
+
+def _prep_teacher_clip(path_str: str) -> dict[str, Any] | None:
+    """Decodes one CPTV clip on CPU and builds its 32-frame 3-ch window."""
+    try:
+        clip = cptv.read_clip(pathlib.Path(path_str))
+    except Exception:
+        return None
+    n_f = len(clip.thermals)
+    if n_f < 16 or clip.thermals.shape[1:] != (120, 160):
+        return None
+    ffc = {int(i) for i in clip.ffc_frames}
+    fboxes: dict[int, list[tuple[float, float, float, float]]] = {}
+    fp_only = True
+    is_feathered = False
+    for tr in clip.tracks:
+        tags_l = [t.lower() for t in tr.human_tags]
+        if any(t in FEATHERED_TAGS for t in tags_l):
+            is_feathered = True
+        if tags_l and any(t not in NON_ANIMAL for t in tags_l):
+            fp_only = False
+            for r in tr.regions:
+                f = int(r[4])
+                if 0 <= f < n_f and f not in ffc:
+                    fboxes.setdefault(f, []).append(
+                        (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
+                    )
+    if not fboxes and not fp_only:
+        return None
+
+    if fboxes:
+        mid_f = sorted(fboxes)[len(fboxes) // 2]
+        start = max(0, min(mid_f - 16, n_f - 32))
+    else:
+        start = 0
+    end = min(start + 32, n_f)
+
+    sc = thermal.kelvin_scale(clip.thermals[0])
+    bg = crops.clip_background(clip.thermals, clip.ffc_frames)
+    bg_z = bg - float(np.median(bg))
+
+    # Build 3-ch tensor for only the 32-frame window instead of the whole clip.
+    win_len = end - start
+    chunk = np.empty((32, 3, 120, 160), dtype=np.float32)
+    for wi in range(win_len):
+        fi = start + wi
+        prev_i = max(0, fi - 1)
+        f_cur = clip.thermals[fi].astype(np.float32)
+        f_cur = f_cur - float(np.median(f_cur))
+        f_prev = clip.thermals[prev_i].astype(np.float32)
+        f_prev = f_prev - float(np.median(f_prev))
+        chunk[wi, 0] = np.clip((f_cur - bg_z) / (4.0 * sc), -2.0, 6.0)
+        chunk[wi, 1] = np.clip((f_cur - f_prev) / (2.0 * sc), -4.0, 4.0)
+        chunk[wi, 2] = np.clip(f_cur / (6.0 * sc), -3.0, 5.0)
+    if win_len < 32:
+        chunk[win_len:] = chunk[win_len - 1 : win_len]
+
+    return {
+        "chunk": chunk.astype(np.float16),
+        "start": start,
+        "end": end,
+        "ffc": ffc,
+        "fboxes": fboxes,
+        "fp_only": fp_only,
+        "is_feathered": is_feathered,
+    }
 
 
 def main() -> None:
@@ -73,6 +163,8 @@ def main() -> None:
     ap.add_argument("--channels", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=128)
+    ap.add_argument("--enc-batch-size", type=int, default=32)
+    ap.add_argument("--num-workers", type=int, default=16)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
@@ -83,6 +175,7 @@ def main() -> None:
     rng = np.random.default_rng(args.seed)
     dev = device_lib.default()
     use_bf16 = dev == "cuda"
+    enc_bs = max(1, args.enc_batch_size if dev == "cuda" else 1)
 
     loaded = classify.load_model(args.vjepa_ckpt, device=dev)
     enc: torch.nn.Module = loaded.encoder.eval()
@@ -102,7 +195,8 @@ def main() -> None:
     )
     print(
         f"Caching V-JEPA tokens for up to {args.max_clips} non-test clips "
-        f"(dev={dev}, bf16={use_bf16})...",
+        f"(dev={dev}, bf16={use_bf16}, enc_bs={enc_bs}, "
+        f"workers={args.num_workers}, cands={len(cands)})...",
         flush=True,
     )
 
@@ -115,95 +209,113 @@ def main() -> None:
 
     step = max(1, 16 // max(1, args.tubelets_per_clip))
     n_used = 0
-    for p in cands:
-        if n_used >= args.max_clips:
-            break
-        try:
-            clip = cptv.read_clip(p)
-        except Exception:
-            continue
-        if len(clip.thermals) < 16 or clip.thermals.shape[1:] != (120, 160):
-            continue
-        ffc = {int(i) for i in clip.ffc_frames}
-        fboxes: dict[int, list[tuple[float, float, float, float]]] = {}
-        fp_only = True
-        is_feathered = False
-        for tr in clip.tracks:
-            tags_l = [t.lower() for t in tr.human_tags]
-            if any(t in FEATHERED_TAGS for t in tags_l):
-                is_feathered = True
-            if tags_l and any(t not in NON_ANIMAL for t in tags_l):
-                fp_only = False
-                for r in tr.regions:
-                    f = int(r[4])
-                    if 0 <= f < len(clip.thermals) and f not in ffc:
-                        fboxes.setdefault(f, []).append(
-                            (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
-                        )
-        if not fboxes and not fp_only:
-            continue
+    next_log = 1000
+    pending: list[dict[str, Any]] = []
 
-        if fboxes:
-            mid_f = sorted(fboxes)[len(fboxes) // 2]
-            start = max(0, min(mid_f - 16, len(clip.thermals) - 32))
-        else:
-            start = 0
-        end = min(start + 32, len(clip.thermals))
-        sc = thermal.kelvin_scale(clip.thermals[0])
-        bg = crops.clip_background(clip.thermals, clip.ffc_frames)
-        bg_z = bg - float(np.median(bg))
-        f3 = vjepa_teacher.build_clip_3ch(clip, len(clip.thermals), bg_z, sc)
-        chunk = f3[start:end]
-        if len(chunk) < 32:
-            pad = np.repeat(chunk[-1:], 32 - len(chunk), axis=0)
-            chunk = np.concatenate([chunk, pad], axis=0)
-
+    def _flush_batch(items: list[dict[str, Any]]) -> None:
+        nonlocal n_used, next_log
+        if not items:
+            return
+        b = len(items)
+        arr = np.stack([it["chunk"] for it in items], axis=0)  # (B,32,3,H,W)
+        # Pad final partial batch under torch.compile to avoid recompile.
+        pad_b = (
+            enc_bs - b if (args.compile and dev == "cuda" and b < enc_bs) else 0
+        )
+        if pad_b > 0:
+            arr = np.concatenate(
+                [arr, np.repeat(arr[-1:], pad_b, axis=0)], axis=0
+            )
+        b_run = arr.shape[0]
         with torch.no_grad():
+            t_in = torch.from_numpy(arr).to(
+                dev, dtype=torch.float32, non_blocking=True
+            )
             t_in = F.interpolate(
-                torch.from_numpy(chunk).to(dev),
+                t_in.view(b_run * 32, 3, 120, 160),
                 size=(res, res),
                 mode="bilinear",
                 align_corners=False,
             )
-            t_in = (t_in.permute(1, 0, 2, 3).unsqueeze(0) - mean) / std
+            t_in = (
+                t_in.view(b_run, 32, 3, res, res).permute(0, 2, 1, 3, 4) - mean
+            ) / std
             with torch.autocast(
                 device_type="cuda" if use_bf16 else "cpu",
                 dtype=torch.bfloat16,
                 enabled=use_bf16,
             ):
-                tok = (
-                    enc(t_in)
-                    .view(16, grid, grid, -1)
-                    .permute(0, 3, 1, 2)
+                tok_b = (
+                    enc(t_in)[:b]
+                    .view(b, 16, grid, grid, -1)
+                    .permute(0, 1, 4, 2, 3)
                     .cpu()
                     .to(torch.float16)
                     .numpy()
                 )
 
-        # Sample denser tubelets on feathered birds & hard-neg FP clips.
-        cur_step = max(1, step // 2) if (is_feathered or fp_only) else step
-        for ti in range(0, 16, cur_step):
-            fi = start + ti * 2
-            if fi >= end or fi in ffc:
-                continue
-            bxs = fboxes.get(fi, [])
-            if fboxes and not bxs and float(rng.random()) > 0.25:
-                continue
-            hm, wh, off, msk = centernet.make_targets(bxs)
-            j_l.append(tok[ti])
-            r_l.append(f3[fi].astype(np.float16))
-            hm_l.append(hm)
-            wh_l.append(wh)
-            off_l.append(off)
-            msk_l.append(msk)
-        n_used += 1
-        if n_used % 2000 == 0 or n_used == args.max_clips:
+        for it, tok in zip(items, tok_b, strict=True):
+            start = int(it["start"])
+            end = int(it["end"])
+            ffc = it["ffc"]
+            fboxes = it["fboxes"]
+            fp_only = bool(it["fp_only"])
+            is_feathered = bool(it["is_feathered"])
+            chunk_f16 = it["chunk"]
+            cur_step = max(1, step // 2) if (is_feathered or fp_only) else step
+            for ti in range(0, 16, cur_step):
+                fi = start + ti * 2
+                if fi >= end or fi in ffc:
+                    continue
+                bxs = fboxes.get(fi, [])
+                if fboxes and not bxs and float(rng.random()) > 0.25:
+                    continue
+                hm, wh, off, msk = centernet.make_targets(bxs)
+                j_l.append(tok[ti])
+                r_l.append(chunk_f16[ti * 2])
+                hm_l.append(hm)
+                wh_l.append(wh)
+                off_l.append(off)
+                msk_l.append(msk)
+            n_used += 1
+
+        if n_used >= next_log or n_used >= args.max_clips:
             dt = time.perf_counter() - t0
             print(
                 f"  cached {n_used}/{args.max_clips} clips ({len(j_l)} frames, "
                 f"{n_used / max(dt, 1e-3):.1f} clips/s, {dt:.0f}s)",
                 flush=True,
             )
+            while next_log <= n_used:
+                next_log += 1000
+
+    cand_strs = [str(p) for p in cands]
+    if args.num_workers > 1:
+        with futures.ProcessPoolExecutor(
+            max_workers=args.num_workers, initializer=_worker_init
+        ) as ex:
+            for item in ex.map(_prep_teacher_clip, cand_strs, chunksize=8):
+                if item is None:
+                    continue
+                pending.append(item)
+                if len(pending) >= enc_bs:
+                    _flush_batch(pending)
+                    pending = []
+                if n_used >= args.max_clips:
+                    break
+    else:
+        for ps in cand_strs:
+            item = _prep_teacher_clip(ps)
+            if item is None:
+                continue
+            pending.append(item)
+            if len(pending) >= enc_bs:
+                _flush_batch(pending)
+                pending = []
+            if n_used >= args.max_clips:
+                break
+    if pending and n_used < args.max_clips:
+        _flush_batch(pending[: args.max_clips - n_used])
 
     j_all = torch.from_numpy(np.stack(j_l))
     r_all = torch.from_numpy(np.stack(r_l))
