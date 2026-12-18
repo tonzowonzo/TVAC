@@ -19,6 +19,7 @@ TEACHER_CLIPS="${TEACHER_CLIPS:-50000}"
 DISTILL_CLIPS="${DISTILL_CLIPS:-80000}"
 NUM_WORKERS="${NUM_WORKERS:-12}"
 ENC_BATCH_SIZE="${ENC_BATCH_SIZE:-32}"
+SKIP_STAGE1="${SKIP_STAGE1:-0}"
 AUTO_TERMINATE="${AUTO_TERMINATE:-1}"
 
 cd "$REPO_DIR"
@@ -63,21 +64,25 @@ if ! uv run --no-sync python -c "import onnx" 2>/dev/null; then
   uv pip install -q onnx
 fi
 
-echo "[$(date -Is)] [1/2] Training V-JEPA 2.1 + Stride-4 Skip Teacher Tracker (${TEACHER_CLIPS} clips)..."
-uv run --no-sync python scripts/train_vjepa_teacher_tracker.py \
-  --cptv-dir "$CPTV_DIR" \
-  --test-tracks "$TEST_TRACKS" \
-  --vjepa-ckpt "$VJEPA_CKPT" \
-  --max-clips "$TEACHER_CLIPS" \
-  --tubelets-per-clip 4 \
-  --channels 64 \
-  --epochs 20 \
-  --batch-size 128 \
-  --enc-batch-size "$ENC_BATCH_SIZE" \
-  --num-workers "$NUM_WORKERS" \
-  --compile \
-  --out "$OUT_DIR/teacher_vjepa_skip"
-sync_to_r2
+if [[ "$SKIP_STAGE1" != "1" ]]; then
+  echo "[$(date -Is)] [1/2] Training V-JEPA 2.1 + Stride-4 Skip Teacher Tracker (${TEACHER_CLIPS} clips)..."
+  uv run --no-sync python scripts/train_vjepa_teacher_tracker.py \
+    --cptv-dir "$CPTV_DIR" \
+    --test-tracks "$TEST_TRACKS" \
+    --vjepa-ckpt "$VJEPA_CKPT" \
+    --max-clips "$TEACHER_CLIPS" \
+    --tubelets-per-clip 4 \
+    --channels 64 \
+    --epochs 20 \
+    --batch-size 128 \
+    --enc-batch-size "$ENC_BATCH_SIZE" \
+    --num-workers "$NUM_WORKERS" \
+    --compile \
+    --out "$OUT_DIR/teacher_vjepa_skip"
+  sync_to_r2
+else
+  echo "[$(date -Is)] [1/2] SKIP_STAGE1=1 — reusing $OUT_DIR/teacher_vjepa_skip/vjepa_skip_decoder.pt"
+fi
 
 echo "[$(date -Is)] [2/2] Distilling 5-Frame Temporal CenterNet student (${DISTILL_CLIPS} clips) + ONNX export..."
 uv run --no-sync python scripts/distill_tracker.py \

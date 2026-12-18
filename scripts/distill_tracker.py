@@ -2,12 +2,14 @@
 
 Runs the trained `V-JEPA 2.1 + VJEPASkipDecoder` teacher over strictly non-test
 CPTV clips to generate clean whole-animal pseudo-GT boxes (while preserving
-zero-box targets on pure `false-positive`/`water` clips), trains the fast
-7-channel 5-frame Temporal `ThermalCenterNet` edge student, and exports
-`detector.pt`, `detector.safetensors`, and dynamic-batch `detector.onnx`.
+zero-box targets on pure `false-positive`/`water` clips), persists all teacher
+pseudo-labels to `teacher_pseudo_labels.parquet`, trains the fast 7-channel
+5-frame Temporal `ThermalCenterNet` edge student, and exports `detector.pt`,
+`detector.safetensors`, and dynamic-batch `detector.onnx`.
 
-Uses multi-process CPU CPTV decoding + batched GPU V-JEPA teacher inference to
-saturate A100/H100 GPUs (~85-95% utilization).
+Uses bounded-chunk multi-process CPU CPTV decoding (preventing result-queue
+OOMs), sampled 32-frame windows per animal clip, and batched GPU V-JEPA
+inference to saturate A100/H100 GPUs within <15 GB RAM.
 """
 
 from __future__ import annotations
@@ -78,11 +80,37 @@ def _list_non_test_clips(
     return paths[:max_clips]
 
 
+def _build_window_3ch(
+    thermals: np.ndarray,
+    start: int,
+    end: int,
+    bg_zero: np.ndarray,
+    scale: float,
+) -> np.ndarray:
+    """Builds a `(32, 3, H, W)` float16 tensor matching `build_clip_3ch`."""
+    h, w = thermals.shape[1:]
+    sc = max(float(scale), 1.0)
+    win_len = end - start
+    out = np.empty((32, 3, h, w), dtype=np.float32)
+    for wi in range(win_len):
+        fi = start + wi
+        f_cur = thermals[fi].astype(np.float32)
+        f_cur = f_cur - float(np.median(f_cur))
+        f_prv = thermals[max(fi - 1, 0)].astype(np.float32)
+        f_prv = f_prv - float(np.median(f_prv))
+        out[wi, 0] = np.clip((f_cur - bg_zero) / (4.0 * sc), -2.0, 6.0)
+        out[wi, 1] = np.clip((f_cur - f_prv) / (2.0 * sc), -4.0, 4.0)
+        out[wi, 2] = np.clip(f_cur / (6.0 * sc), -3.0, 5.0)
+    if win_len < 32:
+        out[win_len:] = out[win_len - 1 : win_len]
+    return out.astype(np.float16)
+
+
 def _prep_distill_clip(
-    task: tuple[str, int],
+    task: tuple[str, int, int],
 ) -> dict[str, Any] | None:
     """Decodes one CPTV clip on CPU for FP sampling or batched teacher."""
-    path_str, fp_frames_per_clip = task
+    path_str, fp_frames_per_clip, max_windows = task
     try:
         clip = cptv.read_clip(pathlib.Path(path_str))
     except Exception:
@@ -112,16 +140,28 @@ def _prep_distill_clip(
                     )
 
     if has_animal_gt:
-        f3 = vjepa_teacher.build_clip_3ch(clip, n_f, bg_zero, scale)
+        # Sample up to `max_windows` 32-frame windows covering the active track.
+        if fallback_boxes:
+            active_f = sorted(fallback_boxes)
+            lo_f, hi_f = active_f[0], active_f[-1]
+            span = max(hi_f - lo_f + 1, 1)
+            n_win = min(max_windows, max(1, (span + 31) // 32))
+            centers = np.linspace(lo_f, hi_f, n_win).round().astype(int)
+            starts = sorted(
+                {max(0, min(int(c) - 16, max(0, n_f - 32))) for c in centers}
+            )
+        else:
+            starts = [0]
+
         windows: list[np.ndarray] = []
+        win_starts: list[int] = []
         win_lengths: list[int] = []
-        for start in range(0, n_f, 32):
+        for start in starts:
             end = min(start + 32, n_f)
-            chunk = f3[start:end]
-            if len(chunk) < 32:
-                pad = np.repeat(chunk[-1:], 32 - len(chunk), axis=0)
-                chunk = np.concatenate([chunk, pad], axis=0)
-            windows.append(chunk.astype(np.float16))
+            windows.append(
+                _build_window_3ch(clip.thermals, start, end, bg_zero, scale)
+            )
+            win_starts.append(start)
             win_lengths.append(end - start)
         return {
             "kind": "animal",
@@ -131,6 +171,7 @@ def _prep_distill_clip(
             "scale": float(scale),
             "ffc_set": ffc_set,
             "windows": windows,
+            "win_starts": win_starts,
             "win_lengths": win_lengths,
             "fallback_boxes": fallback_boxes,
         }
@@ -169,6 +210,8 @@ def main() -> None:
     ap.add_argument("--max-clips", type=int, default=80000)
     ap.add_argument("--frames-per-clip", type=int, default=3)
     ap.add_argument("--fp-frames-per-clip", type=int, default=3)
+    ap.add_argument("--max-windows-per-clip", type=int, default=3)
+    ap.add_argument("--chunk-clips", type=int, default=64)
     ap.add_argument("--base", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=128)
@@ -208,7 +251,7 @@ def main() -> None:
     print(
         f"Distilling V-JEPA Teacher Tracker over {len(paths)} non-test clips "
         f"(dev={dev}, bf16={use_bf16}, enc_bs={enc_bs}, "
-        f"workers={args.num_workers})...",
+        f"workers={args.num_workers}, max_win={args.max_windows_per_clip})...",
         flush=True,
     )
 
@@ -238,7 +281,7 @@ def main() -> None:
         for w0 in range(0, len(all_wins), enc_bs):
             sub = all_wins[w0 : w0 + enc_bs]
             b = len(sub)
-            arr = np.stack(sub, axis=0)  # (B,32,3,120,160)
+            arr = np.stack(sub, axis=0)
             pad_b = (
                 enc_bs - b
                 if (args.compile and dev == "cuda" and b < enc_bs)
@@ -274,7 +317,6 @@ def main() -> None:
                         .permute(0, 1, 4, 2, 3)
                         .repeat_interleave(2, dim=1)
                     )
-                    # Decode all b*32 frames in one pass through decoder.
                     tok_flat = tok_b.reshape(b * 32, -1, grid, grid).float()
                     raw_flat = raw_t[:b].reshape(b * 32, 3, 120, 160)
                     phm, pwh, poff = dec(tok_flat, raw_flat)
@@ -282,7 +324,7 @@ def main() -> None:
                     phm.float(),
                     pwh.float(),
                     poff.float(),
-                    score_thresh=0.10,
+                    score_thresh=0.12,
                     height=120,
                     width=160,
                 )
@@ -293,33 +335,39 @@ def main() -> None:
             thermals = it["thermals"]
             n_f = len(thermals)
             ffc_set = it["ffc_set"]
-            high_pf: list[list[tracker.Detection]] = [[] for _ in range(n_f)]
-            low_pf: list[list[tracker.Detection]] = [[] for _ in range(n_f)]
-            for wi, wlen in zip(range(s, e), it["win_lengths"], strict=True):
-                start = (wi - s) * 32
+            fboxes: dict[int, list[tuple[float, float, float, float]]] = {}
+            for wi, wstart, wlen in zip(
+                range(s, e), it["win_starts"], it["win_lengths"], strict=True
+            ):
+                hi_pf: list[list[tracker.Detection]] = [[] for _ in range(wlen)]
+                lo_pf: list[list[tracker.Detection]] = [[] for _ in range(wlen)]
                 for df_i in range(wlen):
-                    fi = start + df_i
+                    fi = wstart + df_i
                     if fi in ffc_set:
                         continue
                     dl = win_dets[wi][df_i]
-                    high_pf[fi] = [d for d in dl if d.score >= 0.30]
-                    low_pf[fi] = [d for d in dl if d.score < 0.30]
+                    hi_pf[df_i] = [d for d in dl if d.score >= 0.30]
+                    lo_pf[df_i] = [d for d in dl if d.score < 0.30]
+                w_tracks = tracker.associate_detections(
+                    hi_pf,
+                    low_per_frame=lo_pf,
+                    max_age=8,
+                    min_hits=3,
+                    stitch=True,
+                )
+                for tr in w_tracks:
+                    for r in tr.regions:
+                        fi = wstart + int(r[4])
+                        if 0 <= fi < n_f and fi not in ffc_set:
+                            fboxes.setdefault(fi, []).append(
+                                (
+                                    float(r[0]),
+                                    float(r[1]),
+                                    float(r[2]),
+                                    float(r[3]),
+                                )
+                            )
 
-            teacher_tracks = tracker.associate_detections(
-                high_pf,
-                low_per_frame=low_pf,
-                max_age=8,
-                min_hits=3,
-                stitch=True,
-            )
-            fboxes: dict[int, list[tuple[float, float, float, float]]] = {}
-            for tr in teacher_tracks:
-                for r in tr.regions:
-                    f = int(r[4])
-                    if 0 <= f < n_f and f not in ffc_set:
-                        fboxes.setdefault(f, []).append(
-                            (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
-                        )
             src = "vjepa_teacher"
             if not fboxes:
                 fboxes = it["fallback_boxes"]
@@ -348,7 +396,10 @@ def main() -> None:
                     offs.append(off)
                     masks.append(msk)
 
-    tasks = [(str(p), args.fp_frames_per_clip) for p in paths]
+    tasks = [
+        (str(p), args.fp_frames_per_clip, args.max_windows_per_clip)
+        for p in paths
+    ]
     n_done = 0
     next_log = 1000
 
@@ -391,12 +442,21 @@ def main() -> None:
             while next_log <= n_done:
                 next_log += 1000
 
+    # Process in bounded chunks of `chunk_clips` so worker result queues never
+    # outrun the GPU and exhaust container cgroup memory.
+    chunk_sz = max(1, args.chunk_clips)
     if args.num_workers > 1:
         with futures.ProcessPoolExecutor(
             max_workers=args.num_workers, initializer=_worker_init
         ) as ex:
-            for item in ex.map(_prep_distill_clip, tasks, chunksize=8):
-                _handle_item(item)
+            for c0 in range(0, len(tasks), chunk_sz):
+                sub_tasks = tasks[c0 : c0 + chunk_sz]
+                for item in ex.map(_prep_distill_clip, sub_tasks, chunksize=4):
+                    _handle_item(item)
+                if animal_buf:
+                    _flush_animals(animal_buf)
+                    animal_buf.clear()
+                    buf_windows = 0
     else:
         for t in tasks:
             _handle_item(_prep_distill_clip(t))
@@ -483,7 +543,6 @@ def main() -> None:
             flush=True,
         )
 
-    args.out.mkdir(parents=True, exist_ok=True)
     stu_cpu = student.to("cpu").eval()
     pt_path = args.out / "detector.pt"
     torch.save(
