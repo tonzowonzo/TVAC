@@ -5,6 +5,7 @@ from tvac.data import hdf5
 from tvac.detect import centernet
 from tvac.detect import metrics
 from tvac.detect import tracker
+from tvac.detect import vjepa_teacher
 
 
 def _synthetic_moving_clip() -> hdf5.Clip:
@@ -157,3 +158,23 @@ def test_temporal_5frame_centernet_forward_and_load(tmp_path):
     torch.save({"model": model.state_dict(), "base": 16, "in_channels": 7}, pt)
     loaded = centernet.load_detector(pt, device="cpu")
     assert loaded.in_channels == 7
+
+
+def test_vjepa_skip_decoder_forward_save_load(tmp_path):
+    """VJEPASkipDecoder fuses 16x16 V-JEPA tokens with stride-4 thermal skip."""
+    dec = vjepa_teacher.VJEPASkipDecoder(d_jepa=64, channels=16).eval()
+    tok = torch.zeros((2, 64, 16, 16), dtype=torch.float32)
+    raw = torch.zeros((2, 3, 120, 160), dtype=torch.float32)
+    hm, wh, off = dec(tok, raw)
+    assert hm.shape == (2, 1, 30, 40)
+    assert wh.shape == (2, 2, 30, 40)
+    assert off.shape == (2, 2, 30, 40)
+
+    pt = tmp_path / "vjepa_dec.pt"
+    torch.save(
+        {"decoder": dec.state_dict(), "d_jepa": 64, "channels": 16},
+        pt,
+    )
+    loaded = vjepa_teacher.load_vjepa_skip_decoder(pt, device="cpu")
+    assert loaded.d_jepa == 64
+    assert loaded.channels == 16
