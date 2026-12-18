@@ -109,3 +109,9 @@ Building on the zero-retraining `tvac.ood` module shipped in `v8.4`
   embedding from frame `t-1` to `t`, updating existing boxes directly so even
   heavily insulated feathered birds or pausing animals never fragment across
   long clips.
+- **Tracker-invariant physics augmentation:** Add per-feature Gaussian noise
+  (`N(0, 0.15)` on standardized physics), per-feature dropout (`p = 0.10`), and
+  mixed-tracker / box-jittered extraction (`±15%` box scale, `±2 px` centroid
+  jitter) during v9 classifier training so models stay invariant to tracker
+  upgrades (e.g. CenterNet, smoothed trajectories, or future Cacophony tracker
+  changes) rather than overfitting to `.txt` blob-tracker motion quirks.
