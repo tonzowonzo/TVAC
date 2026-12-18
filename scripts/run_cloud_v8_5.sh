@@ -17,10 +17,17 @@ VJEPA_CKPT="${VJEPA_CKPT:-/workspace/runs/v8_3/v8_L_ft3/ft3.pt}"
 OUT_DIR="${OUT_DIR:-/workspace/runs/v8_5_tracker}"
 TEACHER_CLIPS="${TEACHER_CLIPS:-50000}"
 DISTILL_CLIPS="${DISTILL_CLIPS:-80000}"
+NUM_WORKERS="${NUM_WORKERS:-24}"
+ENC_BATCH_SIZE="${ENC_BATCH_SIZE:-32}"
 AUTO_TERMINATE="${AUTO_TERMINATE:-1}"
 
 cd "$REPO_DIR"
 mkdir -p "$OUT_DIR"
+
+if [[ -f /etc/rp_environment ]]; then
+  # shellcheck disable=SC1091
+  source /etc/rp_environment
+fi
 
 if [[ -f .env.cloud ]]; then
   set -a
@@ -31,7 +38,7 @@ fi
 
 sync_to_r2() {
   echo "[$(date -Is)] Syncing $OUT_DIR to r2:tvac/runs_v8_5_tracker/..."
-  bash scripts/r2_sync.sh push "$OUT_DIR" "runs_v8_5_tracker" || true
+  bash scripts/r2_sync.sh push-runs "$OUT_DIR" "runs_v8_5_tracker" || true
 }
 
 terminate_pod() {
@@ -48,8 +55,13 @@ trap terminate_pod EXIT
 
 echo "[$(date -Is)] === TVAC v8.5 Auto-Tracker Distillation Start ==="
 
+if ! uv run --no-sync python -c "import onnx" 2>/dev/null; then
+  echo "[$(date -Is)] Installing onnx for ONNX export..."
+  uv pip install -q onnx
+fi
+
 echo "[$(date -Is)] [1/2] Training V-JEPA 2.1 + Stride-4 Skip Teacher Tracker (${TEACHER_CLIPS} clips)..."
-uv run python scripts/train_vjepa_teacher_tracker.py \
+uv run --no-sync python scripts/train_vjepa_teacher_tracker.py \
   --cptv-dir "$CPTV_DIR" \
   --test-tracks "$TEST_TRACKS" \
   --vjepa-ckpt "$VJEPA_CKPT" \
@@ -58,12 +70,14 @@ uv run python scripts/train_vjepa_teacher_tracker.py \
   --channels 64 \
   --epochs 20 \
   --batch-size 128 \
+  --enc-batch-size "$ENC_BATCH_SIZE" \
+  --num-workers "$NUM_WORKERS" \
   --compile \
   --out "$OUT_DIR/teacher_vjepa_skip"
 sync_to_r2
 
 echo "[$(date -Is)] [2/2] Distilling 5-Frame Temporal CenterNet student (${DISTILL_CLIPS} clips) + ONNX export..."
-uv run python scripts/distill_tracker.py \
+uv run --no-sync python scripts/distill_tracker.py \
   --cptv-dir "$CPTV_DIR" \
   --test-tracks "$TEST_TRACKS" \
   --vjepa-ckpt "$VJEPA_CKPT" \
@@ -74,6 +88,8 @@ uv run python scripts/distill_tracker.py \
   --base 64 \
   --epochs 20 \
   --batch-size 128 \
+  --enc-batch-size "$ENC_BATCH_SIZE" \
+  --num-workers "$NUM_WORKERS" \
   --compile \
   --export-onnx \
   --out "$OUT_DIR/student_centernet_t5"
