@@ -125,6 +125,7 @@ def _prep_distill_clip(
             win_lengths.append(end - start)
         return {
             "kind": "animal",
+            "stem": pathlib.Path(path_str).stem,
             "thermals": clip.thermals,
             "bg_zero": bg_zero.astype(np.float32),
             "scale": float(scale),
@@ -140,13 +141,19 @@ def _prep_distill_clip(
             return None
         n_fp = min(fp_frames_per_clip, len(valid))
         pick = np.linspace(0, len(valid) - 1, n_fp).round().astype(int)
+        fp_frames = [valid[int(idx)] for idx in np.unique(pick)]
         fp_xs = [
             centernet.build_temporal_frame_tensor(
-                clip.thermals, valid[int(idx)], bg_zero, scale
+                clip.thermals, f, bg_zero, scale
             )
-            for idx in np.unique(pick)
+            for f in fp_frames
         ]
-        return {"kind": "fp", "fp_xs": fp_xs}
+        return {
+            "kind": "fp",
+            "stem": pathlib.Path(path_str).stem,
+            "fp_frames": fp_frames,
+            "fp_xs": fp_xs,
+        }
 
     return None
 
@@ -210,6 +217,7 @@ def main() -> None:
     whs: list[np.ndarray] = []
     offs: list[np.ndarray] = []
     masks: list[np.ndarray] = []
+    label_rows: list[tuple[str, int, float, float, float, float, str]] = []
 
     empty_hm, empty_wh, empty_off, empty_msk = centernet.make_targets([])
 
@@ -312,8 +320,14 @@ def main() -> None:
                         fboxes.setdefault(f, []).append(
                             (float(r[0]), float(r[1]), float(r[2]), float(r[3]))
                         )
+            src = "vjepa_teacher"
             if not fboxes:
                 fboxes = it["fallback_boxes"]
+                src = "txt_fallback"
+            stem = str(it["stem"])
+            for f_i, bxs in fboxes.items():
+                for x1, y1, x2, y2 in bxs:
+                    label_rows.append((stem, f_i, x1, y1, x2, y2, src))
             if fboxes:
                 pos_f = sorted(fboxes)
                 n_pick = min(args.frames_per_clip, len(pos_f))
@@ -343,12 +357,18 @@ def main() -> None:
         n_done += 1
         if item is not None:
             if item["kind"] == "fp":
-                for x in item["fp_xs"]:
+                stem = str(item["stem"])
+                for f_i, x in zip(
+                    item["fp_frames"], item["fp_xs"], strict=True
+                ):
                     xs.append(x.astype(np.float16))
                     hms.append(empty_hm)
                     whs.append(empty_wh)
                     offs.append(empty_off)
                     masks.append(empty_msk)
+                    label_rows.append(
+                        (stem, int(f_i), -1.0, -1.0, -1.0, -1.0, "fp_empty")
+                    )
             else:
                 animal_buf.append(item)
                 buf_windows += len(item["windows"])
@@ -388,6 +408,20 @@ def main() -> None:
     dec.to("cpu")
     if dev == "cuda":
         torch.cuda.empty_cache()
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    if label_rows:
+        lbl_df = pd.DataFrame(
+            label_rows,
+            columns=["stem", "frame", "x1", "y1", "x2", "y2", "source"],
+        )
+        lbl_path = args.out / "teacher_pseudo_labels.parquet"
+        lbl_df.to_parquet(lbl_path, index=False)
+        print(
+            f"Saved {len(lbl_df)} teacher pseudo-label rows to {lbl_path} "
+            f"({lbl_path.stat().st_size / 1e6:.2f} MB)",
+            flush=True,
+        )
 
     x_all = torch.from_numpy(np.stack(xs))
     hm_all = torch.from_numpy(np.stack(hms))
