@@ -63,11 +63,13 @@ conservation deployments (e.g. Australia, UK/Scotland, predator-free islands):
 Building on the zero-retraining `tvac.ood` module shipped in `v8.4`
 (Mahalanobis + L2 Cosine k-NN):
 
-1. **Outlier Exposure (OE) with real non-19-class tracks:**
-   - Leverage the `29,000+` real `unidentified`, `animal`, and `other` tracks
-     already in the Cacophony archive during training via an Outlier Exposure
-     entropy/energy margin loss so the classifier actively learns *"this is a
-     thermal animal, just not one of my 19 classes."*
+1. **Uncollapsed SSL Embeddings + Joint `[emb, α·physics]` `CosineKNNOOD`:**
+   - Local ablation on 125 real NZ/AU/UK OOD tracks showed naive Outlier
+     Exposure on human-tagged `unidentified` tracks backfired (`0.589` vs
+     `0.769` AUROC) because most `unidentified` tracks are blurry/distant NZ
+     animals rather than novel species. Instead, combine `v9_SSL` uncollapsed
+     representations with non-parametric Joint `CosineKNNOOD` (and only use
+     verified non-NZ/OOD species if doing OE).
 2. **Cosine / Hyperspherical Prototype Head:**
    - Replace the unbounded final `nn.Linear` layer with L2-normalized cosine
      prototypes (or a Dirichlet/evidential head) to prevent unbounded feature
@@ -115,3 +117,16 @@ Building on the zero-retraining `tvac.ood` module shipped in `v8.4`
   jitter) during v9 classifier training so models stay invariant to tracker
   upgrades (e.g. CenterNet, smoothed trajectories, or future Cacophony tracker
   changes) rather than overfitting to `.txt` blob-tracker motion quirks.
+- **JEPA Teacher Tracker → 2 ms Edge Tracker Distillation:** Local zero-shot
+  testing confirmed frozen V-JEPA 2.1 ViT-L dense patch-token correspondence
+  tracks the full feathered kākāpō (`16×25` median box across all 95/95 frames
+  of `3158374`) without training a tracker. In `v9`, attach a lightweight dense
+  box/mask decoder to V-JEPA (`v8_L` / `v9_SSL`) to re-label/clean noisy `.txt`
+  boxes across the 260k-clip archive, then distill those clean, rock-immune,
+  whole-animal boxes into a fast 2 ms 5-frame Temporal CenterNet +
+  Confidence-Weighted Kalman-RTS edge student.
+- **Fine-grained `mouse` vs. `rat` split:** Local camera-disjoint 5-fold CV
+  (42 cameras, 535 tracks) showed frozen `convnext-tiny` embeddings + physics
+  already separate `mouse` from `rat` at `0.864` AUROC despite never being
+  trained on the split — promote `mouse` and `rat` to separate classes in `v9`
+  (alongside `stoat`/`ferret` where data permits).
