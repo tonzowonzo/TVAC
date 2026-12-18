@@ -6,8 +6,9 @@ clips (with hard-negative `false-positive`/`water` clips and feathered-bird
 upsampling), then trains `VJEPASkipDecoder` (~0.29M params) with CenterNet
 focal + box losses.
 
-Uses multi-process CPU CPTV decoding + batched GPU V-JEPA inference to keep
-A100/H100 utilization high (~85-95%).
+Uses multi-process CPU CPTV decoding, batched GPU V-JEPA inference, and
+disk-backed shard flushing so peak RAM stays under ~6 GB regardless of clip
+count (preventing container cgroup OOMs at 20k-100k clips).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import shutil
 import time
 from concurrent import futures
 from typing import Any
@@ -124,7 +126,6 @@ def _prep_teacher_clip(path_str: str) -> dict[str, Any] | None:
     bg = crops.clip_background(clip.thermals, clip.ffc_frames)
     bg_z = bg - float(np.median(bg))
 
-    # Build 3-ch tensor for only the 32-frame window instead of the whole clip.
     win_len = end - start
     chunk = np.empty((32, 3, 120, 160), dtype=np.float32)
     for wi in range(win_len):
@@ -151,6 +152,38 @@ def _prep_teacher_clip(path_str: str) -> dict[str, Any] | None:
     }
 
 
+def _save_shard(
+    cache_dir: pathlib.Path,
+    idx: int,
+    j_l: list[np.ndarray],
+    r_l: list[np.ndarray],
+    hm_l: list[np.ndarray],
+    wh_l: list[np.ndarray],
+    off_l: list[np.ndarray],
+    msk_l: list[np.ndarray],
+) -> pathlib.Path:
+    """Flushes buffered frames to an uncompressed `.pt` shard on disk."""
+    path = cache_dir / f"shard_{idx:04d}.pt"
+    torch.save(
+        {
+            "j": torch.from_numpy(np.stack(j_l)),
+            "r": torch.from_numpy(np.stack(r_l)),
+            "hm": torch.from_numpy(np.stack(hm_l)),
+            "wh": torch.from_numpy(np.stack(wh_l)),
+            "off": torch.from_numpy(np.stack(off_l)),
+            "msk": torch.from_numpy(np.stack(msk_l)),
+        },
+        path,
+    )
+    j_l.clear()
+    r_l.clear()
+    hm_l.clear()
+    wh_l.clear()
+    off_l.clear()
+    msk_l.clear()
+    return path
+
+
 def main() -> None:
     """Trains `VJEPASkipDecoder` on frozen `v8_L` V-JEPA tokens and saves."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -164,7 +197,9 @@ def main() -> None:
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--enc-batch-size", type=int, default=32)
-    ap.add_argument("--num-workers", type=int, default=16)
+    ap.add_argument("--num-workers", type=int, default=12)
+    ap.add_argument("--shard-frames", type=int, default=4000)
+    ap.add_argument("--cache-dir", type=pathlib.Path, default=None)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
@@ -176,6 +211,11 @@ def main() -> None:
     dev = device_lib.default()
     use_bf16 = dev == "cuda"
     enc_bs = max(1, args.enc_batch_size if dev == "cuda" else 1)
+
+    cache_dir = args.cache_dir or (args.out.parent / "_tmp_teacher_shards")
+    if cache_dir.exists():
+        shutil.rmtree(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
 
     loaded = classify.load_model(args.vjepa_ckpt, device=dev)
     enc: torch.nn.Module = loaded.encoder.eval()
@@ -206,6 +246,10 @@ def main() -> None:
     wh_l: list[np.ndarray] = []
     off_l: list[np.ndarray] = []
     msk_l: list[np.ndarray] = []
+    shard_paths: list[pathlib.Path] = []
+    tot_frames = 0
+    tot_boxes = 0
+    d_jepa = 0
 
     step = max(1, 16 // max(1, args.tubelets_per_clip))
     n_used = 0
@@ -213,12 +257,11 @@ def main() -> None:
     pending: list[dict[str, Any]] = []
 
     def _flush_batch(items: list[dict[str, Any]]) -> None:
-        nonlocal n_used, next_log
+        nonlocal n_used, next_log, tot_frames, tot_boxes, d_jepa
         if not items:
             return
         b = len(items)
-        arr = np.stack([it["chunk"] for it in items], axis=0)  # (B,32,3,H,W)
-        # Pad final partial batch under torch.compile to avoid recompile.
+        arr = np.stack([it["chunk"] for it in items], axis=0)
         pad_b = (
             enc_bs - b if (args.compile and dev == "cuda" and b < enc_bs) else 0
         )
@@ -253,6 +296,7 @@ def main() -> None:
                     .to(torch.float16)
                     .numpy()
                 )
+        d_jepa = int(tok_b.shape[2])
 
         for it, tok in zip(items, tok_b, strict=True):
             start = int(it["start"])
@@ -277,12 +321,29 @@ def main() -> None:
                 wh_l.append(wh)
                 off_l.append(off)
                 msk_l.append(msk)
+                tot_frames += 1
+                tot_boxes += int(msk.sum())
             n_used += 1
+
+        if len(j_l) >= args.shard_frames:
+            shard_paths.append(
+                _save_shard(
+                    cache_dir,
+                    len(shard_paths),
+                    j_l,
+                    r_l,
+                    hm_l,
+                    wh_l,
+                    off_l,
+                    msk_l,
+                )
+            )
 
         if n_used >= next_log or n_used >= args.max_clips:
             dt = time.perf_counter() - t0
             print(
-                f"  cached {n_used}/{args.max_clips} clips ({len(j_l)} frames, "
+                f"  cached {n_used}/{args.max_clips} clips "
+                f"({tot_frames} frames, {len(shard_paths)} shards, "
                 f"{n_used / max(dt, 1e-3):.1f} clips/s, {dt:.0f}s)",
                 flush=True,
             )
@@ -316,17 +377,22 @@ def main() -> None:
                 break
     if pending and n_used < args.max_clips:
         _flush_batch(pending[: args.max_clips - n_used])
+    if j_l:
+        shard_paths.append(
+            _save_shard(
+                cache_dir, len(shard_paths), j_l, r_l, hm_l, wh_l, off_l, msk_l
+            )
+        )
 
-    j_all = torch.from_numpy(np.stack(j_l))
-    r_all = torch.from_numpy(np.stack(r_l))
-    hm_all = torch.from_numpy(np.stack(hm_l))
-    wh_all = torch.from_numpy(np.stack(wh_l))
-    off_all = torch.from_numpy(np.stack(off_l))
-    msk_all = torch.from_numpy(np.stack(msk_l))
-    d_jepa = int(j_all.shape[1])
+    # Offload frozen ViT-L encoder from GPU before decoder training.
+    loaded.encoder.to("cpu")
+    if dev == "cuda":
+        torch.cuda.empty_cache()
+
     print(
-        f"Prepared {len(j_all)} frames ({int(msk_all.sum().item())} boxes, "
-        f"d_jepa={d_jepa}) in {time.perf_counter() - t0:.1f}s",
+        f"Prepared {tot_frames} frames across {len(shard_paths)} shards "
+        f"({tot_boxes} boxes, d_jepa={d_jepa}) in "
+        f"{time.perf_counter() - t0:.1f}s",
         flush=True,
     )
 
@@ -335,55 +401,70 @@ def main() -> None:
     ).to(dev)
     opt = torch.optim.AdamW(dec.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
-    loader = torch.utils.data.DataLoader(
-        torch.utils.data.TensorDataset(
-            j_all, r_all, hm_all, wh_all, off_all, msk_all
-        ),
-        batch_size=args.batch_size,
-        shuffle=True,
-        pin_memory=use_bf16,
-    )
 
     t_tr = time.perf_counter()
-    for ep in range(1, args.epochs + 1):
-        dec.train()
-        tot_loss, nb = 0.0, 0
-        for jb, rb, hmb, whb, offb, mskb in loader:
-            jb = jb.to(dev, dtype=torch.float32, non_blocking=True)
-            rb = rb.to(dev, dtype=torch.float32, non_blocking=True)
-            hmb = hmb.to(dev, non_blocking=True)
-            whb = whb.to(dev, non_blocking=True)
-            offb = offb.to(dev, non_blocking=True)
-            mskb = mskb.to(dev, non_blocking=True)
-            if torch.rand(1).item() < 0.5:
-                jb = torch.flip(jb, dims=[-1])
-                rb = torch.flip(rb, dims=[-1])
-                hmb = torch.flip(hmb, dims=[-1])
-                whb = torch.flip(whb, dims=[-1])
-                offb = torch.flip(offb, dims=[-1])
-                mskb = torch.flip(mskb, dims=[-1])
-                offb[:, 0] = (1.0 - offb[:, 0]) * mskb[:, 0]
-            opt.zero_grad(set_to_none=True)
-            with torch.autocast(
-                device_type="cuda" if use_bf16 else "cpu",
-                dtype=torch.bfloat16,
-                enabled=use_bf16,
-            ):
-                phm, pwh, poff = dec(jb, rb)
-            loss, _ = centernet.centernet_loss(
-                phm.float(), pwh.float(), poff.float(), hmb, whb, offb, mskb
+    try:
+        for ep in range(1, args.epochs + 1):
+            dec.train()
+            tot_loss, nb = 0.0, 0
+            order = rng.permutation(len(shard_paths))
+            for si in order:
+                sh = torch.load(shard_paths[int(si)], weights_only=True)
+                ds = torch.utils.data.TensorDataset(
+                    sh["j"], sh["r"], sh["hm"], sh["wh"], sh["off"], sh["msk"]
+                )
+                loader = torch.utils.data.DataLoader(
+                    ds,
+                    batch_size=args.batch_size,
+                    shuffle=True,
+                    pin_memory=use_bf16,
+                )
+                for jb, rb, hmb, whb, offb, mskb in loader:
+                    jb = jb.to(dev, dtype=torch.float32, non_blocking=True)
+                    rb = rb.to(dev, dtype=torch.float32, non_blocking=True)
+                    hmb = hmb.to(dev, non_blocking=True)
+                    whb = whb.to(dev, non_blocking=True)
+                    offb = offb.to(dev, non_blocking=True)
+                    mskb = mskb.to(dev, non_blocking=True)
+                    if torch.rand(1).item() < 0.5:
+                        jb = torch.flip(jb, dims=[-1])
+                        rb = torch.flip(rb, dims=[-1])
+                        hmb = torch.flip(hmb, dims=[-1])
+                        whb = torch.flip(whb, dims=[-1])
+                        offb = torch.flip(offb, dims=[-1])
+                        mskb = torch.flip(mskb, dims=[-1])
+                        offb[:, 0] = (1.0 - offb[:, 0]) * mskb[:, 0]
+                    opt.zero_grad(set_to_none=True)
+                    with torch.autocast(
+                        device_type="cuda" if use_bf16 else "cpu",
+                        dtype=torch.bfloat16,
+                        enabled=use_bf16,
+                    ):
+                        phm, pwh, poff = dec(jb, rb)
+                    loss, _ = centernet.centernet_loss(
+                        phm.float(),
+                        pwh.float(),
+                        poff.float(),
+                        hmb,
+                        whb,
+                        offb,
+                        mskb,
+                    )
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(dec.parameters(), 5.0)
+                    opt.step()
+                    tot_loss += float(loss.item())
+                    nb += 1
+                del sh, ds, loader
+            sched.step()
+            print(
+                f"  ep {ep:2d}/{args.epochs} | "
+                f"loss={tot_loss / max(nb, 1):.4f} | "
+                f"elapsed={time.perf_counter() - t_tr:.1f}s",
+                flush=True,
             )
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(dec.parameters(), 5.0)
-            opt.step()
-            tot_loss += float(loss.item())
-            nb += 1
-        sched.step()
-        print(
-            f"  ep {ep:2d}/{args.epochs} | loss={tot_loss / max(nb, 1):.4f} | "
-            f"elapsed={time.perf_counter() - t_tr:.1f}s",
-            flush=True,
-        )
+    finally:
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
     args.out.mkdir(parents=True, exist_ok=True)
     dec_cpu = dec.to("cpu").eval()

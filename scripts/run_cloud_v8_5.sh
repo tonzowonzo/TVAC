@@ -17,12 +17,15 @@ VJEPA_CKPT="${VJEPA_CKPT:-/workspace/runs/v8_3/v8_L_ft3/ft3.pt}"
 OUT_DIR="${OUT_DIR:-/workspace/runs/v8_5_tracker}"
 TEACHER_CLIPS="${TEACHER_CLIPS:-50000}"
 DISTILL_CLIPS="${DISTILL_CLIPS:-80000}"
-NUM_WORKERS="${NUM_WORKERS:-24}"
+NUM_WORKERS="${NUM_WORKERS:-12}"
 ENC_BATCH_SIZE="${ENC_BATCH_SIZE:-32}"
 AUTO_TERMINATE="${AUTO_TERMINATE:-1}"
 
 cd "$REPO_DIR"
 mkdir -p "$OUT_DIR"
+
+# Mirror all stdout/stderr into $OUT_DIR/v8_5.log so R2 always gets the log.
+exec > >(tee -a "$OUT_DIR/v8_5.log") 2>&1
 
 if [[ -f /etc/rp_environment ]]; then
   # shellcheck disable=SC1091
