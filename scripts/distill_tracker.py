@@ -166,7 +166,7 @@ def main() -> None:
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--enc-batch-size", type=int, default=32)
-    ap.add_argument("--num-workers", type=int, default=16)
+    ap.add_argument("--num-workers", type=int, default=12)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--export-onnx", action="store_true", default=True)
@@ -328,7 +328,7 @@ def main() -> None:
                         thermals, f, bg_zero, scale
                     )
                     hm, wh, off, msk = centernet.make_targets(fboxes[f])
-                    xs.append(x)
+                    xs.append(x.astype(np.float16))
                     hms.append(hm)
                     whs.append(wh)
                     offs.append(off)
@@ -344,7 +344,7 @@ def main() -> None:
         if item is not None:
             if item["kind"] == "fp":
                 for x in item["fp_xs"]:
-                    xs.append(x)
+                    xs.append(x.astype(np.float16))
                     hms.append(empty_hm)
                     whs.append(empty_wh)
                     offs.append(empty_off)
@@ -384,6 +384,11 @@ def main() -> None:
         _flush_animals(animal_buf)
         animal_buf.clear()
 
+    loaded.encoder.to("cpu")
+    dec.to("cpu")
+    if dev == "cuda":
+        torch.cuda.empty_cache()
+
     x_all = torch.from_numpy(np.stack(xs))
     hm_all = torch.from_numpy(np.stack(hms))
     wh_all = torch.from_numpy(np.stack(whs))
@@ -410,7 +415,7 @@ def main() -> None:
         student.train()
         tot_loss, nb = 0.0, 0
         for xb, hmb, whb, offb, mskb in loader:
-            xb = xb.to(dev, non_blocking=True)
+            xb = xb.to(dev, dtype=torch.float32, non_blocking=True)
             hmb = hmb.to(dev, non_blocking=True)
             whb = whb.to(dev, non_blocking=True)
             offb = offb.to(dev, non_blocking=True)
