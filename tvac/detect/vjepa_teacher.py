@@ -45,15 +45,16 @@ def build_clip_3ch(
         float32 array of shape `(n_frames, 3, H, W)`.
     """
     h, w = clip.thermals.shape[1:]
-    inv_s = 1.0 / max(scale, 1.0)
-    out = np.zeros((n_frames, 3, h, w), dtype=np.float32)
+    sc = max(float(scale), 1.0)
+    out = np.empty((n_frames, 3, h, w), dtype=np.float32)
     for fi in range(n_frames):
         f_cur = clip.thermals[fi].astype(np.float32)
+        f_cur = f_cur - float(np.median(f_cur))
         f_prv = clip.thermals[max(fi - 1, 0)].astype(np.float32)
-        f_z = f_cur - float(np.median(f_cur))
-        out[fi, 0] = np.clip((f_z - bg_zero) * inv_s / 14.0, 0.0, 1.0)
-        out[fi, 1] = np.clip((f_z * inv_s + 4.0) / 14.0, 0.0, 1.0)
-        out[fi, 2] = np.clip(((f_cur - f_prv) * inv_s + 3.0) / 6.0, 0.0, 1.0)
+        f_prv = f_prv - float(np.median(f_prv))
+        out[fi, 0] = np.clip((f_cur - bg_zero) / (4.0 * sc), -2.0, 6.0)
+        out[fi, 1] = np.clip((f_cur - f_prv) / (2.0 * sc), -4.0, 4.0)
+        out[fi, 2] = np.clip(f_cur / (6.0 * sc), -3.0, 5.0)
     return out
 
 
