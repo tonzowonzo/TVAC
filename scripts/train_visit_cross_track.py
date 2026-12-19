@@ -122,6 +122,21 @@ def main() -> None:
         help="Probability of splicing a random different-species visit.",
     )
     ap.add_argument(
+        "--track-corrupt-prob",
+        type=float,
+        default=0.0,
+        help=(
+            "Per-track logit corruption probability inside multi-track visits "
+            "(Pillar 4 intentional per-track regularization)."
+        ),
+    )
+    ap.add_argument(
+        "--track-corrupt-noise",
+        type=float,
+        default=0.75,
+        help="Gaussian logit noise std for corrupted tracks.",
+    )
+    ap.add_argument(
         "--export-onnx",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -194,7 +209,7 @@ def main() -> None:
     print(
         f"CausalVisitTransformer | dev={dev} | window={args.window_sec}s | "
         f"causal={args.causal} | splice_p={args.switch_splice_prob:.2f} | "
-        f"seqs={len(seqs)}",
+        f"corrupt_p={args.track_corrupt_prob:.2f} | seqs={len(seqs)}",
         flush=True,
     )
 
@@ -251,7 +266,16 @@ def main() -> None:
             cl_b = np.zeros((bsz, max_t), dtype=np.int64)
             for bi, (rows, g_i, ts_i, cl_i) in enumerate(items):
                 length = len(rows)
-                lp_b[bi, :length] = logp_tr[rows]
+                lp_i = logp_tr[rows]
+                if args.track_corrupt_prob > 0.0 and length >= 2:
+                    lp_i, g_i = vct.corrupt_visit_logp(
+                        lp_i,
+                        g_i,
+                        corrupt_prob=args.track_corrupt_prob,
+                        noise_std=args.track_corrupt_noise,
+                        rng=rng,
+                    )
+                lp_b[bi, :length] = lp_i
                 g_b[bi, :length] = g_i
                 pad_b[bi, :length] = False
                 yg = labels_tr[rows]
@@ -307,6 +331,8 @@ def main() -> None:
             "causal": args.causal,
             "blend_alpha": vct.DEFAULT_BLEND_ALPHA,
             "switch_splice_prob": args.switch_splice_prob,
+            "track_corrupt_prob": args.track_corrupt_prob,
+            "track_corrupt_noise": args.track_corrupt_noise,
         },
         pt_path,
     )
