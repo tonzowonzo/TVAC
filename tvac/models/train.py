@@ -9,6 +9,7 @@ import dataclasses
 import itertools
 import math
 import os
+import pathlib
 import re
 import zlib
 from collections.abc import Callable
@@ -569,21 +570,21 @@ def load(
 def read_checkpoint(path: str | os.PathLike[str]) -> dict[str, Any]:
     """Reads a `.pt` checkpoint, or a published `.safetensors` one.
 
-    A `.safetensors` file holds the inference weights flat, keyed
+    A `.safetensors` file holds the inference (EMA) weights flat, keyed
     `encoder.<name>` and `head.<name>`; it comes back in the `.pt` layout
     (`encoder`, `head`, an empty `ema`) so both load the same way.
     """
-    if str(path).endswith(".safetensors"):
+    if pathlib.Path(path).suffix == ".safetensors":
         from safetensors.torch import load_file
 
         nested: dict[str, Any] = {"encoder": {}, "head": {}, "ema": {}}
-        for key, value in load_file(str(path)).items():
+        for key, value in load_file(str(path), device="cpu").items():
             part, _, name = key.partition(".")
-            if part not in ("encoder", "head"):
+            if part not in ("encoder", "head") or not name:
                 raise ValueError(f"{path}: unexpected tensor {key!r}")
             nested[part][name] = value
         return nested
-    return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    return torch.load(path, map_location="cpu", weights_only=True)
 
 
 def apply_inference_weights(
@@ -595,7 +596,7 @@ def apply_inference_weights(
     params = dict(encoder.named_parameters(prefix="encoder"))
     params.update(head.named_parameters(prefix="head"))
     with torch.no_grad():
-        for name, value in ckpt.get("ema", {}).items():
+        for name, value in ckpt["ema"].items():
             params[name].copy_(value)
 
 
