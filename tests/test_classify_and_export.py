@@ -61,6 +61,42 @@ def _synthetic_clip() -> hdf5.Clip:
     )
 
 
+def test_published_safetensors_loads_like_the_pt_checkpoint(tmp_path):
+    from safetensors.torch import save_file
+
+    from tvac.models import train
+
+    torch.manual_seed(0)
+    enc, hd = nn.Linear(3, 4), nn.Linear(4, 2)
+    ema = {"encoder.weight": torch.full((4, 3), 0.5)}
+    torch.save(
+        {"encoder": enc.state_dict(), "head": hd.state_dict(), "ema": ema},
+        tmp_path / "ft1.pt",
+    )
+    flat = {f"encoder.{k}": v for k, v in enc.state_dict().items()}
+    flat["encoder.weight"] = ema["encoder.weight"]
+    flat.update({f"head.{k}": v for k, v in hd.state_dict().items()})
+    save_file(flat, str(tmp_path / "model.safetensors"))
+
+    nested = train.read_checkpoint(tmp_path / "model.safetensors")
+    assert set(nested) == {"encoder", "head", "ema"} and nested["ema"] == {}
+    assert set(nested["head"]) == {"weight", "bias"}
+    loaded = {}
+    for name in ("ft1.pt", "model.safetensors"):
+        e, h = nn.Linear(3, 4), nn.Linear(4, 2)
+        train.load_for_inference(str(tmp_path / name), e, h)
+        loaded[name] = (e.weight.detach().clone(), h.weight.detach().clone())
+    assert torch.equal(loaded["ft1.pt"][0], ema["encoder.weight"])
+    assert torch.equal(loaded["ft1.pt"][0], loaded["model.safetensors"][0])
+    assert torch.equal(loaded["ft1.pt"][1], loaded["model.safetensors"][1])
+
+    save_file(
+        {"stray.weight": torch.zeros(1)}, str(tmp_path / "bad.safetensors")
+    )
+    with pytest.raises(ValueError, match="unexpected tensor"):
+        train.read_checkpoint(tmp_path / "bad.safetensors")
+
+
 def test_classify_clip_returns_per_track_predictions(tmp_path):
     enc = _TinyEncoder(embed_dim=16).eval()
     n_tokens = vjepa.n_cells(augment.N_FRAMES, vjepa.INPUT_RES, "foveated")

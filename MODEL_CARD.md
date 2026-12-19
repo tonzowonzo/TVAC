@@ -97,7 +97,7 @@ a zero-server in-browser ONNX Web demo on
 [GitHub Pages](https://tonzowonzo.github.io/TVAC/demo.html) and
 [Hugging Face Spaces](https://huggingface.co/spaces/tonzowonzo/TVAC):
 
-- `teacher_v8_L/model.safetensors` — `v8_L` ViT-L (`ft3`) teacher (FP16, 612 MB)
+- `teacher_v8_L/model.safetensors` — `v8_L` ViT-L (`ft3`) teacher, EMA weights flat as `encoder.*` / `head.*` (FP16, 612 MB)
 - `student_tiny/` — `convnext-tiny` 15.98M server student (`safetensors`, ONNX FP32 64 MB / INT8 18 MB)
 - `student_nano/` — `convnext-nano` 9.16M server student (`safetensors`, ONNX FP32 36 MB / INT8 10 MB)
 - `student_atto_pi/` — `convnext-atto` 2.12M Raspberry Pi student (`safetensors`, ONNX FP32 8.6 MB / INT8 2.4 MB, standalone `pi_infer.py`)

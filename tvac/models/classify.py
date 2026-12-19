@@ -189,7 +189,7 @@ def load_model(
     """
     path = resolve_checkpoint(checkpoint)
     dev = device or device_lib.default()
-    ckpt = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    ckpt = train.read_checkpoint(path)
     ckpt_head = ckpt["head"]
     encoder = backbone.from_checkpoint(ckpt)
     n_tokens = int(ckpt_head["pos"].shape[1])
@@ -223,7 +223,7 @@ def load_model(
         n_physics=n_physics,
         n_layers=n_layers,
     )
-    train.load_for_inference(str(path), encoder, head)
+    train.apply_inference_weights(ckpt, encoder, head)
     encoder = encoder.to(dev).eval()
     head = head.to(dev).eval()
     return LoadedModel(

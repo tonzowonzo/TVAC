@@ -9,10 +9,12 @@ import dataclasses
 import itertools
 import math
 import os
+import pathlib
 import re
 import zlib
 from collections.abc import Callable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -565,9 +567,30 @@ def load(
     state.step = ckpt["step"]
 
 
-def load_for_inference(path: str, encoder: nn.Module, head: nn.Module) -> None:
-    """Loads a checkpoint's EMA weights (raw for anything not averaged)."""
-    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+def read_checkpoint(path: str | os.PathLike[str]) -> dict[str, Any]:
+    """Reads a `.pt` checkpoint, or a published `.safetensors` one.
+
+    A `.safetensors` file holds the inference (EMA) weights flat, keyed
+    `encoder.<name>` and `head.<name>`; it comes back in the `.pt` layout
+    (`encoder`, `head`, an empty `ema`) so both load the same way.
+    """
+    if pathlib.Path(path).suffix == ".safetensors":
+        from safetensors.torch import load_file
+
+        nested: dict[str, Any] = {"encoder": {}, "head": {}, "ema": {}}
+        for key, value in load_file(str(path), device="cpu").items():
+            part, _, name = key.partition(".")
+            if part not in ("encoder", "head") or not name:
+                raise ValueError(f"{path}: unexpected tensor {key!r}")
+            nested[part][name] = value
+        return nested
+    return torch.load(path, map_location="cpu", weights_only=True)
+
+
+def apply_inference_weights(
+    ckpt: Mapping[str, Any], encoder: nn.Module, head: nn.Module
+) -> None:
+    """Puts a checkpoint's EMA weights in place (raw for the rest)."""
     encoder.load_state_dict(ckpt["encoder"])
     head.load_state_dict(ckpt["head"])
     params = dict(encoder.named_parameters(prefix="encoder"))
@@ -575,3 +598,8 @@ def load_for_inference(path: str, encoder: nn.Module, head: nn.Module) -> None:
     with torch.no_grad():
         for name, value in ckpt["ema"].items():
             params[name].copy_(value)
+
+
+def load_for_inference(path: str, encoder: nn.Module, head: nn.Module) -> None:
+    """Loads a checkpoint's EMA weights (raw for anything not averaged)."""
+    apply_inference_weights(read_checkpoint(path), encoder, head)
