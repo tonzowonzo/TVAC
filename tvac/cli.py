@@ -15,6 +15,7 @@ from tvac.fusion import visit_cross_track
 from tvac.models import augment
 from tvac.models import classify as classify_lib
 from tvac.models import export as export_lib
+from tvac.models import finetune as finetune_lib
 
 
 def _cmd_classify(args: argparse.Namespace) -> None:
@@ -158,6 +159,34 @@ def _cmd_export_onnx(args: argparse.Namespace) -> None:
     print(f"exported ONNX model ({pool}, physics={has_physics}) -> {args.out}")
 
 
+def _cmd_finetune(args: argparse.Namespace) -> None:
+    ds = finetune_lib.extract_regional_dataset(
+        args.data_dir,
+        n_frames=args.frames,
+        n_physics=args.n_physics,
+        target_classes=args.classes,
+        min_tracks=args.min_tracks,
+        max_tracks_per_class=args.max_tracks_per_class,
+        jitter_scale=args.jitter_scale,
+        jitter_center_px=args.jitter_center_px,
+        seed=args.seed,
+    )
+    summary = finetune_lib.finetune_fewshot(
+        ds,
+        base_checkpoint=args.base_checkpoint,
+        arch=args.arch,
+        out_dir=args.out,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        lr=args.lr,
+        unfreeze_backbone=args.unfreeze_backbone,
+        export_onnx=not args.no_onnx,
+        device=args.device,
+        seed=args.seed,
+    )
+    print(json.dumps(summary, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Builds the top-level `tvac` argument parser."""
     ap = argparse.ArgumentParser(
@@ -259,6 +288,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_onnx.add_argument("--opset", type=int, default=18)
     p_onnx.add_argument("--out", type=pathlib.Path, required=True)
     p_onnx.set_defaults(func=_cmd_export_onnx)
+
+    p_ft = sub.add_parser(
+        "finetune",
+        help="Few-shot adapt a TVAC student to a new region's .cptv clips.",
+    )
+    p_ft.add_argument("--data-dir", type=pathlib.Path, required=True)
+    p_ft.add_argument("--out", type=pathlib.Path, required=True)
+    p_ft.add_argument(
+        "--base-checkpoint",
+        default="hf://tonzowonzo/TVAC/student_tiny/model.safetensors",
+        help="Pretrained TVAC student checkpoint (.safetensors/.pt/hf://).",
+    )
+    p_ft.add_argument(
+        "--arch",
+        choices=["convnext-tiny", "convnext-nano", "convnext-atto"],
+        default="convnext-tiny",
+    )
+    p_ft.add_argument("--frames", type=int, default=32)
+    p_ft.add_argument("--n-physics", type=int, default=76)
+    p_ft.add_argument("--classes", nargs="+", default=None)
+    p_ft.add_argument("--min-tracks", type=int, default=5)
+    p_ft.add_argument("--max-tracks-per-class", type=int, default=None)
+    p_ft.add_argument("--epochs", type=int, default=15)
+    p_ft.add_argument("--batch-size", type=int, default=32)
+    p_ft.add_argument("--lr", type=float, default=1e-3)
+    p_ft.add_argument("--unfreeze-backbone", action="store_true")
+    p_ft.add_argument("--jitter-scale", type=float, default=0.15)
+    p_ft.add_argument("--jitter-center-px", type=float, default=2.0)
+    p_ft.add_argument("--no-onnx", action="store_true")
+    p_ft.add_argument("--device", default=device_lib.default())
+    p_ft.add_argument("--seed", type=int, default=42)
+    p_ft.set_defaults(func=_cmd_finetune)
     return ap
 
 
