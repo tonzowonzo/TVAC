@@ -101,32 +101,54 @@ Building on the zero-retraining `tvac.ood` module shipped in `v8.4`
   window.
 ---
 
-## Pillar 5 — Temporal Query Tracking (TrackFormer-Style)
+## Pillar 5 — Classifier Robustness & Taxonomy Refinement
 
-- `v8.4` eliminated single-frame flicker and brief dropouts via enclosing-box
-  containment NMS, ByteTrack stage-2 low-score recovery, handoff stitching, and
-  5-frame temporal `ThermalCenterNet` (`in_channels=7`).
-- In `v9`, replace per-frame detect-then-associate with a **TrackFormer-style
-  temporal query tracker** that carries each active animal's learned query
-  embedding from frame `t-1` to `t`, updating existing boxes directly so even
-  heavily insulated feathered birds or pausing animals never fragment across
-  long clips.
-- **Tracker-invariant physics augmentation:** Add per-feature Gaussian noise
-  (`N(0, 0.15)` on standardized physics), per-feature dropout (`p = 0.10`), and
-  mixed-tracker / box-jittered extraction (`±15%` box scale, `±2 px` centroid
-  jitter) during v9 classifier training so models stay invariant to tracker
-  upgrades (e.g. CenterNet, smoothed trajectories, or future Cacophony tracker
-  changes) rather than overfitting to `.txt` blob-tracker motion quirks.
-- **JEPA Teacher Tracker → 2 ms Edge Tracker Distillation:** Local zero-shot
-  testing confirmed frozen V-JEPA 2.1 ViT-L dense patch-token correspondence
-  tracks the full feathered kākāpō (`16×25` median box across all 95/95 frames
-  of `3158374`) without training a tracker. In `v9`, attach a lightweight dense
-  box/mask decoder to V-JEPA (`v8_L` / `v9_SSL`) to re-label/clean noisy `.txt`
-  boxes across the 260k-clip archive, then distill those clean, rock-immune,
-  whole-animal boxes into a fast 2 ms 5-frame Temporal CenterNet +
-  Confidence-Weighted Kalman-RTS edge student.
+- **Keep `.txt` + 5-Frame Temporal `ThermalCenterNet` as the detector baseline:**
+  - `v8.4` eliminated single-frame flicker and brief dropouts via enclosing-box
+    containment NMS, ByteTrack stage-2 low-score recovery, handoff stitching, and
+    5-frame temporal `ThermalCenterNet` (`in_channels=7`).
+  - Controlled 4090 testing (`N = 1,000` animal + pure-FP clips) confirmed that
+    training 5-frame Temporal `ThermalCenterNet` directly on Cacophony `.txt`
+    tracks + 1:1 pure-FP clips already reaches `98.2%` R@0.3, `99.4%`
+    CenterHit, and `-70%` FP tracks (`57%` of pure-FP clips completely killed)
+    at ~0.5 ms/frame — leaving minimal headroom in localization.
+- **Tracker-invariant physics & box-jitter augmentation:** Add per-feature
+  Gaussian noise (`N(0, 0.15)` on standardized physics), per-feature dropout
+  (`p = 0.10`), and box-jittered extraction (`±15%` box scale, `±2 px` centroid
+  jitter) during `v9` classifier training so models stay invariant to tracker
+  differences rather than overfitting to `.txt` blob-tracker motion quirks.
 - **Fine-grained `mouse` vs. `rat` split:** Local camera-disjoint 5-fold CV
   (42 cameras, 535 tracks) showed frozen `convnext-tiny` embeddings + physics
   already separate `mouse` from `rat` at `0.864` AUROC despite never being
   trained on the split — promote `mouse` and `rat` to separate classes in `v9`
   (alongside `stoat`/`ferret` where data permits).
+
+---
+
+## Parked / Disproven Directions (Do Not Re-Run)
+
+Recorded here so future iterations do not re-spend GPU budget on dead ends:
+
+1. **V-JEPA 2.1 Teacher Tracker → CenterNet Distillation (`v8.5`, rejected):**
+   - Full 34,258-clip Stage 1 + Stage 2 run (`runs_v8_5_tracker/` on R2) failed
+     both visually and quantitatively: coarse `16×16` ViT-L patch tokens merged
+     nearby multi-animal targets (`1546742`), `2.2%` of teacher boxes
+     (`41k / 1.88M`) blew up `> 100 px` causing full-screen flashes
+     (`1108613`), and hard-thresholded (`0/1`) pseudo-labels turned faint
+     animals into hard negatives (`71–82%` R@0.3 vs. `95.8%`).
+2. **SAM 3.1 PVS Offline Mask-Refiner → CenterNet Distillation (tested & parked):**
+   - Controlled 4090 A/B (`N = 100, 200, 500, 1000`, `runs_sam31_eval_2k/` on
+     R2) showed zero-shot SAM 3.1 PVS (`+2 px` pad, connected-component split)
+     eliminated every V-JEPA failure mode (zero recall cliff, zero full-screen
+     flashes, clean multi-bird separation, and better whole-body silhouettes on
+     daytime thermal crossover like kākāpō `3158374`).
+   - However, at `N = 1,000` it was a dead heat with training CenterNet directly
+     on `.txt` + pure-FP clips (`97.2%` vs. `98.2%` R@0.3; `98.5%` vs. `99.4%`
+     CenterHit; `62` vs. `55` FP tracks). Classical `.txt` background
+     subtraction + YOLO assist already saturates 160×120 localization, so
+     full-archive SAM 3.1 pseudo-labeling is parked unless a downstream species
+     classification check on `poor tracking` / `part` clips shows a clear gain.
+3. **Outlier Exposure on `unidentified` tracks (disproven in `v8.4`):**
+   - Naive OE on human-tagged `unidentified` tracks degraded OOD AUROC from
+     `0.769` to `0.589` because most `unidentified` tracks are blurry/distant
+     in-distribution NZ animals rather than novel species.
