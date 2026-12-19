@@ -168,6 +168,23 @@ def main() -> None:
     ap.add_argument("--temperature", type=float, default=2.5)
     ap.add_argument("--no-physics", action="store_true")
     ap.add_argument("--labelled-only", action="store_true")
+    ap.add_argument(
+        "--cosine-head",
+        action="store_true",
+        help="use L2-normalized CosineClassifier prototype head (v9 Pillar 3)",
+    )
+    ap.add_argument(
+        "--physics-noise",
+        type=float,
+        default=0.0,
+        help="standardized physics Gaussian noise std during train (v9 P5)",
+    )
+    ap.add_argument(
+        "--physics-feature-dropout",
+        type=float,
+        default=0.0,
+        help="per-feature physics dropout probability during train (v9 P5)",
+    )
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
@@ -240,6 +257,9 @@ def main() -> None:
         n_physics=n_physics,
         max_frames=args.frames,
         pretrained=not args.no_pretrained,
+        cosine_head=args.cosine_head,
+        physics_noise=args.physics_noise,
+        physics_feature_dropout=args.physics_feature_dropout,
     ).to(dev)
     if phys_tubes is not None:
         model.set_physics_norm(torch.from_numpy(phys_tubes))
@@ -358,6 +378,7 @@ def main() -> None:
             "arch": args.arch,
             "frames": args.frames,
             "n_physics": n_physics,
+            "cosine_head": args.cosine_head,
         },
         args.out / "student.pt",
     )

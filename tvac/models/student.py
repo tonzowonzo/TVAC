@@ -18,6 +18,7 @@ Designed specifically for 48x48 thermal track tubes containing small animals
 """
 
 import dataclasses
+import math
 from typing import Any
 
 import timm
@@ -169,6 +170,45 @@ class _TSMResBlock(nn.Module):
         return x + h + t_gate
 
 
+class CosineClassifier(nn.Module):
+    """L2-normalized hyperspherical prototype head (v9 Pillar 3).
+
+    Bounds logit magnitudes by projecting embeddings and class prototypes onto
+    the unit sphere with a learnable positive temperature scale, preventing
+    unbounded feature norms from producing overconfident wrong OOD guesses.
+    """
+
+    def __init__(
+        self,
+        in_features: int,
+        n_classes: int,
+        init_scale: float = 16.0,
+        max_scale: float = 64.0,
+    ) -> None:
+        """Initializes the cosine prototype classifier.
+
+        Args:
+            in_features: Input embedding dimension `D`.
+            n_classes: Number of target species classes `C`.
+            init_scale: Initial logit temperature scale (default `16.0`).
+            max_scale: Upper clamp for the learned scale (default `64.0`).
+        """
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(n_classes, in_features))
+        nn.init.xavier_uniform_(self.weight)
+        self.log_scale = nn.Parameter(
+            torch.tensor(float(math.log(max(init_scale, 1.0))))
+        )
+        self.max_scale = float(max_scale)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Computes scaled cosine similarities `(B, C)`."""
+        x_norm = F.normalize(x, p=2, dim=-1, eps=1e-6)
+        w_norm = F.normalize(self.weight, p=2, dim=-1, eps=1e-6)
+        scale = self.log_scale.exp().clamp(1.0, self.max_scale)
+        return F.linear(x_norm, w_norm) * scale
+
+
 class _PhysicsEncoder(nn.Module):
     """Signed-log robust-standardised physics encoder with FiLM + token."""
 
@@ -177,10 +217,14 @@ class _PhysicsEncoder(nn.Module):
         n_physics: int,
         dim: int,
         physics_dropout: float = PHYSICS_DROPOUT,
+        physics_noise: float = 0.0,
+        physics_feature_dropout: float = 0.0,
     ) -> None:
         super().__init__()
         self.n_physics = n_physics
         self.physics_dropout = physics_dropout
+        self.physics_noise = physics_noise
+        self.physics_feature_dropout = physics_feature_dropout
         self.phys_center: torch.Tensor
         self.phys_scale: torch.Tensor
         self.register_buffer("phys_center", torch.zeros(n_physics))
@@ -223,6 +267,13 @@ class _PhysicsEncoder(nn.Module):
         x = self._signed_log(physics.float().to(self.phys_center.device))
         known = torch.isfinite(x)
         z = ((x - self.phys_center) / self.phys_scale).clamp(-5, 5)
+        if self.training:
+            if self.physics_noise > 0.0:
+                z = (z + torch.randn_like(z) * self.physics_noise).clamp(-5, 5)
+            if self.physics_feature_dropout > 0.0:
+                known = known & (
+                    torch.rand_like(z) >= self.physics_feature_dropout
+                )
         z = torch.where(known, z, torch.zeros_like(z))
         emb = self.mlp(torch.cat([z, known.float()], dim=1))
         tok = emb[:, None, :] + self.phys_type
@@ -251,6 +302,9 @@ class ThermalStudent(nn.Module):
         n_physics: int = 0,
         max_frames: int = 32,
         physics_dropout: float = PHYSICS_DROPOUT,
+        cosine_head: bool = False,
+        physics_noise: float = 0.0,
+        physics_feature_dropout: float = 0.0,
     ) -> None:
         """Initialises the student model.
 
@@ -260,6 +314,9 @@ class ThermalStudent(nn.Module):
             n_physics: Physics feature count (`0` disables physics fusion).
             max_frames: Maximum input frame count for temporal positional bias.
             physics_dropout: Probability of dropping physics token during train.
+            cosine_head: Use L2-normalized `CosineClassifier` prototype head.
+            physics_noise: Standardized physics Gaussian noise std during train.
+            physics_feature_dropout: Per-feature physics dropout during train.
         """
         super().__init__()
         if size not in PRESETS:
@@ -305,7 +362,13 @@ class ThermalStudent(nn.Module):
         self.proj = nn.Sequential(nn.LayerNorm(c2), nn.Linear(c2, d))
         self.t_pos = nn.Parameter(torch.zeros(1, max_frames, d))
         self.physics_enc = (
-            _PhysicsEncoder(n_physics, d, physics_dropout)
+            _PhysicsEncoder(
+                n_physics,
+                d,
+                physics_dropout,
+                physics_noise=physics_noise,
+                physics_feature_dropout=physics_feature_dropout,
+            )
             if n_physics > 0
             else None
         )
@@ -325,8 +388,13 @@ class ThermalStudent(nn.Module):
         self.attn = nn.MultiheadAttention(
             d, spec.head_heads, batch_first=True, dropout=0.1
         )
+        head_layer: nn.Module = (
+            CosineClassifier(d, n_classes)
+            if cosine_head
+            else nn.Linear(d, n_classes)
+        )
         self.classifier = nn.Sequential(
-            nn.LayerNorm(d), nn.Dropout(0.1), nn.Linear(d, n_classes)
+            nn.LayerNorm(d), nn.Dropout(0.1), head_layer
         )
 
     def set_physics_norm(self, features: torch.Tensor) -> None:
@@ -410,6 +478,9 @@ class PretrainedThermalStudent(nn.Module):
         max_frames: int = 16,
         pretrained: bool = True,
         physics_dropout: float = PHYSICS_DROPOUT,
+        cosine_head: bool = False,
+        physics_noise: float = 0.0,
+        physics_feature_dropout: float = 0.0,
     ) -> None:
         """Initialises the pretrained 2.5D thermal student.
 
@@ -420,6 +491,9 @@ class PretrainedThermalStudent(nn.Module):
             max_frames: Maximum input frame count for temporal positional bias.
             pretrained: Load ImageNet pretrained weights for the 2D backbone.
             physics_dropout: Probability of dropping physics token during train.
+            cosine_head: Use L2-normalized `CosineClassifier` prototype head.
+            physics_noise: Standardized physics Gaussian noise std during train.
+            physics_feature_dropout: Per-feature physics dropout during train.
         """
         super().__init__()
         if arch not in PRETRAINED_PRESETS:
@@ -448,7 +522,13 @@ class PretrainedThermalStudent(nn.Module):
         self.t_pos = nn.Parameter(torch.zeros(1, max_frames, d))
         self.dw_temporal = nn.Conv1d(d, d, kernel_size=3, padding=1, groups=d)
         self.physics_enc = (
-            _PhysicsEncoder(n_physics, d, physics_dropout)
+            _PhysicsEncoder(
+                n_physics,
+                d,
+                physics_dropout,
+                physics_noise=physics_noise,
+                physics_feature_dropout=physics_feature_dropout,
+            )
             if n_physics > 0
             else None
         )
@@ -468,8 +548,13 @@ class PretrainedThermalStudent(nn.Module):
         self.attn = nn.MultiheadAttention(
             d, spec.head_heads, batch_first=True, dropout=0.1
         )
+        head_layer: nn.Module = (
+            CosineClassifier(d, n_classes)
+            if cosine_head
+            else nn.Linear(d, n_classes)
+        )
         self.classifier = nn.Sequential(
-            nn.LayerNorm(d), nn.Dropout(0.1), nn.Linear(d, n_classes)
+            nn.LayerNorm(d), nn.Dropout(0.1), head_layer
         )
         self.mean: torch.Tensor
         self.std: torch.Tensor
@@ -546,11 +631,20 @@ def build_student(
     max_frames: int = 16,
     *,
     pretrained: bool = True,
+    cosine_head: bool = False,
+    physics_noise: float = 0.0,
+    physics_feature_dropout: float = 0.0,
 ) -> ThermalStudent | PretrainedThermalStudent:
     """Builds a from-scratch TSM or pretrained 2.5D thermal student."""
     if arch in PRESETS:
         return ThermalStudent(
-            n_classes, size=arch, n_physics=n_physics, max_frames=max_frames
+            n_classes,
+            size=arch,
+            n_physics=n_physics,
+            max_frames=max_frames,
+            cosine_head=cosine_head,
+            physics_noise=physics_noise,
+            physics_feature_dropout=physics_feature_dropout,
         )
     if arch in PRETRAINED_PRESETS:
         return PretrainedThermalStudent(
@@ -559,6 +653,9 @@ def build_student(
             n_physics=n_physics,
             max_frames=max_frames,
             pretrained=pretrained,
+            cosine_head=cosine_head,
+            physics_noise=physics_noise,
+            physics_feature_dropout=physics_feature_dropout,
         )
     raise ValueError(
         f"unknown student arch {arch!r}; choose from {list(ALL_ARCHS)}"
