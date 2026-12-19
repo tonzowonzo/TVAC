@@ -102,6 +102,16 @@ def test_shard_tube_dataset_streaming_and_lru(tmp_path: pathlib.Path) -> None:
         assert t.dtype == torch.uint8
         assert len(ds._cache) <= 2
 
+    # ShardShuffleSampler must visit every sample while loading each shard once.
+    ds.shard_loads = 0
+    ds._cache.clear()
+    sampler = ssl_shards.ShardShuffleSampler(ds, window_shards=2, seed=0)
+    seen = list(sampler)
+    assert sorted(seen) == list(range(len(ds)))
+    for idx in seen:
+        _ = ds[idx]
+    assert ds.shard_loads == 4
+
 
 def test_thermal_jepa_forward_backward_ema_and_rank() -> None:
     torch.manual_seed(0)

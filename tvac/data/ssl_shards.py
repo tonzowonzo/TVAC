@@ -508,6 +508,7 @@ class ShardTubeDataset(torch.utils.data.Dataset[torch.Tensor]):
         self._cache: collections.OrderedDict[int, np.ndarray] = (
             collections.OrderedDict()
         )
+        self.shard_loads = 0
 
     def __len__(self) -> int:
         """Returns total number of tracks across all shards."""
@@ -520,6 +521,7 @@ class ShardTubeDataset(torch.utils.data.Dataset[torch.Tensor]):
         path = self.shard_dir / self.shards[shard_idx].filename
         with np.load(path) as data:
             tubes = np.asarray(data["tubes"], dtype=np.uint8)
+        self.shard_loads += 1
         self._cache[shard_idx] = tubes
         while len(self._cache) > self.max_cached_shards:
             self._cache.popitem(last=False)
@@ -533,3 +535,56 @@ class ShardTubeDataset(torch.utils.data.Dataset[torch.Tensor]):
         local_idx = index - int(self.offsets[shard_idx])
         tubes = self._load_shard(shard_idx)
         return torch.from_numpy(np.ascontiguousarray(tubes[local_idx]))
+
+
+class ShardShuffleSampler(torch.utils.data.Sampler[int]):
+    """Cache-friendly sampler that shuffles shards and tracks within a window.
+
+    Avoids random-access shard thrashing when `DataLoader` iterates over many
+    compressed `.npz` shards with a small LRU cache: every shard is
+    decompressed once per epoch while still mixing tracks across
+    `window_shards` randomly paired shards.
+    """
+
+    def __init__(
+        self,
+        dataset: ShardTubeDataset,
+        *,
+        window_shards: int | None = None,
+        seed: int = 42,
+    ) -> None:
+        """Initializes the shard-aware shuffle sampler."""
+        super().__init__()
+        self.dataset = dataset
+        self.window_shards = max(
+            1,
+            window_shards
+            if window_shards is not None
+            else dataset.max_cached_shards,
+        )
+        self.seed = seed
+        self._epoch = 0
+
+    def __len__(self) -> int:
+        """Returns total number of samples per epoch."""
+        return len(self.dataset)
+
+    def __iter__(self) -> collections.abc.Iterator[int]:
+        """Yields shuffled global track indices grouped by shard windows."""
+        rng = np.random.default_rng(self.seed + self._epoch)
+        self._epoch += 1
+        n_shards = len(self.dataset.shards)
+        order = rng.permutation(n_shards)
+        offsets = self.dataset.offsets
+        for start in range(0, n_shards, self.window_shards):
+            chunk = order[start : start + self.window_shards]
+            indices = np.concatenate(
+                [
+                    np.arange(
+                        int(offsets[s]), int(offsets[s + 1]), dtype=np.int64
+                    )
+                    for s in chunk
+                ]
+            )
+            rng.shuffle(indices)
+            yield from indices.tolist()

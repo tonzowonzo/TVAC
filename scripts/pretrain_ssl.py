@@ -103,10 +103,13 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     ds = ssl_shards.ShardTubeDataset(args.shards, max_cached_shards=2)
+    sampler = ssl_shards.ShardShuffleSampler(
+        ds, window_shards=2, seed=args.seed
+    )
     loader = DataLoader(
         ds,
         batch_size=min(args.batch_size, len(ds)),
-        shuffle=True,
+        sampler=sampler,
         num_workers=args.workers,
         drop_last=len(ds) >= args.batch_size,
         pin_memory=dev.type == "cuda",
