@@ -391,3 +391,228 @@ class CosineKNNOOD:
                 phys_median=p_med,
                 phys_iqr=p_iqr,
             )
+
+
+@dataclasses.dataclass(frozen=True)
+class PhysicsScaleOOD:
+    """Dedicated raw-scale physics-only OOD branch (v9 Pillar 3).
+
+    48x48 crop resizing erases absolute animal scale (`kangaroo` vs `wallaby`,
+    `cow` vs `sheep`, `horse`, `sealion`). Fitting a separate shrunk
+    class-conditional Mahalanobis model on signed-log robust-scaled raw
+    physics features catches scale, thermal-mass, and gait-speed anomalies
+    independently of the visual backbone.
+
+    Attributes:
+        maha: Fitted `MahalanobisOOD` over robust-scaled physics vectors.
+        phys_median: Fitted median of signed-log physics `(P,)` (float32).
+        phys_iqr: Fitted IQR of signed-log physics `(P,)` (float32).
+    """
+
+    maha: MahalanobisOOD
+    phys_median: np.ndarray
+    phys_iqr: np.ndarray
+
+    @property
+    def threshold(self) -> float:
+        """Returns the calibrated in-distribution OOD threshold."""
+        return self.maha.threshold
+
+    @classmethod
+    def fit(
+        cls,
+        physics: np.ndarray,
+        labels: np.ndarray,
+        class_names: tuple[str, ...] | list[str],
+        *,
+        shrinkage: float = 0.1,
+        quantile: float = 0.95,
+    ) -> PhysicsScaleOOD:
+        """Fits the physics-only Mahalanobis OOD branch on raw physics."""
+        p_scaled, p_med, p_iqr = _prep_physics(physics)
+        maha = MahalanobisOOD.fit(
+            p_scaled,
+            labels,
+            class_names,
+            shrinkage=shrinkage,
+            quantile=quantile,
+        )
+        return cls(maha=maha, phys_median=p_med, phys_iqr=p_iqr)
+
+    def score(self, physics: np.ndarray) -> np.ndarray:
+        """Returns minimum Mahalanobis distance `(N,)` in raw physics space."""
+        p_scaled, _, _ = _prep_physics(physics, self.phys_median, self.phys_iqr)
+        return self.maha.score(p_scaled)
+
+    def is_ood(
+        self,
+        physics: np.ndarray,
+        threshold: float | None = None,
+    ) -> np.ndarray:
+        """Returns boolean OOD flags `(N,)` where `score > threshold`."""
+        t = self.threshold if threshold is None else float(threshold)
+        return self.score(physics) > t
+
+    def save(self, path: str | os.PathLike[str]) -> pathlib.Path:
+        """Saves compact `.npz` physics-OOD statistics."""
+        out = pathlib.Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            out,
+            classes=np.asarray(self.maha.classes, dtype=str),
+            means=self.maha.means.astype(np.float32),
+            inv_cov=self.maha.inv_cov.astype(np.float32),
+            threshold=np.asarray([self.maha.threshold], dtype=np.float32),
+            shrinkage=np.asarray([self.maha.shrinkage], dtype=np.float32),
+            phys_median=self.phys_median.astype(np.float32),
+            phys_iqr=self.phys_iqr.astype(np.float32),
+        )
+        return out
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str]) -> PhysicsScaleOOD:
+        """Loads a saved `.npz` physics-OOD file."""
+        with np.load(path, allow_pickle=False) as d:
+            maha = MahalanobisOOD(
+                classes=tuple(str(c) for c in d["classes"].tolist()),
+                means=d["means"].astype(np.float32),
+                inv_cov=d["inv_cov"].astype(np.float32),
+                threshold=float(d["threshold"][0]),
+                shrinkage=float(d["shrinkage"][0]),
+            )
+            return cls(
+                maha=maha,
+                phys_median=d["phys_median"].astype(np.float32),
+                phys_iqr=d["phys_iqr"].astype(np.float32),
+            )
+
+
+def combine_ood_scores(
+    visual_scores: np.ndarray,
+    physics_scores: np.ndarray,
+    *,
+    visual_scale: tuple[float, float],
+    physics_scale: tuple[float, float],
+    physics_weight: float = 0.35,
+) -> np.ndarray:
+    """Fuses standardized visual and physics-only OOD scores.
+
+    Args:
+        visual_scores: Raw visual OOD scores `(N,)`.
+        physics_scores: Raw physics-only OOD scores `(N,)`.
+        visual_scale: `(median, iqr)` of in-distribution visual OOD scores.
+        physics_scale: `(median, iqr)` of in-distribution physics OOD scores.
+        physics_weight: Blend weight `w in [0, 1]` on standardized physics OOD.
+
+    Returns:
+        float32 fused OOD score `(N,)` (higher = more OOD).
+    """
+    v_med, v_iqr = visual_scale
+    p_med, p_iqr = physics_scale
+    z_vis = (np.asarray(visual_scores, dtype=np.float64) - v_med) / max(
+        v_iqr, 1e-6
+    )
+    z_phys = (np.asarray(physics_scores, dtype=np.float64) - p_med) / max(
+        p_iqr, 1e-6
+    )
+    w = float(np.clip(physics_weight, 0.0, 1.0))
+    return ((1.0 - w) * z_vis + w * z_phys).astype(np.float32)
+
+
+@dataclasses.dataclass(frozen=True)
+class BiosecurityAlert:
+    """Structured region-aware biosecurity alert for a single track.
+
+    Attributes:
+        pred_class: Top predicted in-distribution species name.
+        pred_prob: Top predicted class probability.
+        ood_score: Global OOD score (or visit-pooled OOD score).
+        is_novel_ood: True if `ood_score > ood_threshold`.
+        is_local_incursion: True if `pred_class` is outside `expected_species`
+            with probability `>= incursion_threshold`.
+        alert_type: One of `"none"`, `"novel_species_ood"`,
+            `"local_incursion"`, or `"both"`.
+    """
+
+    pred_class: str
+    pred_prob: float
+    ood_score: float
+    is_novel_ood: bool
+    is_local_incursion: bool
+    alert_type: str
+
+
+@dataclasses.dataclass(frozen=True)
+class BiosecurityMonitor:
+    """Region-aware biosecurity monitor (v9 Pillar 3).
+
+    Combines global OOD distance (catching globally novel species such as
+    `wombat`, `fox`, `sealion`) with a site-specific `expected_species` allow
+    list (catching locally unexpected incursions such as `stoat` or `rodent`
+    on a predator-free sanctuary island).
+
+    Attributes:
+        class_names: Ordered tuple of model class names.
+        expected_species: Frozenset of species normally present at this site.
+        ood_threshold: Global OOD alert threshold.
+        incursion_threshold: Minimum predicted probability to fire a local
+            incursion alert for an unexpected known species.
+        ignore_classes: Classes that never trigger local incursion alerts
+            (default: `("false-positive", "insect")`).
+    """
+
+    class_names: tuple[str, ...]
+    expected_species: frozenset[str]
+    ood_threshold: float
+    incursion_threshold: float = 0.50
+    ignore_classes: frozenset[str] = frozenset({"false-positive", "insect"})
+
+    def evaluate(
+        self,
+        probs: np.ndarray,
+        ood_scores: np.ndarray,
+    ) -> list[BiosecurityAlert]:
+        """Evaluates per-track probabilities and OOD scores for alerts.
+
+        Args:
+            probs: Predicted class probabilities `(N, C)` or `(C,)`.
+            ood_scores: Global (or visit-pooled) OOD scores `(N,)` or scalar.
+
+        Returns:
+            List of `BiosecurityAlert` records aligned with input tracks.
+        """
+        p = np.asarray(probs, dtype=np.float64)
+        if p.ndim == 1:
+            p = p[None, :]
+        sc = np.atleast_1d(np.asarray(ood_scores, dtype=np.float64))
+        alerts: list[BiosecurityAlert] = []
+        for i in range(len(p)):
+            cid = int(np.argmax(p[i]))
+            cname = self.class_names[cid]
+            cprob = float(p[i, cid])
+            d_ood = float(sc[i])
+            novel = d_ood > self.ood_threshold
+            incursion = (
+                cname not in self.expected_species
+                and cname not in self.ignore_classes
+                and cprob >= self.incursion_threshold
+            )
+            if novel and incursion:
+                kind = "both"
+            elif novel:
+                kind = "novel_species_ood"
+            elif incursion:
+                kind = "local_incursion"
+            else:
+                kind = "none"
+            alerts.append(
+                BiosecurityAlert(
+                    pred_class=cname,
+                    pred_prob=cprob,
+                    ood_score=d_ood,
+                    is_novel_ood=novel,
+                    is_local_incursion=incursion,
+                    alert_type=kind,
+                )
+            )
+        return alerts
