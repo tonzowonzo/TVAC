@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from importlib import resources
 
+import numpy as np
+
 CACOPHONY_CLASSES = (
     "bird",
     "cat",
@@ -33,6 +35,11 @@ ANIMALS = frozenset(CLASSES) - {"false-positive"}
 V8_EXTRA_CLASSES = ("chicken", "weka")
 CACOPHONY_V8_CLASSES = tuple(sorted((*CACOPHONY_CLASSES, *V8_EXTRA_CLASSES)))
 V8_CLASSES = tuple(sorted((*CACOPHONY_V8_CLASSES, "insect")))
+V9_CLASSES = tuple(
+    sorted(
+        (*(c for c in V8_CLASSES if c != "rodent"), "mouse", "rat"),
+    )
+)
 
 
 @functools.cache
@@ -102,8 +109,37 @@ def by_count(n_classes: int) -> tuple[str, ...]:
         return CLASSES
     if n_classes == len(V8_CLASSES):
         return V8_CLASSES
+    if n_classes == len(V9_CLASSES):
+        return V9_CLASSES
     if n_classes == len(CACOPHONY_V8_CLASSES):
         return CACOPHONY_V8_CLASSES
     if n_classes == len(CACOPHONY_CLASSES):
         return CACOPHONY_CLASSES
     raise ValueError(f"unsupported class count: {n_classes}")
+
+
+def fold_v9_to_v8(probs_v9: np.ndarray) -> np.ndarray:
+    """Folds 20-class `V9_CLASSES` probabilities into 19-class `V8_CLASSES`.
+
+    Sums `mouse` and `rat` probabilities back into `rodent` so v9 models can
+    be scored apples-to-apples on 18/19-class `cacophony-test` benchmarks.
+
+    Args:
+        probs_v9: Probability array `(..., 20)` aligned with `V9_CLASSES`.
+
+    Returns:
+        Probability array `(..., 19)` aligned with `V8_CLASSES`.
+    """
+    arr = np.asarray(probs_v9, dtype=np.float64)
+    if arr.shape[-1] != len(V9_CLASSES):
+        raise ValueError(
+            f"expected last dim {len(V9_CLASSES)}, got {arr.shape[-1]}"
+        )
+    v9_idx = {c: i for i, c in enumerate(V9_CLASSES)}
+    out = np.empty((*arr.shape[:-1], len(V8_CLASSES)), dtype=arr.dtype)
+    for j, cname in enumerate(V8_CLASSES):
+        if cname == "rodent":
+            out[..., j] = arr[..., v9_idx["mouse"]] + arr[..., v9_idx["rat"]]
+        else:
+            out[..., j] = arr[..., v9_idx[cname]]
+    return out

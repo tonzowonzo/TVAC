@@ -143,6 +143,42 @@ def recorded_token_columns(record: Any) -> tuple[str, ...]:
     return tuple(str(c) for c in record["physics_columns"])
 
 
+def augment_physics(
+    physics: np.ndarray,
+    *,
+    noise_std: float = 0.15,
+    feature_dropout: float = 0.10,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Applies tracker-invariant Gaussian noise and feature dropout (v9 P5).
+
+    Operates on standardized physics feature vectors `(..., P)` during
+    training so the classifier remains robust to tracker motion/scale shifts
+    and missing or noisy physics channels.
+
+    Args:
+        physics: Standardized physics feature array `(..., P)`.
+        noise_std: Std of additive zero-mean Gaussian noise.
+        feature_dropout: Per-feature probability of zeroing out a channel.
+        rng: Optional NumPy random generator.
+
+    Returns:
+        Augmented float32 physics array with the same shape as `physics`.
+    """
+    arr = np.asarray(physics, dtype=np.float32).copy()
+    if noise_std <= 0.0 and feature_dropout <= 0.0:
+        return arr
+    gen = rng if rng is not None else np.random.default_rng()
+    if noise_std > 0.0:
+        arr += np.asarray(
+            gen.normal(0.0, noise_std, size=arr.shape), dtype=np.float32
+        )
+    if feature_dropout > 0.0:
+        keep = gen.random(arr.shape) >= feature_dropout
+        arr = np.where(keep, arr, 0.0).astype(np.float32)
+    return arr
+
+
 def clip_physics(
     meta: dict[str, Any],
     hdf_path: str | os.PathLike,

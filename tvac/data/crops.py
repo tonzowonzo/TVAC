@@ -217,3 +217,62 @@ def track_tube_v3(
     motion = warm / max(float(np.percentile(warm, 99.5)), STRETCH_FLOOR_K)
     out = np.stack([fixed, stretched, motion], axis=1)
     return np.round(np.clip(out, 0.0, 1.0) * 255).astype(np.uint8)
+
+
+def jitter_regions(
+    regions: np.ndarray,
+    *,
+    width: int = 160,
+    height: int = 120,
+    scale_jitter: float = 0.15,
+    center_jitter_px: float = 2.0,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Applies tracker-invariant scale and centroid jitter to track boxes.
+
+    Simulates differences between `.txt` blob-tracker boxes, tight SAM/mask
+    boxes, and CenterNet detections so classifiers do not overfit to one
+    tracker's box padding or jitter profile (v9 Pillar 5).
+
+    Args:
+        regions: Track box array `(N, >=4)` with `[x1, y1, x2, y2, ...]`.
+        width: Frame width in pixels for clamping.
+        height: Frame height in pixels for clamping.
+        scale_jitter: Max fractional scale perturbation (e.g. `0.15` = ±15%).
+        center_jitter_px: Max per-frame centroid shift in pixels.
+        rng: Optional NumPy random generator.
+
+    Returns:
+        Copy of `regions` with jittered `[x1, y1, x2, y2]` coordinates.
+    """
+    out = np.asarray(regions).copy()
+    if len(out) == 0 or (scale_jitter <= 0.0 and center_jitter_px <= 0.0):
+        return out
+    gen = rng if rng is not None else np.random.default_rng()
+    x1 = out[:, 0].astype(np.float64)
+    y1 = out[:, 1].astype(np.float64)
+    x2 = out[:, 2].astype(np.float64)
+    y2 = out[:, 3].astype(np.float64)
+    cx = 0.5 * (x1 + x2)
+    cy = 0.5 * (y1 + y2)
+    bw = np.maximum(x2 - x1, 2.0)
+    bh = np.maximum(y2 - y1, 2.0)
+
+    # Consistent track-level scale bias + mild per-frame jitter.
+    track_scale = float(gen.uniform(1.0 - scale_jitter, 1.0 + scale_jitter))
+    frame_scale = gen.uniform(
+        1.0 - 0.35 * scale_jitter, 1.0 + 0.35 * scale_jitter, size=len(out)
+    )
+    sc = track_scale * frame_scale
+    dx = gen.uniform(-center_jitter_px, center_jitter_px, size=len(out))
+    dy = gen.uniform(-center_jitter_px, center_jitter_px, size=len(out))
+
+    nx1 = np.clip(cx + dx - 0.5 * bw * sc, 0.0, float(width - 2))
+    ny1 = np.clip(cy + dy - 0.5 * bh * sc, 0.0, float(height - 2))
+    nx2 = np.clip(cx + dx + 0.5 * bw * sc, nx1 + 2.0, float(width))
+    ny2 = np.clip(cy + dy + 0.5 * bh * sc, ny1 + 2.0, float(height))
+    out[:, 0] = np.round(nx1)
+    out[:, 1] = np.round(ny1)
+    out[:, 2] = np.round(nx2)
+    out[:, 3] = np.round(ny2)
+    return out
