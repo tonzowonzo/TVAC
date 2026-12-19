@@ -51,10 +51,10 @@ Evaluated with untuned Bayes training prior (`τ = 1.0`, zero test tuning; see
 
 | Model | Context | Params | 18-cls P / R / **F1** | **16-cls F1** | **PF2050 Predators F1** | **Overall Acc** |
 |---|---|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 304M | **84.8** / **88.6** / **84.7** | **86.5** | **92.8** | **94.8%** |
-| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 16.05M | 83.5 / 85.0 / **82.5** | **83.8** | **91.7** | **94.4%** |
-| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 9.23M | 83.8 / 84.5 / **82.2** | **83.7** | **92.0** | **94.3%** |
-| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 2.19M | 80.0 / 81.7 / **78.8** | **80.9** | **90.3** | **93.5%** |
+| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 304M | **84.5** / **89.1** / **84.8** | **86.6** | **92.8** | **94.8%** |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 16.05M | 84.3 / 85.2 / **82.7** | **84.3** | **92.2** | **94.6%** |
+| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 9.23M | 83.9 / 84.6 / **82.1** | **83.7** | **92.0** | **94.5%** |
+| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, `α=0.60`, default)** | 2.19M | 80.6 / 81.8 / **79.0** | **80.9** | **90.5** | **93.7%** |
 | TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | 80.3 / 84.0 / **79.6** | **82.0** | **89.0** | **92.4%** |
 | TVAC `v8.3` `convnext-tiny` ($T=32$) | Per-track | 15.98M | 81.3 / 81.4 / **79.0** | **81.0** | **87.9** | **92.2%** |
 | TVAC `v8.3` `convnext-nano` ($T=32$) | Per-track | 9.16M | 80.2 / 80.7 / **78.1** | **80.6** | **87.3** | **92.0%** |

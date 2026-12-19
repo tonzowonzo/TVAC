@@ -187,22 +187,22 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
     <div class="tile highlight">
       <div class="big">92.8<span class="delta">+15.9 F1</span></div>
       <div class="what">Predator Free 2050 Predators (Causal 5-min Visit, default)</div>
-      <div class="vs">84.7 18-cls F1 · 86.5 16-cls F1 · 94.8% Acc (past-only, α=0.60, zero GPS, <0.1 ms ONNX)</div>
+      <div class="vs">84.8 18-cls F1 · 86.6 16-cls F1 · 94.8% Acc (past-only, α=0.60, zero GPS, <0.1 ms ONNX)</div>
     </div>
     <div class="tile">
-      <div class="big">97.6<span class="delta">+20.3 F1</span></div>
+      <div class="big">97.4<span class="delta">+20.1 F1</span></div>
       <div class="what">Mustelid F1 (Causal 5-min Visit, past-only)</div>
-      <div class="vs">2,649 unseen test mustelids vs 77.3 F1 baseline · rodent 96.6 · kiwi 94.7 · cat 92.7</div>
+      <div class="vs">2,649 unseen test mustelids vs 77.3 F1 baseline · rodent 96.6 · kiwi 94.2 · wallaby 93.0</div>
     </div>
     <div class="tile">
-      <div class="big">94.3%<span class="delta">+6.3%</span></div>
-      <div class="what">9.2M Server Student (v8.3 convnext-nano + Causal 5-min)</div>
-      <div class="vs">92.0 PF2050 (+15.1) · 82.2 18-F1 · 78.1 per-track (2.2 ms MPS · 53 ms ONNX CPU)</div>
+      <div class="big">94.6%<span class="delta">+6.6%</span></div>
+      <div class="what">16.0M Server Student (v8.3 convnext-tiny + Causal 5-min)</div>
+      <div class="vs">92.2 PF2050 (+15.3) · 82.7 18-F1 · 84.3 16-F1 (3.4 ms MPS · 56 ms ONNX CPU)</div>
     </div>
     <div class="tile">
-      <div class="big">93.5%<span class="delta">+5.5%</span></div>
+      <div class="big">93.7%<span class="delta">+5.7%</span></div>
       <div class="what">2.2M Raspberry Pi Student (v8.3 convnext-atto + Causal 5-min)</div>
-      <div class="vs">90.3 PF2050 (+13.4) · 78.8 18-F1 · 75.4 per-track (8.6 MB ONNX · 9.5 ms CPU)</div>
+      <div class="vs">90.5 PF2050 (+13.6) · 79.0 18-F1 · 75.4 per-track (8.6 MB ONNX · 9.5 ms CPU)</div>
     </div>
   </div>
 
@@ -264,8 +264,8 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td>TVAC v8_L (ft3, + Causal 5-min Visit 72K, default)</td>
           <td>Causal 5m (α=0.60)</td>
           <td class="num">304M</td>
-          <td class="num"><b>84.8</b> / 88.6 / <b>84.7</b></td>
-          <td class="num"><b>86.5</b></td>
+          <td class="num"><b>84.5</b> / 89.1 / <b>84.8</b></td>
+          <td class="num"><b>86.6</b></td>
           <td class="num"><b>92.8</b></td>
           <td class="num"><b>94.8%</b></td>
           <td class="num">GPU (+0.1 ms)</td>
@@ -274,30 +274,30 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td>TVAC v8.3 convnext-tiny (+ Causal 5-min Visit 72K, default)</td>
           <td>Causal 5m (Server)</td>
           <td class="num">16.05M</td>
-          <td class="num">83.5 / 85.0 / <b>82.5</b></td>
-          <td class="num"><b>83.8</b></td>
-          <td class="num"><b>91.7</b></td>
-          <td class="num"><b>94.4%</b></td>
+          <td class="num">84.3 / 85.2 / <b>82.7</b></td>
+          <td class="num"><b>84.3</b></td>
+          <td class="num"><b>92.2</b></td>
+          <td class="num"><b>94.6%</b></td>
           <td class="num">3.4 ms MPS · 56 ms ONNX</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8.3 convnext-nano (+ Causal 5-min Visit 72K, default)</td>
           <td>Causal 5m (Server)</td>
           <td class="num">9.23M</td>
-          <td class="num">83.8 / 84.5 / <b>82.2</b></td>
+          <td class="num">83.9 / 84.6 / <b>82.1</b></td>
           <td class="num"><b>83.7</b></td>
           <td class="num"><b>92.0</b></td>
-          <td class="num"><b>94.3%</b></td>
+          <td class="num"><b>94.5%</b></td>
           <td class="num">2.2 ms MPS · 53 ms ONNX</td>
         </tr>
         <tr class="ours">
           <td>TVAC v8.3 convnext-atto (+ Causal 5-min Visit 72K, default)</td>
           <td>Causal 5m (Pi)</td>
           <td class="num">2.19M</td>
-          <td class="num">80.0 / 81.7 / <b>78.8</b></td>
+          <td class="num">80.6 / 81.8 / <b>79.0</b></td>
           <td class="num"><b>80.9</b></td>
-          <td class="num"><b>90.3</b></td>
-          <td class="num"><b>93.5%</b></td>
+          <td class="num"><b>90.5</b></td>
+          <td class="num"><b>93.7%</b></td>
           <td class="num">0.42 ms MPS · 9.5 ms ONNX</td>
         </tr>
         <tr class="ours">
@@ -466,7 +466,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <h2>Per-Species 18-Class Benchmark (TVAC v8.3 + Causal 5-min Visit, α = 0.60)</h2>
   <p>
-    With the default full setup (<strong>Causal 5-min Visit Transformer, 72K params, past-only, <code>α = 0.60</code>, <code>τ = 1.0</code>, zero GPS</strong>), <code>v8_L</code> improves F1 on <strong>17 of 18 classes</strong> over The Cacophony Project's production baseline. All three distilled students improve on <strong>16 of 18 classes</strong>: the <strong>16.0M server student</strong> (<code>convnext-tiny</code>) matches the 304M teacher on <code>mustelid 97.6 (+20.3)</code> and surpasses it on <code>wallaby 93.5 (+46.2)</code> and <code>weka 57.4 (+21.0)</code> (82.5 18-F1 / 94.4% Acc); the <strong>9.2M server student</strong> (<code>convnext-nano</code>) reaches <code>mustelid 96.8 (+19.5)</code>, <code>rodent 96.4 (+7.8)</code>, <code>kiwi 94.3 (+7.4)</code>, and <code>hedgehog 85.4 (+23.4)</code>; and the <strong>2.2M Raspberry Pi student</strong> (<code>convnext-atto</code>) reaches <code>mustelid 96.0 (+18.7)</code>, <code>rodent 95.4 (+6.8)</code>, <code>kiwi 93.1 (+6.2)</code>, and <code>wallaby 80.5 (+33.2)</code>.
+    With the default full setup (<strong>Causal 5-min Visit Transformer, 72K params, past-only, <code>α = 0.60</code>, <code>τ = 1.0</code>, zero GPS</strong>), <code>v8_L</code> improves F1 on <strong>17 of 18 classes</strong> over The Cacophony Project's production baseline. All three distilled students improve on <strong>16 of 18 classes</strong>: the <strong>16.0M server student</strong> (<code>convnext-tiny</code>) matches the 304M teacher on <code>mustelid 97.6 (+20.3)</code> and surpasses it on <code>wallaby 93.5 (+46.2)</code> and <code>weka 57.4 (+21.0)</code> (82.7 18-F1 / 94.6% Acc); the <strong>9.2M server student</strong> (<code>convnext-nano</code>) reaches <code>mustelid 96.8 (+19.5)</code>, <code>rodent 96.4 (+7.8)</code>, <code>kiwi 94.3 (+7.4)</code>, and <code>hedgehog 85.4 (+23.4)</code>; and the <strong>2.2M Raspberry Pi student</strong> (<code>convnext-atto</code>) reaches <code>mustelid 96.0 (+18.7)</code>, <code>rodent 95.4 (+6.8)</code>, <code>kiwi 93.1 (+6.2)</code>, and <code>wallaby 80.5 (+33.2)</code>.
   </p>
 
   <div class="controls">
@@ -640,7 +640,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--rule);
   </div>
   <figure>
     <img id="cmImg" src="assets/v8_L_cm18.png?v=6" alt="TVAC 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
-    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 camera units on the clip-disjoint official <code>test-tracks.json</code> split — 84.7 F1 / 92.8 PF2050 / 94.8% Acc; 95.0% Acc on the 17 strictly unseen sites). Full comparison with <code>convnext-tiny</code>, <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
+    <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 camera units on the clip-disjoint official <code>test-tracks.json</code> split — 84.8 F1 / 92.8 PF2050 / 94.8% Acc; 95.0% Acc on the 17 strictly unseen sites). Full comparison with <code>convnext-tiny</code>, <code>convnext-nano</code>, <code>convnext-atto</code>, and LILA <code>v7</code> is in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
   </figure>
 
   <h2>Quick Start &amp; Citation</h2>
@@ -781,7 +781,7 @@ const TAU_POINTS = [
   { tau: 0.25, mode: "High-Sensitivity Mode (τ = 0.25)", p: 75.9, r: 92.4, f1: 81.0, acc: 93.6, pf: 91.5, must_r: 97.8, kiwi_r: 98.1 },
   { tau: 0.50, mode: "Balanced Trade-Off (τ = 0.50)", p: 80.0, r: 91.5, f1: 83.4, acc: 94.2, pf: 92.2, must_r: 97.5, kiwi_r: 97.8 },
   { tau: 0.75, mode: "Precision-Leaning Mode (τ = 0.75)", p: 82.4, r: 89.9, f1: 84.1, acc: 94.5, pf: 92.5, must_r: 97.4, kiwi_r: 97.5 },
-  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 84.8, r: 88.6, f1: 84.7, acc: 94.8, pf: 92.8, must_r: 97.0, kiwi_r: 96.4 },
+  { tau: 1.00, mode: "Ecological Census Mode (τ = 1.00 — Exact Bayes)", p: 84.5, r: 89.1, f1: 84.8, acc: 94.8, pf: 92.8, must_r: 97.0, kiwi_r: 96.4 },
 ];
 
 function renderTau(idx) {
@@ -803,7 +803,7 @@ document.getElementById("tauSlider").addEventListener("input", e => renderTau(Nu
 const CM_META = {
   v8_L: {
     src: "assets/v8_L_cm18.png?v=6",
-    cap: 'Row-normalized 18-class confusion matrix for <code>v8_L</code> (304M ViT-L <code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks, 140 cameras — 84.7 F1 / 92.8 PF2050 / 94.8% Acc).'
+    cap: 'Row-normalized 18-class confusion matrix for <code>v8_L</code> (304M ViT-L <code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks, 140 cameras — 84.8 F1 / 92.8 PF2050 / 94.8% Acc).'
   },
   tiny: {
     src: "assets/v8_tiny_cm18.png?v=1",

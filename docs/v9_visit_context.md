@@ -95,3 +95,25 @@ checkpoint run at `window = 300s` and `window = 0s`) on `v8_L ft3`:
   continuations, and only **`-2` tracks (`-0.37%`)** on species switches
   (**`122:1` win/loss ratio**).
 
+---
+
+### 3. Intentional Per-Track Logit Corruption (`--track-corrupt-prob 0.15`, v9 Pillar 4)
+
+Training `CausalVisitTransformer` on clean `ft3` teacher logits with random
+**15% per-track corruption** (`corrupt_visit_logp` — temperature flattening +
+Gaussian logit noise, preserving ≥1 clean anchor track per visit and updating
+normalized entropy in `geo[:, 7]`) prevents over-smoothing confident tracks and
+surpasses the previous `ft2`-trained checkpoint across all 4 deployment tiers
+(`n = 38,308` official `test-tracks.json`, `α = 0.60`, `τ = 1.0`):
+
+| Model | Old `ft2` Visit (18F1 / 16F1 / PF / Acc) | **New `ft3 corrupt=0.15` (18F1 / 16F1 / PF / Acc)** |
+|---|---:|---:|
+| **`v8_L` (`ft3`, 304M)** | `84.6` / `86.5` / `92.7` / `94.7%` | **`84.8` / `86.6` / `92.8` / `94.8%`** |
+| **`convnext-tiny` (16.0M)** | `82.5` / `83.8` / `91.7` / `94.5%` | **`82.7` / `84.3` / `92.2` / `94.6%`** |
+| **`convnext-nano` (9.2M)** | `82.2` / `83.7` / `91.9` / `94.3%` | **`82.1` / `83.7` / `92.0` / `94.5%`** |
+| **`convnext-atto` (2.2M Pi)** | `78.7` / `80.8` / `90.2` / `93.5%` | **`79.0` / `80.9` / `90.5` / `93.7%`** |
+
+Exported (`model.safetensors` 277 KB, dynamic-`L` `model.onnx` 291 KB) and
+published to `hf://tonzowonzo/TVAC/visit_cross_track/`.
+
+

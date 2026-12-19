@@ -27,17 +27,17 @@ predictions generalize to unseen cameras and biosecurity incursions.
 
 | Model | Context | Params | 18-cls **F1** | **16-cls F1** | **PF2050 F1** | **Acc** | Latency |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, default)** | 304M | **84.7** | **86.5** | **92.8** (+15.9) | **94.8%** | GPU (+0.1 ms) |
-| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **16.05M** | **82.5** | **83.8** | **91.7** (+14.8) | **94.4%** | **3.4 ms** MPS / **56 ms** CPU |
-| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **82.2** | **83.7** | **92.0** (+15.1) | **94.3%** | **2.2 ms** MPS / **53 ms** CPU |
-| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **78.8** | **80.9** | **90.3** (+13.4) | **93.5%** | **0.42 ms** MPS / **9.5 ms** CPU |
+| **TVAC `v8_L` (`ft3`)** | **Causal 5-min Visit (72K, default)** | 304M | **84.8** | **86.6** | **92.8** (+15.9) | **94.8%** | GPU (+0.1 ms) |
+| **TVAC `v8.3` `convnext-tiny` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **16.05M** | **82.7** | **84.3** | **92.2** (+15.3) | **94.6%** | **3.4 ms** MPS / **56 ms** CPU |
+| **TVAC `v8.3` `convnext-nano` ($T=32$)** | **Causal 5-min Visit (72K, default)** | **9.23M** | **82.1** | **83.7** | **92.0** (+15.1) | **94.5%** | **2.2 ms** MPS / **53 ms** CPU |
+| **TVAC `v8.3` `convnext-atto` ($T=16$)** | **Causal 5-min Visit (72K, default)** | **2.19M** | **79.0** | **80.9** | **90.5** (+13.6) | **93.7%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | TVAC `v8.3` `v8_L` (`ft3`) | Per-track | 304M | **79.6** | **82.0** | **89.0** (+12.1) | **92.4%** | GPU |
 | TVAC `v8.3` `convnext-tiny` ($T=32$) | Per-track | **15.98M** | **79.0** | **81.0** | **87.9** (+11.0) | **92.2%** | **3.4 ms** MPS / **56 ms** CPU |
 | TVAC `v8.3` `convnext-nano` ($T=32$) | Per-track | **9.16M** | **78.1** | **80.6** | **87.3** (+10.4) | **92.0%** | **2.2 ms** MPS / **53 ms** CPU |
 | TVAC `v8.3` `convnext-atto` ($T=16$) | Per-track | **2.12M** | **75.4** | **77.6** | **85.2** (+8.3) | **90.7%** | **0.42 ms** MPS / **9.5 ms** CPU |
 | Cacophony Prod (CM ref, 39,117) | Per-track | Server | ≤71.5 | ≤73.1 | 76.9 | 88.0% | Server |
 
-- **Predator Free 2050 predators (default Causal 5-min Visit, `α = 0.60`, past-only, zero GPS):** `mustelid` **97.6**, `rodent` **96.6**, `cat` **92.7**, `possum` **91.9**, `hedgehog` **85.1** (**92.8 Macro F1**, +15.9 over Prod), beating Prod on **17 of 18 classes** (`kiwi` **94.7**, `wallaby` **92.7**, `deer` **77.3**, `weka` **54.1**). Full per-class breakdown and species-switch audit in [docs/v9_visit_context.md](docs/v9_visit_context.md).
+- **Predator Free 2050 predators (default Causal 5-min Visit trained on clean `ft3` logits with `15%` per-track corruption, `α = 0.60`, past-only, zero GPS):** `mustelid` **97.4**, `rodent` **96.6**, `cat` **92.2**, `possum` **92.1**, `hedgehog` **85.4** (**92.8 Macro F1**, +15.9 over Prod), beating Prod on **17 of 18 classes** (`kiwi` **94.2**, `wallaby` **93.0**, `deer` **75.6**, `weka` **54.1**). Full per-class breakdown and species-switch audit in [docs/v9_visit_context.md](docs/v9_visit_context.md).
 - **Optional standalone auto-tracker (`ThermalCenterNet`, 0.80M / 3.2 MB):** Fallback for raw `.cptv` clips **without** `.txt` track metadata (`96.0%` R@30; `82.4` PF2050 F1 / `88.6%` recall with `convnext-atto` vs `82.9` PF2050 F1 / `89.0%` recall with `.txt` tracks; keep `.txt` boxes when available — full ablation in [docs/results.md](docs/results.md)).
 - **Zero-Python Rust edge runner (`rust/tvac-edge`):** Runs raw `.cptv` → `ThermalCenterNet` → tracker → `convnext-atto` in **360 ms cold-start / 706 ms/clip** (`stride=3`, 4-thread ARM64 CPU) at **~2× lower RAM** than Python (`315 MB` vs `599 MB`).
 
