@@ -57,6 +57,21 @@ def test_load_excluded_clip_ids_formats(tmp_path: pathlib.Path) -> None:
     assert ids == {10, 20, 30, 40, 50, 60}
 
 
+def test_load_excluded_track_ids_formats(tmp_path: pathlib.Path) -> None:
+    jpath = tmp_path / "test-tracks.json"
+    jpath.write_text(
+        json.dumps([{"track_id": 638787, "true": "possum"}, {"track_id": 99}])
+    )
+    cpath = tmp_path / "tracks.csv"
+    cpath.write_text("track_id\n101\n202\n")
+    assert ssl_shards.load_excluded_track_ids([jpath, cpath]) == {
+        638787,
+        99,
+        101,
+        202,
+    }
+
+
 def test_fingerprint_exclusion_firewall() -> None:
     rng = np.random.default_rng(0)
     bank = rng.standard_normal((5, 768)).astype(np.float32)

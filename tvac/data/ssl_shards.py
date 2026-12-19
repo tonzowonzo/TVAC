@@ -6,6 +6,8 @@ strict split hygiene:
 
 - Excludes any clip whose ID appears in `excluded_clip_ids` (e.g. LILA
   `official-test`, `cacophony-dev`, `cacophony-heldout`).
+- Excludes any clip containing a track ID in `excluded_track_ids` (e.g.
+  Cacophony's `test-tracks.json`).
 - Excludes any clip whose background fingerprint (`tvac.data.devsplit`)
   correlates at or above `devsplit.LINK_CORR` (0.93) with an excluded camera
   fingerprint bank, preventing re-exported evaluation cameras from leaking.
@@ -14,6 +16,7 @@ strict split hygiene:
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import dataclasses
 import gzip
 import json
@@ -69,11 +72,50 @@ def load_excluded_clip_ids(
                 for entry in data:
                     if isinstance(entry, dict) and "id" in entry:
                         excluded.add(int(entry["id"]))
-                    else:
+                    elif not isinstance(entry, dict):
                         excluded.add(int(entry))
         elif name.endswith(".csv") or name.endswith(".csv.gz"):
             df = pd.read_csv(path)
             col = "clip" if "clip" in df.columns else "id"
+            excluded.update(int(x) for x in df[col].dropna().tolist())
+        else:
+            opener = gzip.open if name.endswith(".gz") else open
+            with opener(path, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if s and s.lstrip("-").isdigit():
+                        excluded.add(int(s))
+    return excluded
+
+
+def load_excluded_track_ids(
+    paths: Sequence[str | os.PathLike[str]],
+) -> set[int]:
+    """Loads track IDs to exclude from JSON (e.g. `test-tracks.json`) or CSV.
+
+    Args:
+        paths: Paths to track-ID files. Supports JSON lists of
+            `{"track_id": ...}` dicts, CSV/CSV.GZ with `track_id` or `track`
+            columns, or newline-delimited integers.
+
+    Returns:
+        Set of integer track IDs whose parent clips must be excluded.
+    """
+    excluded: set[int] = set()
+    for raw_path in paths:
+        path = pathlib.Path(raw_path)
+        name = path.name.lower()
+        if name.endswith(".json"):
+            data = json.loads(path.read_text())
+            if isinstance(data, list):
+                for entry in data:
+                    if isinstance(entry, dict) and "track_id" in entry:
+                        excluded.add(int(entry["track_id"]))
+                    elif not isinstance(entry, dict):
+                        excluded.add(int(entry))
+        elif name.endswith(".csv") or name.endswith(".csv.gz"):
+            df = pd.read_csv(path)
+            col = "track_id" if "track_id" in df.columns else "track"
             excluded.update(int(x) for x in df[col].dropna().tolist())
         else:
             opener = gzip.open if name.endswith(".gz") else open
@@ -155,6 +197,106 @@ def _flush_shard(
     return ShardRecord(filename=filename, n_tracks=len(tubes))
 
 
+def _extract_clip_tracks(
+    args: tuple[
+        str,
+        int,
+        set[int],
+        set[int],
+        np.ndarray | None,
+        float,
+        bool,
+        int,
+    ],
+) -> tuple[str, list[tuple[np.ndarray, int, int, str]]]:
+    """Worker helper: extracts leak-checked tracks from one `.cptv` clip."""
+    (
+        cptv_str,
+        n_frames,
+        excl_ids,
+        excl_track_ids,
+        excl_fps,
+        corr_threshold,
+        drop_fps,
+        min_track_frames,
+    ) = args
+    cptv_path = pathlib.Path(cptv_str)
+    txt_path = cptv_path.with_suffix(".txt")
+    if not txt_path.exists():
+        return ("skip_no_txt", [])
+    try:
+        meta = json.loads(txt_path.read_text())
+    except Exception:
+        return ("failed", [])
+
+    clip_id = _clip_id_from_path(cptv_path, meta)
+    if clip_id in excl_ids:
+        return ("excl_id", [])
+
+    if excl_track_ids:
+        for tr_m in meta.get("Tracks") or meta.get("tracks") or []:
+            tid = tr_m.get("id")
+            if tid is not None:
+                try:
+                    if int(tid) in excl_track_ids:
+                        return ("excl_track", [])
+                except (TypeError, ValueError):
+                    pass
+
+    try:
+        clip = cptv.read_clip(cptv_path)
+    except Exception:
+        return ("failed", [])
+
+    if len(clip.thermals) < 2:
+        return ("ok", [])
+
+    if excl_track_ids and any(tr.id in excl_track_ids for tr in clip.tracks):
+        return ("excl_track", [])
+
+    if excl_fps is not None and len(excl_fps) > 0:
+        fp = devsplit.fingerprint(clip.thermals[0], clip.thermals[-1])
+        if is_fingerprint_excluded(fp, excl_fps, corr_threshold=corr_threshold):
+            return ("excl_fp", [])
+
+    scale = thermal.kelvin_scale(clip.thermals[0])
+    bg = crops.clip_background(clip.thermals, clip.ffc_frames)
+    items: list[tuple[np.ndarray, int, int, str]] = []
+
+    for track in clip.tracks:
+        human_tags = [
+            str(t).strip().lower() for t in track.human_tags if str(t).strip()
+        ]
+        tag = human_tags[0] if human_tags else ""
+        if drop_fps and tag == "false-positive":
+            continue
+        usable = crops.usable_regions(
+            track.regions, len(clip.thermals), clip.ffc_frames
+        )
+        if len(usable) < min_track_frames:
+            continue
+        tube_raw = crops.track_tube_v3(
+            clip.thermals,
+            usable,
+            scale,
+            background=bg,
+            n_out=n_frames,
+            side=48,
+            min_window=32,
+        )
+        if len(tube_raw) == 0:
+            continue
+        items.append(
+            (
+                _resample_tube_u8(tube_raw, n_frames),
+                min(len(usable), 65535),
+                clip_id,
+                tag,
+            )
+        )
+    return ("ok", items)
+
+
 def pack_cptv_dir_to_shards(
     data_dir: str | os.PathLike[str],
     out_dir: str | os.PathLike[str],
@@ -163,11 +305,13 @@ def pack_cptv_dir_to_shards(
     shard_size: int = 2048,
     max_tracks: int | None = None,
     excluded_clip_ids: set[int] | None = None,
+    excluded_track_ids: set[int] | None = None,
     excluded_fingerprints: np.ndarray | None = None,
     corr_threshold: float = devsplit.LINK_CORR,
     drop_false_positives: bool = False,
     min_track_frames: int = crops.MIN_CLEAN_FRAMES,
     compressed: bool = True,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Packs `.cptv` + `.txt` tracks into leak-free compressed `.npz` shards.
 
@@ -179,6 +323,8 @@ def pack_cptv_dir_to_shards(
         max_tracks: Optional cap on total tracks packed (useful for smoke/pilot
             runs).
         excluded_clip_ids: Clip IDs refused from packing (e.g. official test).
+        excluded_track_ids: Track IDs whose parent clips are refused from
+            packing (e.g. `test-tracks.json`).
         excluded_fingerprints: Optional `(M, D)` unit-normalized fingerprints
             of excluded evaluation clips.
         corr_threshold: Background fingerprint correlation threshold.
@@ -186,6 +332,7 @@ def pack_cptv_dir_to_shards(
             `false-positive`.
         min_track_frames: Minimum usable frames required to pack a track.
         compressed: If True, uses `np.savez_compressed` (3–5x smaller on disk).
+        workers: Number of worker processes (`1` = in-process).
 
     Returns:
         Manifest dictionary summarizing packed shards and exclusion counts.
@@ -194,6 +341,7 @@ def pack_cptv_dir_to_shards(
     dst = pathlib.Path(out_dir)
     dst.mkdir(parents=True, exist_ok=True)
     excl_ids = excluded_clip_ids or set()
+    excl_tids = excluded_track_ids or set()
 
     cptv_files = sorted(src.rglob("*.cptv"))
     buf_tubes: list[np.ndarray] = []
@@ -204,76 +352,36 @@ def pack_cptv_dir_to_shards(
 
     clips_scanned = 0
     excluded_by_id = 0
+    excluded_by_track_id = 0
     excluded_by_fp = 0
     clips_failed = 0
     total_tracks = 0
 
-    for cptv_path in cptv_files:
-        txt_path = cptv_path.with_suffix(".txt")
-        if not txt_path.exists():
-            continue
+    def _consume(
+        status: str, items: list[tuple[np.ndarray, int, int, str]]
+    ) -> bool:
+        nonlocal clips_scanned, excluded_by_id, excluded_by_track_id
+        nonlocal excluded_by_fp, clips_failed, total_tracks
+        if status == "skip_no_txt":
+            return False
         clips_scanned += 1
-        try:
-            meta = json.loads(txt_path.read_text())
-        except Exception:
+        if status == "failed":
             clips_failed += 1
-            continue
-
-        clip_id = _clip_id_from_path(cptv_path, meta)
-        if clip_id in excl_ids:
+            return False
+        if status == "excl_id":
             excluded_by_id += 1
-            continue
+            return False
+        if status == "excl_track":
+            excluded_by_track_id += 1
+            return False
+        if status == "excl_fp":
+            excluded_by_fp += 1
+            return False
 
-        try:
-            clip = cptv.read_clip(cptv_path)
-        except Exception:
-            clips_failed += 1
-            continue
-
-        if len(clip.thermals) < 2:
-            continue
-
-        if excluded_fingerprints is not None and len(excluded_fingerprints) > 0:
-            fp = devsplit.fingerprint(clip.thermals[0], clip.thermals[-1])
-            if is_fingerprint_excluded(
-                fp, excluded_fingerprints, corr_threshold=corr_threshold
-            ):
-                excluded_by_fp += 1
-                continue
-
-        scale = thermal.kelvin_scale(clip.thermals[0])
-        bg = crops.clip_background(clip.thermals, clip.ffc_frames)
-
-        for track in clip.tracks:
-            human_tags = [
-                str(t).strip().lower()
-                for t in track.human_tags
-                if str(t).strip()
-            ]
-            tag = human_tags[0] if human_tags else ""
-            if drop_false_positives and tag == "false-positive":
-                continue
-            usable = crops.usable_regions(
-                track.regions, len(clip.thermals), clip.ffc_frames
-            )
-            if len(usable) < min_track_frames:
-                continue
-
-            tube_raw = crops.track_tube_v3(
-                clip.thermals,
-                usable,
-                scale,
-                background=bg,
-                n_out=n_frames,
-                side=48,
-                min_window=32,
-            )
-            if len(tube_raw) == 0:
-                continue
-
-            buf_tubes.append(_resample_tube_u8(tube_raw, n_frames))
-            buf_lengths.append(min(len(usable), 65535))
-            buf_clip_ids.append(clip_id)
+        for tube_u8, length, cid, tag in items:
+            buf_tubes.append(tube_u8)
+            buf_lengths.append(length)
+            buf_clip_ids.append(cid)
             buf_tags.append(tag)
             total_tracks += 1
 
@@ -295,10 +403,35 @@ def pack_cptv_dir_to_shards(
                 buf_tags.clear()
 
             if max_tracks is not None and total_tracks >= max_tracks:
-                break
+                return True
+        return False
 
-        if max_tracks is not None and total_tracks >= max_tracks:
-            break
+    tasks = (
+        (
+            str(p),
+            n_frames,
+            excl_ids,
+            excl_tids,
+            excluded_fingerprints,
+            corr_threshold,
+            drop_false_positives,
+            min_track_frames,
+        )
+        for p in cptv_files
+    )
+
+    if workers > 1:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as ex:
+            for status, items in ex.map(
+                _extract_clip_tracks, tasks, chunksize=8
+            ):
+                if _consume(status, items):
+                    break
+    else:
+        for task in tasks:
+            status, items = _extract_clip_tracks(task)
+            if _consume(status, items):
+                break
 
     if buf_tubes:
         shards.append(
@@ -321,6 +454,7 @@ def pack_cptv_dir_to_shards(
         "total_tracks": total_tracks,
         "clips_scanned": clips_scanned,
         "excluded_by_id": excluded_by_id,
+        "excluded_by_track_id": excluded_by_track_id,
         "excluded_by_fingerprint": excluded_by_fp,
         "clips_failed": clips_failed,
         "shards": [dataclasses.asdict(s) for s in shards],

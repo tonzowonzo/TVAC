@@ -47,6 +47,20 @@ def main() -> None:
         help="JSON/CSV/TXT split files whose clip IDs must be excluded.",
     )
     ap.add_argument(
+        "--exclude-tracks",
+        type=pathlib.Path,
+        nargs="*",
+        default=[],
+        help="JSON/CSV/TXT files (e.g. test-tracks.json) whose track IDs "
+        "exclude their parent clips.",
+    )
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Parallel worker processes for clip decoding (default 1).",
+    )
+    ap.add_argument(
         "--exclude-fingerprints",
         type=pathlib.Path,
         default=None,
@@ -75,6 +89,12 @@ def main() -> None:
     if args.exclude_splits:
         excluded_ids |= ssl_shards.load_excluded_clip_ids(args.exclude_splits)
 
+    excluded_track_ids = (
+        ssl_shards.load_excluded_track_ids(args.exclude_tracks)
+        if args.exclude_tracks
+        else set()
+    )
+
     excluded_fps = (
         np.load(args.exclude_fingerprints).astype(np.float32)
         if args.exclude_fingerprints is not None
@@ -88,10 +108,12 @@ def main() -> None:
         shard_size=args.shard_size,
         max_tracks=args.max_tracks,
         excluded_clip_ids=excluded_ids,
+        excluded_track_ids=excluded_track_ids,
         excluded_fingerprints=excluded_fps,
         corr_threshold=args.corr_threshold,
         drop_false_positives=args.drop_false_positives,
         compressed=not args.no_compress,
+        workers=args.workers,
     )
     print(json.dumps(manifest, indent=2))
 
