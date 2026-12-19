@@ -167,3 +167,48 @@ def test_checkpoint_roundtrip_pt_and_safetensors(tmp_path):
     # Zero-init output projection starts as identity.
     assert np.allclose(o1, probs, atol=1e-5)
     assert np.allclose(o1, o2, atol=1e-6)
+
+
+def test_corrupt_visit_logp_keeps_clean_anchor_and_updates_entropy():
+    rng = np.random.default_rng(7)
+    logp = rng.normal(0.0, 2.0, size=(4, 19)).astype(np.float32)
+    logp -= logp.mean(axis=-1, keepdims=True)
+    geo = np.zeros((4, vct.N_VISIT_GEO), dtype=np.float32)
+
+    # Single-track sequence is never corrupted.
+    lp1, g1 = vct.corrupt_visit_logp(
+        logp[:1], geo[:1], corrupt_prob=0.99, noise_std=0.75, rng=rng
+    )
+    assert np.array_equal(lp1, logp[:1])
+    assert np.array_equal(g1, geo[:1])
+
+    # Even at corrupt_prob=0.999, at least one anchor track stays untouched.
+    lp_c, g_c = vct.corrupt_visit_logp(
+        logp, geo, corrupt_prob=0.999, noise_std=0.75, rng=rng
+    )
+    unchanged = [np.allclose(lp_c[i], logp[i]) for i in range(4)]
+    assert sum(unchanged) >= 1
+    assert sum(unchanged) < 4
+    # Corrupted rows stay zero-mean and have valid normalized entropy in (0, 1].
+    assert np.allclose(lp_c.mean(axis=-1), 0.0, atol=1e-5)
+    for i, is_clean in enumerate(unchanged):
+        if not is_clean:
+            assert 0.0 < g_c[i, 7] <= 1.0
+
+
+def test_pool_visit_ood_scores_is_strictly_causal():
+    scores = np.array([1.0, 5.0, 9.0, 2.0], dtype=np.float64)
+    devs = np.array(["camA", "camA", "camA", "camB"])
+    clips = np.array([10, 11, 12, 20])
+    ts = np.array([1000, 1120, 1500, 1000], dtype=np.int64)
+
+    pooled = vct.pool_visit_ood_scores(
+        scores, devs, clips, ts, window_sec=300, half_life_sec=120.0
+    )
+    # Clip 10 cannot see future clip 11; clip 12 is >300s after clip 11.
+    assert np.isclose(pooled[0], 1.0)
+    # Clip 11 sees clip 11 (w=1.0) + clip 10 (dt=120s -> w=0.5): (5 + 0.5)/1.5
+    assert np.isclose(pooled[1], (5.0 + 0.5 * 1.0) / 1.5, atol=1e-6)
+    assert np.isclose(pooled[2], 9.0)
+    # Different camera never mixes.
+    assert np.isclose(pooled[3], 2.0)

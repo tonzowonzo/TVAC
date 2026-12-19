@@ -772,3 +772,123 @@ class VisitRingBuffer:
         exps0 = np.exp(logits0)
         p_clip0 = exps0 / np.maximum(exps0.sum(axis=-1, keepdims=True), 1e-12)
         return blend_visit_probs(p_visit, p_clip0, alpha=self.blend_alpha)
+
+
+def corrupt_visit_logp(
+    logp: np.ndarray,
+    geo: np.ndarray,
+    corrupt_prob: float,
+    noise_std: float = 0.75,
+    rng: np.random.Generator | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Randomly degrades a subset of tracks inside a multi-track visit.
+
+    Simulates blurry/distant/low-confidence tracks inside an otherwise clean
+    visit so `CausalVisitTransformer` learns to rescue uncertain tracks from
+    clean sibling tracks rather than relying only on self-logits. Always keeps
+    at least one clean anchor track in sequences of length >= 2.
+
+    Args:
+        logp: Zero-mean log-probabilities `(L, C)`.
+        geo: Visit geometry features `(L, N_VISIT_GEO)` where col 7 is entropy.
+        corrupt_prob: Per-track corruption probability in `[0, 1)`.
+        noise_std: Standard deviation of additive Gaussian logit noise.
+        rng: Optional NumPy random generator.
+
+    Returns:
+        Tuple `(corrupted_logp, updated_geo)` as float32 arrays.
+    """
+    length = len(logp)
+    if length < 2 or corrupt_prob <= 0.0:
+        return logp, geo
+    gen = rng if rng is not None else np.random.default_rng()
+    mask = gen.random(length) < corrupt_prob
+    if not mask.any():
+        return logp, geo
+    if mask.all():
+        mask[int(gen.integers(0, length))] = False
+
+    lp_out = logp.astype(np.float32, copy=True)
+    geo_out = geo.astype(np.float32, copy=True)
+    idx = np.flatnonzero(mask)
+    scales = gen.uniform(0.15, 0.55, size=(len(idx), 1)).astype(np.float32)
+    noise = gen.normal(0.0, noise_std, size=(len(idx), logp.shape[1])).astype(
+        np.float32
+    )
+    corrupted = lp_out[idx] * scales + noise
+    corrupted -= corrupted.mean(axis=-1, keepdims=True)
+    lp_out[idx] = corrupted
+
+    # Recompute normalized entropy (geo column 7) to match corrupted logits.
+    shifted = corrupted - corrupted.max(axis=-1, keepdims=True)
+    exps = np.exp(shifted)
+    probs = exps / np.maximum(exps.sum(axis=-1, keepdims=True), 1e-12)
+    n_cls = max(logp.shape[1], 2)
+    ent = -(probs * np.log(np.clip(probs, 1e-6, 1.0))).sum(axis=-1) / np.log(
+        float(n_cls)
+    )
+    geo_out[idx, 7] = ent.astype(np.float32)
+    return lp_out, geo_out
+
+
+def pool_visit_ood_scores(
+    scores: np.ndarray,
+    devices: np.ndarray,
+    clips: np.ndarray,
+    timestamps: np.ndarray,
+    window_sec: int = DEFAULT_WINDOW_SEC,
+    half_life_sec: float = 120.0,
+    weights: np.ndarray | None = None,
+) -> np.ndarray:
+    """Causally pools per-track OOD scores across same-camera visits.
+
+    For each track `i`, computes a recency-weighted average over all tracks `j`
+    in the same visit with `clips[j] == clips[i]` or `timestamps[j] <=
+    timestamps[i]` (strictly past-or-present; never peeks at future clips).
+
+    Args:
+        scores: Per-track scalar OOD scores `(N,)` (higher = more OOD).
+        devices: Camera/device identifier per track `(N,)`.
+        clips: Clip ID per track `(N,)`.
+        timestamps: Clip UNIX timestamps in seconds `(N,)`.
+        window_sec: Maximum visit gap in seconds (<= 0 pools within clip only).
+        half_life_sec: Exponential recency half-life in seconds.
+        weights: Optional non-negative per-track quality weights `(N,)`.
+
+    Returns:
+        float64 array of causally pooled visit-level OOD scores `(N,)`.
+    """
+    sc = np.asarray(scores, dtype=np.float64)
+    n = len(sc)
+    if n == 0:
+        return sc.copy()
+    w_all = (
+        np.ones(n, dtype=np.float64)
+        if weights is None
+        else np.maximum(np.asarray(weights, dtype=np.float64), 1e-6)
+    )
+    vid, _ = assign_visits(devices, clips, timestamps, window_sec=window_sec)
+    out = np.empty(n, dtype=np.float64)
+    decay = np.log(2.0) / max(float(half_life_sec), 1.0)
+
+    order = np.argsort(vid, kind="mergesort")
+    splits = np.flatnonzero(np.diff(vid[order])) + 1
+    for grp in np.split(order, splits):
+        ts_g = timestamps[grp].astype(np.float64)
+        cl_g = clips[grp]
+        sc_g = sc[grp]
+        w_g = w_all[grp]
+        for loc_i, orig_i in enumerate(grp):
+            t_i = ts_g[loc_i]
+            c_i = cl_g[loc_i]
+            allowed = (cl_g == c_i) | (ts_g <= t_i)
+            dt_sec = np.maximum(0.0, t_i - ts_g)
+            rec = np.where(cl_g == c_i, 1.0, np.exp(-decay * dt_sec))
+            eff_w = np.where(allowed, w_g * rec, 0.0)
+            denom = float(eff_w.sum())
+            out[orig_i] = (
+                float((eff_w * sc_g).sum() / denom)
+                if denom > 0.0
+                else float(sc_g[loc_i])
+            )
+    return out
