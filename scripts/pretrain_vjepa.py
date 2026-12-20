@@ -33,6 +33,7 @@ import torch
 from tvac import device as device_lib
 from tvac.data import ssl_shards
 from tvac.models import augment
+from tvac.models import ssl as ssl_lib
 from tvac.models import vjepa
 from tvac.models import vjepa_ssl
 
@@ -45,6 +46,7 @@ UNRECORDED = {
     "workers",
     "device",
     "compile",
+    "no_grad_ckpt",
 }
 
 
@@ -136,6 +138,13 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--device", default=device_lib.default())
     ap.add_argument("--compile", action="store_true")
+    ap.add_argument("--no-grad-ckpt", action="store_true")
+    ap.add_argument(
+        "--augment",
+        action="store_true",
+        help="Apply random H-flip, +-6 px spatial shift, and context-only "
+        "radiometric jitter to prevent center-vignette shortcuts.",
+    )
     args = ap.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -197,7 +206,9 @@ def main() -> None:
             generator=gen,
         )
 
-    encoder = vjepa.build_encoder(args.size, trainable=True)
+    encoder = vjepa.build_encoder(
+        args.size, trainable=True, grad_checkpoint=not args.no_grad_ckpt
+    )
     init_path = args.init_checkpoint or vjepa.checkpoint_path(args.size)
     vjepa.load_pretrained(encoder, init_path)
     target_encoder = copy.deepcopy(encoder).eval()
@@ -262,7 +273,24 @@ def main() -> None:
             except StopIteration:
                 it = iter(loader)
                 clips = next(it)
-            x = vjepa.input_clips(clips, args.res, dev).permute(0, 2, 1, 3, 4)
+            if args.augment:
+                x_f = clips.to(dev, non_blocking=True).float().div_(255.0)
+                x_ctx_f, x_tgt_f = ssl_lib.augment_thermal_pair(
+                    x_f, flip_prob=0.5, shift_px=6
+                )
+                x_ctx_u8 = (x_ctx_f * 255.0).round().clamp_(0, 255).byte()
+                x_tgt_u8 = (x_tgt_f * 255.0).round().clamp_(0, 255).byte()
+                x = vjepa.input_clips(x_ctx_u8, args.res, dev).permute(
+                    0, 2, 1, 3, 4
+                )
+                x_tgt = vjepa.input_clips(x_tgt_u8, args.res, dev).permute(
+                    0, 2, 1, 3, 4
+                )
+            else:
+                x = vjepa.input_clips(clips, args.res, dev).permute(
+                    0, 2, 1, 3, 4
+                )
+                x_tgt = None
             ctx_idx, tgt_idx = vjepa_ssl.sample_tubelet_masks(
                 len(x),
                 n_tubelets,
@@ -276,7 +304,13 @@ def main() -> None:
                 device_type=dev.type, dtype=amp_dtype, enabled=use_amp
             ):
                 loss, tgt_std = vjepa_ssl.ssl_loss(
-                    run_enc, run_tgt, run_pred, x, ctx_idx, tgt_idx
+                    run_enc,
+                    run_tgt,
+                    run_pred,
+                    x,
+                    ctx_idx,
+                    tgt_idx,
+                    target_clips_bcthw=x_tgt,
                 )
             (loss / args.accumulate).backward()
             acc_loss += float(loss.detach()) / args.accumulate

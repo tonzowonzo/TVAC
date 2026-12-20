@@ -318,6 +318,8 @@ def ssl_loss(
     clips_bcthw: torch.Tensor,
     context_idx: torch.Tensor,
     target_idx: torch.Tensor,
+    *,
+    target_clips_bcthw: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Computes V-JEPA smooth-L1 masked latent prediction loss.
 
@@ -325,9 +327,11 @@ def ssl_loss(
         encoder: Online V-JEPA encoder (receives gradients).
         target_encoder: Frozen EMA target encoder (no gradients).
         predictor: `MaskedLatentPredictor` reconstructing masked tokens.
-        clips_bcthw: Normalised video batch `(B, 3, T, H, W)`.
+        clips_bcthw: Normalised context video batch `(B, 3, T, H, W)`.
         context_idx: Visible token indices `(B, N_ctx)`.
         target_idx: Masked target token indices `(B, N_tgt)`.
+        target_clips_bcthw: Optional clean target video batch `(B, 3, T, H, W)`
+            sharing geometry with `clips_bcthw`.
 
     Returns:
         `(loss, target_std)` where `target_std` is the mean per-dimension
@@ -335,9 +339,10 @@ def ssl_loss(
     """
     ctx_tokens = encoder(clips_bcthw, masks=context_idx)
     pred = predictor(ctx_tokens, context_idx, target_idx)
+    tgt_in = clips_bcthw if target_clips_bcthw is None else target_clips_bcthw
     with torch.no_grad():
-        full_tgt = target_encoder(clips_bcthw)
-        full_tgt = F.layer_norm(full_tgt.float(), (full_tgt.shape[-1],))
+        full_tgt = target_encoder(tgt_in).float()
+        full_tgt = F.layer_norm(full_tgt, (full_tgt.shape[-1],))
         b, _, d = full_tgt.shape
         gather_idx = target_idx.unsqueeze(-1).expand(b, -1, d)
         targets = torch.gather(full_tgt, 1, gather_idx)
