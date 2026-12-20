@@ -98,6 +98,38 @@ def test_ssl_loss_flows_gradients_only_to_online_and_predictor():
     assert all(p.grad is None for p in tgt_enc.parameters())
 
 
+def test_ssl_loss_uses_separate_clean_target_clips():
+    n_t, grid, dim = 4, 4, 32
+    enc = _TinyVideoEncoder(n_t * grid * grid, embed_dim=dim)
+    tgt_enc = copy.deepcopy(enc).eval()
+    for p in tgt_enc.parameters():
+        p.requires_grad_(False)
+    pred = vjepa_ssl.MaskedLatentPredictor(
+        embed_dim=dim,
+        n_tubelets=n_t,
+        grid=grid,
+        pred_dim=16,
+        depth=2,
+        num_heads=4,
+    )
+    x_ctx = torch.randn(2, 3, 8, 16, 16)
+    x_tgt = torch.randn(2, 3, 8, 16, 16) * 2.0 + 1.0
+    ctx, tgt = vjepa_ssl.sample_tubelet_masks(
+        2,
+        n_t,
+        grid,
+        mask_ratio=0.75,
+        generator=torch.Generator().manual_seed(0),
+    )
+    loss_same, _ = vjepa_ssl.ssl_loss(enc, tgt_enc, pred, x_ctx, ctx, tgt)
+    loss_pair, tgt_std = vjepa_ssl.ssl_loss(
+        enc, tgt_enc, pred, x_ctx, ctx, tgt, target_clips_bcthw=x_tgt
+    )
+    assert torch.isfinite(loss_pair)
+    assert torch.isfinite(tgt_std)
+    assert not torch.allclose(loss_same, loss_pair)
+
+
 def test_saved_ema_checkpoint_loads_with_vjepa_load_pretrained(tmp_path):
     enc = _TinyVideoEncoder(16, embed_dim=16)
     ckpt = tmp_path / "step_10.pt"

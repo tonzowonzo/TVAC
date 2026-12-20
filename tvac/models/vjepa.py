@@ -73,17 +73,25 @@ def _vit() -> ModuleType:
     return vision_transformer
 
 
-def build_encoder(size: str = "base", trainable: bool = False) -> nn.Module:
+def build_encoder(
+    size: str = "base",
+    trainable: bool = False,
+    *,
+    grad_checkpoint: bool | None = None,
+) -> nn.Module:
     """Builds a randomly initialised V-JEPA 2.1 video ViT.
 
     Args:
         size: Architecture name in the V-JEPA code, e.g. "base" or "tiny".
         trainable: Enables drop-path 0.1 and activation checkpointing for
             fine-tuning.
+        grad_checkpoint: Override activation checkpointing (defaults to
+            `trainable`).
 
     Returns:
         The encoder, on the CPU.
     """
+    use_ckpt = trainable if grad_checkpoint is None else grad_checkpoint
     return getattr(_vit(), f"vit_{size}")(
         patch_size=PATCH,
         img_size=(384, 384),
@@ -97,7 +105,7 @@ def build_encoder(size: str = "base", trainable: bool = False) -> nn.Module:
         img_temporal_dim_size=1,
         interpolate_rope=True,
         drop_path_rate=0.1 if trainable else 0.0,
-        use_activation_checkpointing=trainable,
+        use_activation_checkpointing=use_ckpt,
     )
 
 
