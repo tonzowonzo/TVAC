@@ -29,7 +29,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from tvac.models import vjepa_ssl
 from tvac.ood import CosineKNNOOD
 
 SSLSize = Literal["tiny", "small", "base"]
@@ -390,8 +389,8 @@ def sigreg_loss(
     """LeJEPA SIGReg: Epps-Pulley Sketched Isotropic Gaussian Regularizer.
 
     Projects `(B, D)` embeddings onto `n_slices` random unit directions and
-    penalizes squared deviation of the empirical 1D characteristic function
-    from the standard normal characteristic function `exp(-t^2 / 2)`.
+    penalizes `B`-scaled squared deviation of the empirical 1D characteristic
+    function from the standard normal characteristic function `exp(-t^2 / 2)`.
 
     Args:
         embeddings: Float tensor `(B, D)`.
@@ -400,12 +399,13 @@ def sigreg_loss(
         t_max: Integration bound for the Epps-Pulley test.
 
     Returns:
-        Scalar non-negative regularization loss.
+        Scalar non-negative regularization loss (`O(1)` under `N(0, I)`,
+        growing as `O(B)` under dimensional or point collapse).
     """
     if embeddings.ndim != 2 or embeddings.shape[0] < 2:
         return embeddings.new_zeros(())
     z = embeddings.float()
-    d = z.shape[-1]
+    b, d = z.shape
     proj = torch.randn((d, n_slices), device=z.device, dtype=torch.float32)
     proj = F.normalize(proj, dim=0)
     # 1D projected samples: (B, n_slices).
@@ -420,7 +420,117 @@ def sigreg_loss(
     target_cf = torch.exp(-0.5 * (t**2))
     weight = torch.exp(-0.5 * (t**2))
     diff_sq = (ecf_real - target_cf) ** 2 + ecf_imag**2
-    return (diff_sq * weight).mean()
+    return float(b) * (diff_sq * weight).mean()
+
+
+def isotropy_loss(
+    ctx_tokens: torch.Tensor,
+    pooled: torch.Tensor,
+    *,
+    max_tokens: int = 1024,
+) -> torch.Tensor:
+    """Combined hyperspherical + spectral anti-collapse regularizer.
+
+    Prevents both clip-level dimensional collapse (`eff_rank` dropping into a
+    low-rank subspace) and within-clip spatial collapse (`spatial_std -> 0`)
+    without forcing pooled clip norms up to `sqrt(D)`.
+    """
+    b, k, d = ctx_tokens.shape
+    if b < 2:
+        return pooled.new_zeros(())
+
+    pooled_f = pooled.float()
+    zc = pooled_f - pooled_f.mean(dim=0, keepdim=True)
+    z_clip = F.normalize(zc, dim=-1, eps=1e-6)
+    gram = z_clip @ z_clip.T
+    eye = torch.eye(b, device=z_clip.device, dtype=torch.float32)
+    clip_gram_loss = (gram - eye).pow(2).sum() / float(b * max(1, b - 1))
+    clip_sigreg = sigreg_loss(z_clip * math.sqrt(float(d)))
+
+    flat = ctx_tokens.float().reshape(b * k, d)
+    if flat.shape[0] > max_tokens:
+        perm = torch.randperm(flat.shape[0], device=flat.device)[:max_tokens]
+        tok_sub = flat[perm]
+    else:
+        tok_sub = flat
+    tc = tok_sub - tok_sub.mean(dim=0, keepdim=True)
+    z_tok = F.normalize(tc, dim=-1, eps=1e-6)
+    cov = (z_tok.T @ z_tok) / float(z_tok.shape[0])
+    # Exact Renyi-2 spectral isotropy: 0 at rank D, (D/r - 1)/8 at rank r.
+    spec_loss = F.relu(float(d) * cov.pow(2).sum() - 1.0) / 8.0
+
+    # Keep raw embeddings naturally centered near the origin and varied.
+    center_loss = 0.5 * (
+        pooled_f.mean(dim=0).pow(2).mean() + tok_sub.mean(dim=0).pow(2).mean()
+    )
+    tok_ln = F.layer_norm(ctx_tokens.float(), (d,))
+    spatial_std = tok_ln.std(dim=1).mean() if k > 1 else tok_ln.new_tensor(0.2)
+    spatial_hinge = F.relu(0.12 - spatial_std) * 2.0
+
+    return (
+        clip_sigreg + clip_gram_loss + spec_loss + center_loss + spatial_hinge
+    )
+
+
+def sample_thermal_masks(
+    batch: int,
+    n_t: int,
+    grid: int,
+    *,
+    mask_ratio: float = 0.75,
+    n_blocks: int = 4,
+    device: torch.device | str = "cpu",
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Samples contiguous 3D spatiotemporal mask blocks tailored to small grids.
+
+    Unlike `vjepa_ssl.sample_tubelet_masks` (designed for 14x14+ RGB grids,
+    falling back to ~50% IID single-patch dropout on 6x6 thermal grids), this
+    draws contiguous blocks spanning `grid//2 .. grid-1` spatially until the
+    requested `mask_ratio` is covered, eliminating local pixel interpolation
+    shortcuts.
+    """
+    if not 0.0 < mask_ratio < 1.0:
+        raise ValueError(f"mask_ratio must be in (0, 1), got {mask_ratio}")
+    n_total = n_t * grid * grid
+    n_tgt = max(1, min(n_total - 1, round(mask_ratio * n_total)))
+
+    h_lo = max(1, grid // 2)
+    h_hi = max(h_lo + 1, grid)
+    t_lo = max(1, n_t // 2)
+    t_hi = n_t + 1
+
+    ctx_list: list[torch.Tensor] = []
+    tgt_list: list[torch.Tensor] = []
+    for _ in range(batch):
+        mask = torch.zeros((n_t, grid, grid), dtype=torch.bool)
+        attempts = 0
+        while attempts < max(n_blocks, 16) and (
+            attempts < n_blocks or int(mask.sum().item()) < n_tgt
+        ):
+            t_len = int(torch.randint(t_lo, t_hi, (1,)).item())
+            h_len = int(torch.randint(h_lo, h_hi, (1,)).item())
+            w_len = int(torch.randint(h_lo, h_hi, (1,)).item())
+            t0 = int(torch.randint(0, max(1, n_t - t_len + 1), (1,)).item())
+            h0 = int(torch.randint(0, max(1, grid - h_len + 1), (1,)).item())
+            w0 = int(torch.randint(0, max(1, grid - w_len + 1), (1,)).item())
+            mask[t0 : t0 + t_len, h0 : h0 + h_len, w0 : w0 + w_len] = True
+            attempts += 1
+
+        flat = mask.reshape(-1)
+        masked_pos = flat.nonzero(as_tuple=False).squeeze(1)
+        unmasked_pos = (~flat).nonzero(as_tuple=False).squeeze(1)
+        if len(masked_pos) > n_tgt:
+            perm = torch.randperm(len(masked_pos))
+            flat[masked_pos[perm[: len(masked_pos) - n_tgt]]] = False
+        elif len(masked_pos) < n_tgt:
+            perm = torch.randperm(len(unmasked_pos))
+            flat[unmasked_pos[perm[: n_tgt - len(masked_pos)]]] = True
+
+        tgt_list.append(flat.nonzero(as_tuple=False).squeeze(1))
+        ctx_list.append((~flat).nonzero(as_tuple=False).squeeze(1))
+
+    dev = torch.device(device)
+    return torch.stack(ctx_list).to(dev), torch.stack(tgt_list).to(dev)
 
 
 @dataclasses.dataclass
@@ -450,24 +560,14 @@ def effective_rank(embeddings: torch.Tensor) -> float:
     return float(math.exp(entropy))
 
 
-def augment_thermal_tube(
+def _geometric_augment(
     x: torch.Tensor,
     *,
     flip_prob: float = 0.5,
     shift_px: int = 3,
-    gain_jitter: float = 0.15,
-    offset_jitter: float = 0.05,
-    noise_std: float = 0.02,
+    replicate_border: bool = False,
 ) -> torch.Tensor:
-    """Applies thermal-native GPU augmentations to `(B, T, 3, H, W)` tubes.
-
-    - Random horizontal flip across the full tube.
-    - Random zero-padded spatial translation (`±shift_px`).
-    - Mild radiometric gain/offset jitter on channels 0 & 1 (ΔT and stretched
-      ΔT), leaving channel 2 (background-subtracted warmth) consistent.
-    - Light Gaussian sensor noise on channels 0 & 1 to prevent FPN overfitting.
-    """
-    b, _, _, h, w = x.shape
+    b, t_len, c, h, w = x.shape
     out = x.clone()
     if flip_prob > 0.0:
         flip = torch.rand(b, device=x.device) < flip_prob
@@ -476,22 +576,47 @@ def augment_thermal_tube(
     if shift_px > 0:
         dy = torch.randint(-shift_px, shift_px + 1, (b,), device=x.device)
         dx = torch.randint(-shift_px, shift_px + 1, (b,), device=x.device)
-        shifted = torch.zeros_like(out)
-        for i in range(b):
-            yi = int(dy[i].item())
-            xi = int(dx[i].item())
-            src_y0 = max(0, -yi)
-            src_y1 = min(h, h - yi)
-            dst_y0 = max(0, yi)
-            dst_y1 = min(h, h + yi)
-            src_x0 = max(0, -xi)
-            src_x1 = min(w, w - xi)
-            dst_x0 = max(0, xi)
-            dst_x1 = min(w, w + xi)
-            shifted[i, :, :, dst_y0:dst_y1, dst_x0:dst_x1] = out[
-                i, :, :, src_y0:src_y1, src_x0:src_x1
-            ]
-        out = shifted
+        if replicate_border:
+            pad = F.pad(
+                out.reshape(b * t_len, c, h, w),
+                (shift_px, shift_px, shift_px, shift_px),
+                mode="replicate",
+            ).reshape(b, t_len, c, h + 2 * shift_px, w + 2 * shift_px)
+            shifted = torch.empty_like(out)
+            for i in range(b):
+                y0 = shift_px - int(dy[i].item())
+                x0 = shift_px - int(dx[i].item())
+                shifted[i] = pad[i, :, :, y0 : y0 + h, x0 : x0 + w]
+            out = shifted
+        else:
+            shifted = torch.zeros_like(out)
+            for i in range(b):
+                yi = int(dy[i].item())
+                xi = int(dx[i].item())
+                src_y0 = max(0, -yi)
+                src_y1 = min(h, h - yi)
+                dst_y0 = max(0, yi)
+                dst_y1 = min(h, h + yi)
+                src_x0 = max(0, -xi)
+                src_x1 = min(w, w - xi)
+                dst_x0 = max(0, xi)
+                dst_x1 = min(w, w + xi)
+                shifted[i, :, :, dst_y0:dst_y1, dst_x0:dst_x1] = out[
+                    i, :, :, src_y0:src_y1, src_x0:src_x1
+                ]
+            out = shifted
+    return out
+
+
+def _photometric_augment(
+    x: torch.Tensor,
+    *,
+    gain_jitter: float = 0.15,
+    offset_jitter: float = 0.05,
+    noise_std: float = 0.02,
+) -> torch.Tensor:
+    b = x.shape[0]
+    out = x.clone()
     if gain_jitter > 0.0 or offset_jitter > 0.0:
         gain = (
             1.0
@@ -506,6 +631,53 @@ def augment_thermal_tube(
         noise = torch.randn_like(out[:, :, :2]) * noise_std
         out[:, :, :2] = (out[:, :, :2] + noise).clamp_(0.0, 1.0)
     return out
+
+
+def augment_thermal_tube(
+    x: torch.Tensor,
+    *,
+    flip_prob: float = 0.5,
+    shift_px: int = 3,
+    gain_jitter: float = 0.15,
+    offset_jitter: float = 0.05,
+    noise_std: float = 0.02,
+) -> torch.Tensor:
+    """Applies thermal-native GPU augmentations to `(B, T, 3, H, W)` tubes."""
+    geom = _geometric_augment(x, flip_prob=flip_prob, shift_px=shift_px)
+    return _photometric_augment(
+        geom,
+        gain_jitter=gain_jitter,
+        offset_jitter=offset_jitter,
+        noise_std=noise_std,
+    )
+
+
+def augment_thermal_pair(
+    x: torch.Tensor,
+    *,
+    flip_prob: float = 0.5,
+    shift_px: int = 3,
+    gain_jitter: float = 0.15,
+    offset_jitter: float = 0.05,
+    noise_std: float = 0.02,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Returns `(x_context, x_target)` with shared geometry and clean target.
+
+    `x_target` receives only spatially aligned geometry (flip + replicate-padded
+    shift) so the EMA target encoder never embeds synthetic per-clip background
+    offsets, while `x_context` additionally receives radiometric gain/offset and
+    sensor noise jitter.
+    """
+    x_tgt = _geometric_augment(
+        x, flip_prob=flip_prob, shift_px=shift_px, replicate_border=True
+    )
+    x_ctx = _photometric_augment(
+        x_tgt,
+        gain_jitter=gain_jitter,
+        offset_jitter=offset_jitter,
+        noise_std=noise_std,
+    )
+    return x_ctx, x_tgt
 
 
 class ThermalJEPA(nn.Module):
@@ -545,15 +717,18 @@ class ThermalJEPA(nn.Module):
         context_idx: torch.Tensor | None = None,
         target_idx: torch.Tensor | None = None,
         *,
+        x_target: torch.Tensor | None = None,
         mask_ratio: float = 0.75,
         n_blocks: int = 4,
     ) -> SSLStepOutput:
-        """Runs one dense predictive + SIGReg SSL forward pass.
+        """Runs one dense predictive + anti-collapse SSL forward pass.
 
         Args:
-            x: Float tensor `(B, T, 3, H, W)` in `[0, 1]`.
+            x: Context float tensor `(B, T, 3, H, W)` in `[0, 1]`.
             context_idx: Optional `(B, N_ctx)` visible token indices.
             target_idx: Optional `(B, N_tgt)` masked target token indices.
+            x_target: Optional clean target tensor `(B, T, 3, H, W)` sharing
+                spatial geometry with `x` (defaults to `x`).
             mask_ratio: Fraction of tokens masked when indices are sampled.
             n_blocks: Number of 3D spatiotemporal mask blocks.
 
@@ -561,7 +736,7 @@ class ThermalJEPA(nn.Module):
             `SSLStepOutput` with total loss, components, and collapse metrics.
         """
         if context_idx is None or target_idx is None:
-            context_idx, target_idx = vjepa_ssl.sample_tubelet_masks(
+            context_idx, target_idx = sample_thermal_masks(
                 x.shape[0],
                 self.cfg.n_t,
                 self.cfg.grid,
@@ -572,10 +747,14 @@ class ThermalJEPA(nn.Module):
 
         ctx_tokens = self.context_encoder.forward_tokens(x, indices=context_idx)
         pred_tokens = self.predictor(ctx_tokens, context_idx, target_idx)
+        tgt_in = x if x_target is None else x_target
 
         with torch.no_grad():
-            full_tgt = self.target_encoder.forward_tokens(x)
-            full_tgt = F.layer_norm(full_tgt, (full_tgt.shape[-1],))
+            full_tgt = self.target_encoder.forward_tokens(tgt_in)
+            full_tgt = F.layer_norm(
+                full_tgt - full_tgt.mean(dim=(0, 1), keepdim=True),
+                (full_tgt.shape[-1],),
+            )
             d = full_tgt.shape[-1]
             tgt_tokens = torch.gather(
                 full_tgt,
@@ -589,7 +768,30 @@ class ThermalJEPA(nn.Module):
             )
             tgt_std = float(full_tgt.float().std(dim=(0, 1)).mean().item())
 
-        pred_loss = F.smooth_l1_loss(pred_tokens, tgt_tokens)
+            # Upweight foreground warmth patches (ch2) up to 4x over empty bg.
+            b_sz = tgt_in.shape[0]
+            ch2_patches = (
+                tgt_in[:, :, 2]
+                .reshape(
+                    b_sz,
+                    self.cfg.n_t,
+                    self.cfg.tubelet_t,
+                    self.cfg.grid,
+                    self.cfg.patch_hw,
+                    self.cfg.grid,
+                    self.cfg.patch_hw,
+                )
+                .mean(dim=(2, 4, 6))
+                .flatten(1)
+            )
+            tgt_fg = torch.gather(ch2_patches, dim=1, index=target_idx)
+            tgt_w = 1.0 + 3.0 * tgt_fg
+            tgt_w = tgt_w / tgt_w.mean(dim=1, keepdim=True).clamp(min=1e-6)
+
+        per_tok_pred = F.smooth_l1_loss(
+            pred_tokens, tgt_tokens, reduction="none"
+        ).mean(dim=-1)
+        pred_loss = (per_tok_pred * tgt_w).mean()
         context_loss = (
             F.smooth_l1_loss(ctx_tokens, ctx_targets)
             if self.context_loss_weight > 0.0
@@ -598,7 +800,7 @@ class ThermalJEPA(nn.Module):
 
         pooled = ctx_tokens.mean(dim=1)
         sreg = (
-            sigreg_loss(pooled)
+            isotropy_loss(ctx_tokens, pooled)
             if self.sigreg_weight > 0.0
             else pred_loss.new_zeros(())
         )

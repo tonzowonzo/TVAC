@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import pathlib
 import time
@@ -33,6 +34,7 @@ def _save_last(
     opt: torch.optim.Optimizer,
     step: int,
     size: str,
+    patch_hw: int,
     out_dir: pathlib.Path,
 ) -> None:
     tmp = out_dir / "last.pt.tmp"
@@ -42,6 +44,7 @@ def _save_last(
             "optimizer": opt.state_dict(),
             "step": step,
             "size": size,
+            "patch_hw": patch_hw,
         },
         tmp,
     )
@@ -51,6 +54,7 @@ def _save_last(
 def _save_ema(
     model: ssl_lib.ThermalJEPA,
     size: str,
+    patch_hw: int,
     step: int,
     out_dir: pathlib.Path,
 ) -> pathlib.Path:
@@ -62,6 +66,7 @@ def _save_ema(
                 for k, v in model.target_encoder.state_dict().items()
             },
             "size": size,
+            "patch_hw": patch_hw,
             "step": step,
         },
         path,
@@ -76,6 +81,12 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument(
         "--size", choices=sorted(ssl_lib.SSL_CONFIGS), default="small"
+    )
+    ap.add_argument(
+        "--patch-hw",
+        type=int,
+        default=8,
+        help="Spatial patch size dividing 48 (e.g. 8 -> 6x6, 6 -> 8x8).",
     )
     ap.add_argument("--steps", type=int, default=10000)
     ap.add_argument("--batch-size", type=int, default=64)
@@ -115,7 +126,10 @@ def main() -> None:
         pin_memory=dev.type == "cuda",
     )
 
-    cfg = ssl_lib.SSL_CONFIGS[args.size]
+    base_cfg = ssl_lib.SSL_CONFIGS[args.size]
+    if base_cfg.side % args.patch_hw != 0:
+        ap.error(f"--patch-hw {args.patch_hw} must divide {base_cfg.side}")
+    cfg = dataclasses.replace(base_cfg, patch_hw=args.patch_hw)
     model = ssl_lib.ThermalJEPA(
         cfg,
         context_loss_weight=args.context_loss_weight,
@@ -146,6 +160,7 @@ def main() -> None:
         json.dumps(
             {
                 "size": args.size,
+                "patch_hw": cfg.patch_hw,
                 "steps": args.steps,
                 "batch_size": args.batch_size,
                 "accumulate": args.accumulate,
@@ -185,9 +200,9 @@ def main() -> None:
             except StopIteration:
                 data_iter = iter(loader)
                 batch_u8 = next(data_iter)
-            x = batch_u8.to(dev, dtype=torch.float32).div_(255.0)
-            x = ssl_lib.augment_thermal_tube(x)
-            tracks_seen += int(x.shape[0])
+            x_raw = batch_u8.to(dev, dtype=torch.float32).div_(255.0)
+            x_ctx, x_tgt = ssl_lib.augment_thermal_pair(x_raw)
+            tracks_seen += int(x_raw.shape[0])
 
             with torch.autocast(
                 device_type=dev.type,
@@ -195,7 +210,8 @@ def main() -> None:
                 enabled=use_bf16,
             ):
                 out = model(
-                    x,
+                    x_ctx,
+                    x_target=x_tgt,
                     mask_ratio=args.mask_ratio,
                     n_blocks=args.n_blocks,
                 )
@@ -245,8 +261,8 @@ def main() -> None:
             print(json.dumps(rec))
 
         if step % args.save_every == 0 or step == args.steps:
-            _save_last(model, opt, step, args.size, args.out)
-            _save_ema(model, args.size, step, args.out)
+            _save_last(model, opt, step, args.size, cfg.patch_hw, args.out)
+            _save_ema(model, args.size, cfg.patch_hw, step, args.out)
 
 
 if __name__ == "__main__":
