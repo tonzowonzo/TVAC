@@ -115,8 +115,22 @@ a:hover { text-decoration: underline; }
   font-size: 13.5px;
 }
 .nav-links::-webkit-scrollbar { display: none; }
-.nav-links a { color: var(--ink-2); white-space: nowrap; font-weight: 500; }
-.nav-links a:hover { color: var(--ink); text-decoration: none; }
+.nav-links a { color: var(--ink-2); white-space: nowrap; font-weight: 500; transition: color 0.15s ease; }
+.nav-links a:hover, .nav-links a.active { color: var(--accent); text-decoration: none; }
+.nav-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.nav-demo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  white-space: nowrap;
+}
+.nav-demo:hover { text-decoration: none; filter: brightness(1.08); }
 .theme-btn {
   cursor: pointer;
   background: var(--surface);
@@ -202,8 +216,8 @@ p { color: var(--ink-2); max-width: 820px; margin: 0 0 12px; }
 .hero-clip:hover { border-color: var(--accent); }
 .hero-clip img {
   width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
+  aspect-ratio: 2 / 1;
+  object-fit: contain;
   display: block;
   background: var(--tile);
   image-rendering: pixelated;
@@ -303,10 +317,20 @@ p { color: var(--ink-2); max-width: 820px; margin: 0 0 12px; }
   border-radius: 6px;
   image-rendering: pixelated;
 }
+.pca-mobile-legend {
+  display: none;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #9aa7bd;
+  margin-top: 8px;
+}
+.pca-mobile-legend b { color: #7cb8ff; font-weight: 650; }
 @media (max-width: 680px) {
   .pca-grid { grid-template-columns: 1fr; }
   .pca-col-headers { grid-column: 1; font-size: 11px; }
   .pca-row-labels { display: none; }
+  .pca-mobile-legend { display: flex; }
 }
 .pca-metrics {
   display: grid;
@@ -339,9 +363,9 @@ p { color: var(--ink-2); max-width: 820px; margin: 0 0 12px; }
 }
 .arch-svg-wrap { overflow-x: auto; }
 .arch-svg { width: 100%; min-width: 720px; height: auto; display: block; }
-.arch-node { cursor: pointer; transition: opacity 0.15s ease; }
+.arch-node { cursor: pointer; transition: opacity 0.15s ease; outline: none; }
 .arch-node rect { fill: var(--surface-2); stroke: var(--rule); stroke-width: 1.5; rx: 10; transition: stroke 0.15s ease, fill 0.15s ease; }
-.arch-node.active rect, .arch-node:hover rect { stroke: var(--accent); fill: var(--accent-soft); }
+.arch-node.active rect, .arch-node:hover rect, .arch-node:focus-visible rect { stroke: var(--accent); fill: var(--accent-soft); stroke-width: 2; }
 .arch-title { fill: var(--ink); font-size: 13px; font-weight: 700; }
 .arch-sub { fill: var(--muted); font-size: 11px; }
 .arch-tag { fill: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
@@ -408,6 +432,7 @@ p { color: var(--ink-2); max-width: 820px; margin: 0 0 12px; }
 .scores .tiny { color: var(--tiny); font-weight: 600; margin-left: 5px; }
 .scores .nano { color: var(--nano); font-weight: 600; margin-left: 5px; }
 .scores .sub { color: var(--atto); font-weight: 600; margin-left: 5px; }
+.scores .dim-num { opacity: 0.35; }
 .scores .d { display: inline-block; min-width: 46px; text-align: right; font-weight: 650; margin-left: 4px; }
 .scores .d.pos { color: var(--ok); }
 .scores .d.neg { color: var(--bad); }
@@ -437,8 +462,18 @@ tr.tier-dim { opacity: 0.42; }
 .callout b { color: var(--ink); }
 
 .repair-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 16px; }
-.repair-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; }
-.repair-card img { width: 100%; max-width: 680px; height: auto; display: block; border-radius: 8px; background: var(--tile); margin-bottom: 10px; }
+.repair-card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.repair-card img { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--tile); image-rendering: pixelated; }
+.repair-body { min-width: 0; }
 .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
 .demo-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px; }
 .demo-card img { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--tile); margin-bottom: 10px; image-rendering: pixelated; }
@@ -464,17 +499,24 @@ tr.tier-dim { opacity: 0.42; }
 .copy-btn:hover { color: var(--ink); border-color: var(--accent); }
 
 figure { margin: 20px 0; }
-figure img { width: 100%; height: auto; display: block; background: var(--paper); border-radius: 10px; border: 1px solid var(--rule); filter: var(--fig-filter); }
+figure img { width: 100%; max-height: 760px; height: auto; object-fit: contain; display: block; background: var(--tile); border-radius: 10px; border: 1px solid var(--rule); filter: var(--fig-filter); }
 figcaption { font-size: 13.5px; color: var(--muted); margin-top: 8px; max-width: 840px; }
 
 footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--muted); }
 
 @media (max-width: 860px) {
   .hero-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .repair-card { grid-template-columns: 1fr; gap: 12px; }
 }
 @media (max-width: 620px) {
-  .bar-row { grid-template-columns: 96px 1fr 118px; gap: 8px; }
+  .bar-row { grid-template-columns: 96px 1fr 104px; gap: 8px; }
+  .scores .secondary { display: none; }
   .nav-links { gap: 12px; font-size: 12.5px; }
+  .nav-demo { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .flow-line { animation: none; }
 }
 </style>
 </head>
@@ -490,7 +532,10 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <a href="#prior-dial">Prior Dial</a>
       <a href="#quickstart">Quick Start</a>
     </div>
-    <button class="theme-btn" id="themeBtn" type="button">Light mode</button>
+    <div class="nav-actions">
+      <a class="nav-demo" href="demo.html">▶ Live Demo</a>
+      <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">Light mode</button>
+    </div>
   </div>
 </nav>
 
@@ -514,19 +559,19 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
   <div class="hero-strip">
     <div class="hero-clip">
       <img src="assets/v8_demo_mustelid.webp" alt="Mustelid thermal clip">
-      <div class="hero-clip-meta"><span><b>Mustelid</b> · held-out</span><span class="conf">0.93</span></div>
+      <div class="hero-clip-meta"><span><b>Mustelid</b> · held-out</span><span class="conf">atto · 0.93</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_kiwi.webp" alt="Kiwi thermal clip">
-      <div class="hero-clip-meta"><span><b>Kiwi</b> · held-out</span><span class="conf">0.82</span></div>
+      <div class="hero-clip-meta"><span><b>Kiwi</b> · held-out</span><span class="conf">atto · 0.82</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_cat.webp" alt="Feral cat thermal clip">
-      <div class="hero-clip-meta"><span><b>Cat</b> · held-out</span><span class="conf">0.82</span></div>
+      <div class="hero-clip-meta"><span><b>Cat</b> · held-out</span><span class="conf">atto · 0.82</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_hedgehog.webp" alt="Hedgehog thermal clip">
-      <div class="hero-clip-meta"><span><b>Hedgehog</b> · held-out</span><span class="conf">0.83</span></div>
+      <div class="hero-clip-meta"><span><b>Hedgehog</b> · held-out</span><span class="conf">atto · 0.83</span></div>
     </div>
   </div>
 
@@ -587,6 +632,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
         </div>
         <img id="pcaImg" src="assets/v9_pca_vjepa_adapted.webp?v=2" alt="Input thermal vs V-JEPA 2.1 patch-token PCA">
       </div>
+      <div class="pca-mobile-legend" id="pcaMobileLegend"></div>
     </div>
     <p id="pcaDesc" style="margin:10px 0 0;font-size:13.5px;"></p>
     <div class="pca-metrics" id="pcaMetrics"></div>
@@ -608,7 +654,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
         <path class="flow-line" d="M 568 62 L 596 62" marker-end="url(#arrow)"/>
         <path class="flow-line" d="M 764 62 L 792 62" marker-end="url(#arrow)"/>
 
-        <g class="arch-node active" data-stage="0">
+        <g class="arch-node active" data-stage="0" tabindex="0" role="button" aria-label="Stage 1: Raw LWIR">
           <rect x="8" y="16" width="168" height="92"/>
           <text class="arch-tag" x="22" y="37">01 · RAW LWIR</text>
           <text class="arch-title" x="22" y="59">160×120 .cptv</text>
@@ -616,7 +662,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <text class="arch-sub" x="22" y="95">288k clips · 663k tracks</text>
         </g>
 
-        <g class="arch-node" data-stage="1">
+        <g class="arch-node" data-stage="1" tabindex="0" role="button" aria-label="Stage 2: v3 Tube and 76 Physics">
           <rect x="204" y="16" width="168" height="92"/>
           <text class="arch-tag" x="218" y="37">02 · INPUTS</text>
           <text class="arch-title" x="218" y="59">v3 Tube + 76 Phys</text>
@@ -624,7 +670,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <text class="arch-sub" x="218" y="95">Zero-leak kinematics</text>
         </g>
 
-        <g class="arch-node" data-stage="2">
+        <g class="arch-node" data-stage="2" tabindex="0" role="button" aria-label="Stage 3: V-JEPA 2.1 ViT-L Teacher">
           <rect x="400" y="16" width="168" height="92"/>
           <text class="arch-tag" x="414" y="37">03 · TEACHER</text>
           <text class="arch-title" x="414" y="59">V-JEPA 2.1 ViT-L</text>
@@ -632,7 +678,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <text class="arch-sub" x="414" y="95">Logit-adjusted + τ dial</text>
         </g>
 
-        <g class="arch-node" data-stage="3">
+        <g class="arch-node" data-stage="3" tabindex="0" role="button" aria-label="Stage 4: Distilled ConvNeXt ONNX Students">
           <rect x="596" y="16" width="168" height="92"/>
           <text class="arch-tag" x="610" y="37">04 · DISTILL</text>
           <text class="arch-title" x="610" y="59">ConvNeXt ONNX</text>
@@ -640,7 +686,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <text class="arch-sub" x="610" y="95">573k semi-sup logits</text>
         </g>
 
-        <g class="arch-node" data-stage="4">
+        <g class="arch-node" data-stage="4" tabindex="0" role="button" aria-label="Stage 5: Causal 5-minute Visit Transformer">
           <rect x="792" y="16" width="180" height="92"/>
           <text class="arch-tag" x="806" y="37">05 · VISIT CONTEXT</text>
           <text class="arch-title" x="806" y="59">Causal 5-min (72K)</text>
@@ -662,15 +708,20 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <button class="pill" data-tier="nano">Server Nano (9.2M)</button>
       <button class="pill" data-tier="atto">Raspberry Pi Atto (2.2M)</button>
     </div>
-    <span class="chip" id="tierNote">Highlighting all v8.3 release models</span>
+    <div class="pill-group" id="ctxBtns">
+      <button class="pill active" data-ctx="causal">Causal 5m (Default)</button>
+      <button class="pill" data-ctx="pertrack">Per-Track</button>
+      <button class="pill" data-ctx="all">All Rows (10)</button>
+    </div>
   </div>
+  <div style="margin:-4px 0 10px;"><span class="chip" id="tierNote">Highlighting all v8.3 release models</span></div>
 
   <div class="table-wrap">
     <table id="modelTable">
       <thead>
         <tr>
           <th>Model</th>
-          <th>Tier</th>
+          <th>Context</th>
           <th class="num">Params</th>
           <th class="num">18-cls P / R / F1</th>
           <th class="num">16-cls F1</th>
@@ -680,7 +731,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
         </tr>
       </thead>
       <tbody>
-        <tr data-tier="ref">
+        <tr data-tier="ref" data-ctx="ref">
           <td>Cacophony Prod (CM ref)</td>
           <td>Per-track</td>
           <td class="num">Server</td>
@@ -690,8 +741,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num">88.0%</td>
           <td class="num">Server</td>
         </tr>
-        <tr class="ours" data-tier="gpu">
-          <td>TVAC v8.3 v8_L (ft3, + Causal 5-min Visit 72K, default)</td>
+        <tr class="ours" data-tier="gpu" data-ctx="causal">
+          <td>v8_L Teacher (ft3)</td>
           <td>Causal 5m (α=0.60)</td>
           <td class="num">304M</td>
           <td class="num"><b>84.5</b> / 89.1 / <b>84.8</b></td>
@@ -700,9 +751,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>94.8%</b></td>
           <td class="num">GPU (+0.1 ms)</td>
         </tr>
-        <tr class="ours" data-tier="tiny">
-          <td>TVAC v8.3 convnext-tiny (+ Causal 5-min Visit 72K, default)</td>
-          <td>Causal 5m (Server)</td>
+        <tr class="ours" data-tier="tiny" data-ctx="causal">
+          <td>convnext-tiny (Server)</td>
+          <td>Causal 5m (α=0.60)</td>
           <td class="num">16.05M</td>
           <td class="num">84.3 / 85.2 / <b>82.7</b></td>
           <td class="num"><b>84.3</b></td>
@@ -710,9 +761,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>94.6%</b></td>
           <td class="num">3.4 ms MPS · 56 ms ONNX</td>
         </tr>
-        <tr class="ours" data-tier="nano">
-          <td>TVAC v8.3 convnext-nano (+ Causal 5-min Visit 72K, default)</td>
-          <td>Causal 5m (Server)</td>
+        <tr class="ours" data-tier="nano" data-ctx="causal">
+          <td>convnext-nano (Server)</td>
+          <td>Causal 5m (α=0.60)</td>
           <td class="num">9.23M</td>
           <td class="num">83.9 / 84.6 / <b>82.1</b></td>
           <td class="num"><b>83.7</b></td>
@@ -720,9 +771,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>94.5%</b></td>
           <td class="num">2.2 ms MPS · 53 ms ONNX</td>
         </tr>
-        <tr class="ours" data-tier="atto">
-          <td>TVAC v8.3 convnext-atto (+ Causal 5-min Visit 72K, default)</td>
-          <td>Causal 5m (Pi)</td>
+        <tr class="ours" data-tier="atto" data-ctx="causal">
+          <td>convnext-atto (Raspberry Pi)</td>
+          <td>Causal 5m (α=0.60)</td>
           <td class="num">2.19M</td>
           <td class="num">80.6 / 81.8 / <b>79.0</b></td>
           <td class="num"><b>80.9</b></td>
@@ -730,9 +781,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>93.7%</b></td>
           <td class="num">0.42 ms MPS · 9.5 ms ONNX</td>
         </tr>
-        <tr class="ours" data-tier="gpu">
-          <td>TVAC v8.3 v8_L (ft3, + Cross-Track 70K)</td>
-          <td>Cross-Track</td>
+        <tr class="ours" data-tier="gpu" data-ctx="cross">
+          <td>v8_L Teacher (ft3)</td>
+          <td>Cross-Track (70K)</td>
           <td class="num">304M</td>
           <td class="num">83.7 / <b>89.4</b> / <b>84.6</b></td>
           <td class="num"><b>86.5</b></td>
@@ -740,8 +791,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>94.1%</b></td>
           <td class="num">GPU (+0.1 ms)</td>
         </tr>
-        <tr class="ours" data-tier="gpu">
-          <td>TVAC v8.3 v8_L (ft3, per-track)</td>
+        <tr class="ours" data-tier="gpu" data-ctx="pertrack">
+          <td>v8_L Teacher (ft3)</td>
           <td>Per-track</td>
           <td class="num">304M</td>
           <td class="num">80.3 / 84.0 / <b>79.6</b></td>
@@ -750,9 +801,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>92.4%</b></td>
           <td class="num">GPU</td>
         </tr>
-        <tr class="ours" data-tier="tiny">
-          <td>TVAC v8.3 convnext-tiny (per-track)</td>
-          <td>Per-track (Server)</td>
+        <tr class="ours" data-tier="tiny" data-ctx="pertrack">
+          <td>convnext-tiny (Server)</td>
+          <td>Per-track</td>
           <td class="num">15.98M</td>
           <td class="num">81.3 / 81.4 / <b>79.0</b></td>
           <td class="num"><b>81.0</b></td>
@@ -760,9 +811,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>92.2%</b></td>
           <td class="num">3.4 ms MPS · 56 ms ONNX</td>
         </tr>
-        <tr class="ours" data-tier="nano">
-          <td>TVAC v8.3 convnext-nano (per-track)</td>
-          <td>Per-track (Server)</td>
+        <tr class="ours" data-tier="nano" data-ctx="pertrack">
+          <td>convnext-nano (Server)</td>
+          <td>Per-track</td>
           <td class="num">9.16M</td>
           <td class="num">80.2 / 80.7 / <b>78.1</b></td>
           <td class="num"><b>80.6</b></td>
@@ -770,9 +821,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
           <td class="num"><b>92.0%</b></td>
           <td class="num">2.2 ms MPS · 53 ms ONNX</td>
         </tr>
-        <tr class="ours" data-tier="atto">
-          <td>TVAC v8.3 convnext-atto (per-track)</td>
-          <td>Per-track (Pi)</td>
+        <tr class="ours" data-tier="atto" data-ctx="pertrack">
+          <td>convnext-atto (Raspberry Pi)</td>
+          <td>Per-track</td>
           <td class="num">2.12M</td>
           <td class="num">78.0 / 78.2 / <b>75.4</b></td>
           <td class="num"><b>77.6</b></td>
@@ -830,7 +881,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="demo-grid" id="demoGrid">
     <div class="demo-card" data-kind="ok">
-      <img src="assets/v8_demo_mustelid.webp" alt="Mustelid animated thermal clip">
+      <img src="assets/v8_demo_mustelid.webp" alt="Mustelid animated thermal clip" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>mustelid</b> · clip 1702700</span>
@@ -841,7 +892,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     </div>
 
     <div class="demo-card" data-kind="ok">
-      <img src="assets/v8_demo_kiwi.webp" alt="Kiwi animated thermal clip">
+      <img src="assets/v8_demo_kiwi.webp" alt="Kiwi animated thermal clip" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>kiwi</b> · clip 3043162</span>
@@ -852,7 +903,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     </div>
 
     <div class="demo-card" data-kind="ok">
-      <img src="assets/v8_demo_cat.webp" alt="Cat animated thermal clip">
+      <img src="assets/v8_demo_cat.webp" alt="Cat animated thermal clip" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>cat</b> · clip 1567282</span>
@@ -863,7 +914,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     </div>
 
     <div class="demo-card" data-kind="ok">
-      <img src="assets/v8_demo_hedgehog.webp" alt="Hedgehog animated thermal clip">
+      <img src="assets/v8_demo_hedgehog.webp" alt="Hedgehog animated thermal clip" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>hedgehog</b> · clip 1762651</span>
@@ -874,7 +925,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     </div>
 
     <div class="demo-card" data-kind="fail">
-      <img src="assets/v8_fail_site2014.webp" alt="Site 2014 bird predicted as penguin">
+      <img src="assets/v8_fail_site2014.webp" alt="Site 2014 bird predicted as penguin" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">Label: <b>bird</b> (site 2014) · clip 3227950</span>
@@ -885,7 +936,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     </div>
 
     <div class="demo-card" data-kind="fail">
-      <img src="assets/v8_fail_deer_sheep.webp" alt="Deer predicted as sheep">
+      <img src="assets/v8_fail_deer_sheep.webp" alt="Deer predicted as sheep" loading="lazy">
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>deer</b> · clip 988697</span>
@@ -903,31 +954,37 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
 
   <div class="repair-grid">
     <div class="repair-card">
-      <img src="assets/v8_repair_possum_miss.webp" alt="Animated attention-guided bbox repair on clip 1414785 track 2">
-      <div class="repair-meta">
-        <span class="chip">Clip 1414785 · Track 2 (unlabelled)</span>
-        <span class="chip bad">Original: false-positive (0.65)</span>
-        <span class="chip ok">Repaired: possum (0.87)</span>
+      <img src="assets/v8_repair_possum_miss.webp" alt="Animated attention-guided bbox repair on clip 1414785 track 2" loading="lazy">
+      <div class="repair-body">
+        <div class="repair-meta">
+          <span class="chip">Clip 1414785 · Track 2 (unlabelled)</span>
+          <span class="chip bad">Original: false-positive (0.65)</span>
+          <span class="chip ok">Repaired: possum (0.87)</span>
+        </div>
+        <p style="margin:0;font-size:14px;">Original tracker latched onto empty background below the tail; iterative <code>v8_L</code> attention + thermal blob snap wraps the full possum silhouette and flips a missed predator to <code>possum (0.87)</code>.</p>
       </div>
-      <p style="margin:0;font-size:14px;">Original tracker latched onto empty background below the tail; iterative <code>v8_L</code> attention + thermal blob snap wraps the full possum silhouette and flips a missed predator to <code>possum (0.87)</code>.</p>
     </div>
     <div class="repair-card">
-      <img src="assets/v8_repair_possum_tail.webp" alt="Animated attention-guided bbox repair on clip 1414785 track 1">
-      <div class="repair-meta">
-        <span class="chip">Clip 1414785 · Track 1 (unlabelled)</span>
-        <span class="chip">Original: possum (0.39)</span>
-        <span class="chip ok">Repaired: possum (0.88)</span>
+      <img src="assets/v8_repair_possum_tail.webp" alt="Animated attention-guided bbox repair on clip 1414785 track 1" loading="lazy">
+      <div class="repair-body">
+        <div class="repair-meta">
+          <span class="chip">Clip 1414785 · Track 1 (unlabelled)</span>
+          <span class="chip">Original: possum (0.39)</span>
+          <span class="chip ok">Repaired: possum (0.88)</span>
+        </div>
+        <p style="margin:0;font-size:14px;">Fragmented tail-tip box walks up the attention gradient onto the torso and snaps to the whole animal (+0.49 confidence).</p>
       </div>
-      <p style="margin:0;font-size:14px;">Fragmented tail-tip box walks up the attention gradient onto the torso and snaps to the whole animal (+0.49 confidence).</p>
     </div>
     <div class="repair-card">
-      <img src="assets/v8_repair_possum_curled.webp" alt="Animated attention-guided bbox repair on clip 1209582 track 1">
-      <div class="repair-meta">
-        <span class="chip">Clip 1209582 · Track 1 (unlabelled)</span>
-        <span class="chip">Original: detached tail fragment</span>
-        <span class="chip ok">Repaired: full curled possum (0.88)</span>
+      <img src="assets/v8_repair_possum_curled.webp" alt="Animated attention-guided bbox repair on clip 1209582 track 1" loading="lazy">
+      <div class="repair-body">
+        <div class="repair-meta">
+          <span class="chip">Clip 1209582 · Track 1 (unlabelled)</span>
+          <span class="chip">Original: detached tail fragment</span>
+          <span class="chip ok">Repaired: full curled possum (0.88)</span>
+        </div>
+        <p style="margin:0;font-size:14px;">Original box sits on a detached tail tip to the left of the animal; 3-step attention bridges the gap onto the torso and thermal blob snapping frames the entire curled possum.</p>
       </div>
-      <p style="margin:0;font-size:14px;">Original box sits on a detached tail tip to the left of the animal; 3-step attention bridges the gap onto the torso and thermal blob snapping frames the entire curled possum.</p>
     </div>
   </div>
 
@@ -959,7 +1016,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     <button class="pill" data-cm="atto">convnext-atto Pi (2.2M)</button>
   </div>
   <figure>
-    <img id="cmImg" src="assets/v8_L_cm18.png?v=6" alt="TVAC 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks">
+    <img id="cmImg" src="assets/v8_L_cm18.png?v=6" alt="TVAC 18-class row-normalized confusion matrix on 38,308 cacophony-test tracks" loading="lazy">
     <figcaption id="cmCap">Row-normalized 18-class confusion matrix for <code>v8_L</code> (<code>ft3</code> + Causal 5-min Visit 72K, <code>α = 0.60</code>, <code>τ = 1.0</code>, 38,308 tracks across 140 camera units — 84.8 F1 / 92.8 PF2050 / 94.8% Acc; 95.0% Acc on the 17 strictly unseen sites). Full tables in <a href="https://github.com/tonzowonzo/TVAC/blob/main/docs/results.md">docs/results.md</a>.</figcaption>
   </figure>
 
@@ -1057,6 +1114,8 @@ function renderPca(key) {
   const v = PCA_VIEWS[key] || PCA_VIEWS.adapted;
   document.getElementById("pcaImg").src = v.src;
   document.getElementById("pcaRowLabel").innerHTML = v.rowLabel;
+  document.getElementById("pcaMobileLegend").innerHTML =
+    `<span>Top: Input 48×48 ΔT</span><span>Bottom: <b>${v.rowLabel.replace("<br>", " ")}</b></span>`;
   document.getElementById("pcaDesc").textContent = v.desc;
   document.getElementById("pcaMetrics").innerHTML = v.metrics
     .map(m => `<div class="pca-stat"><b>${m.v}</b>${m.k}</div>`).join("");
@@ -1083,6 +1142,12 @@ function selectStage(idx) {
 }
 document.querySelectorAll(".arch-node").forEach(n => {
   n.addEventListener("click", () => selectStage(Number(n.dataset.stage)));
+  n.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      selectStage(Number(n.dataset.stage));
+    }
+  });
 });
 
 /* 3. Interactive Hardware-Tier Selector + Quickstart */
@@ -1109,6 +1174,7 @@ cd rust/tvac-edge && cargo build --release
 };
 
 let curTier = "all";
+let curCtx = "causal";
 let curFilter = "all";
 let curSort = "delta";
 
@@ -1116,6 +1182,33 @@ function setQsTier(tier) {
   const key = QS_CMDS[tier] ? tier : "gpu";
   document.getElementById("qsCode").textContent = QS_CMDS[key];
   document.querySelectorAll("#qsTierBtns .pill").forEach(b => b.classList.toggle("active", b.dataset.qs === key));
+}
+
+function setCmTier(cmKey) {
+  const m = CM_META[cmKey] || CM_META.v8_L;
+  document.querySelectorAll("#cmBtns .pill").forEach(b => b.classList.toggle("active", b.dataset.cm === cmKey));
+  document.getElementById("cmImg").src = m.src;
+  document.getElementById("cmCap").innerHTML = m.cap;
+}
+
+function applyTableFilters() {
+  document.querySelectorAll("#modelTable tbody tr").forEach(tr => {
+    const t = tr.dataset.tier;
+    const c = tr.dataset.ctx;
+    const visible = (c === "ref") || (curCtx === "all") || (c === curCtx);
+    tr.style.display = visible ? "" : "none";
+    tr.classList.remove("tier-focus", "tier-dim");
+    if (curTier !== "all") {
+      if (t === curTier) tr.classList.add("tier-focus");
+      else if (t !== "ref") tr.classList.add("tier-dim");
+    }
+  });
+}
+
+function setContextMode(ctx) {
+  curCtx = ctx;
+  document.querySelectorAll("#ctxBtns .pill").forEach(b => b.classList.toggle("active", b.dataset.ctx === ctx));
+  applyTableFilters();
 }
 
 function setHardwareTier(tier) {
@@ -1129,41 +1222,46 @@ function setHardwareTier(tier) {
     atto: "Focused on Raspberry Pi Atto (2.2M · 9.5 ms ONNX)"
   };
   document.getElementById("tierNote").textContent = noteMap[tier] || noteMap.all;
-  document.querySelectorAll("#modelTable tbody tr").forEach(tr => {
-    const t = tr.dataset.tier;
-    tr.classList.remove("tier-focus", "tier-dim");
-    if (tier !== "all") {
-      if (t === tier) tr.classList.add("tier-focus");
-      else if (t !== "ref") tr.classList.add("tier-dim");
-    }
-  });
-  if (tier !== "all") setQsTier(tier);
+  applyTableFilters();
+  if (tier !== "all") {
+    setQsTier(tier);
+    setCmTier(tier === "gpu" ? "v8_L" : tier);
+  }
   render();
 }
 
 document.querySelectorAll("#tierBtns .pill").forEach(btn => {
   btn.addEventListener("click", () => setHardwareTier(btn.dataset.tier));
 });
+document.querySelectorAll("#ctxBtns .pill").forEach(btn => {
+  btn.addEventListener("click", () => setContextMode(btn.dataset.ctx));
+});
 document.querySelectorAll("#qsTierBtns .pill").forEach(btn => {
   btn.addEventListener("click", () => setQsTier(btn.dataset.qs));
 });
 
 function render() {
+  const activeKey = curTier === "all" || curTier === "gpu" ? "v8" : curTier;
   let rows = DATA.filter(d => {
     if (curFilter === "predators") return d.group === "predators";
     if (curFilter === "birds") return d.group === "birds";
-    if (curFilter === "wins") return d.v8 > d.prod;
+    if (curFilter === "wins") return d[activeKey] > d.prod;
     return true;
   });
   rows.sort((a, b) => {
-    if (curSort === "delta") return (b.v8 - b.prod) - (a.v8 - a.prod);
-    if (curSort === "v8") return b.v8 - a.v8;
+    if (curSort === "delta") return (b[activeKey] - b.prod) - (a[activeKey] - a.prod);
+    if (curSort === "v8") return b[activeKey] - a[activeKey];
     return b.n - a.n;
   });
   const dim = (k) => (curTier !== "all" && curTier !== k) ? " dim" : "";
+  const numCls = (k, base) => {
+    const isPrimary = (curTier === "all" && k === "gpu") || (curTier === k);
+    const dimNum = (curTier !== "all" && curTier !== k) ? " dim-num" : "";
+    return `${base}${dimNum}${isPrimary ? "" : " secondary"}`;
+  };
   const el = document.getElementById("chart");
   el.innerHTML = rows.map(d => {
-    const delta = +(d.v8 - d.prod).toFixed(1);
+    const delta = +(d[activeKey] - d.prod).toFixed(1);
     const sign = delta >= 0 ? "+" : "";
     const cls = delta >= 0 ? "pos" : "neg";
     return `
@@ -1177,10 +1275,10 @@ function render() {
           <div class="bar-bg"><div class="bar-fill prod" style="width:${d.prod}%"></div></div>
         </div>
         <div class="scores">
-          <span class="main">${d.v8.toFixed(1)}</span>
-          <span class="tiny">${d.tiny.toFixed(1)}</span>
-          <span class="nano">${d.nano.toFixed(1)}</span>
-          <span class="sub">${d.atto.toFixed(1)}</span>
+          <span class="${numCls("gpu", "main")}">${d.v8.toFixed(1)}</span>
+          <span class="${numCls("tiny", "tiny")}">${d.tiny.toFixed(1)}</span>
+          <span class="${numCls("nano", "nano")}">${d.nano.toFixed(1)}</span>
+          <span class="${numCls("atto", "sub")}">${d.atto.toFixed(1)}</span>
           <span class="d ${cls}">${sign}${delta.toFixed(1)}</span>
         </div>
       </div>`;
@@ -1216,11 +1314,24 @@ document.querySelectorAll("#demoFilterBtns .pill").forEach(btn => {
 });
 
 const themeBtn = document.getElementById("themeBtn");
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  document.documentElement.setAttribute("data-theme", isLight ? "light" : "dark");
+  themeBtn.textContent = isLight ? "Dark mode" : "Light mode";
+  themeBtn.setAttribute("aria-pressed", String(isLight));
+}
+const savedTheme = (() => {
+  try { return localStorage.getItem("tvac-theme"); } catch { return null; }
+})();
+if (savedTheme === "light" || savedTheme === "dark") {
+  applyTheme(savedTheme);
+} else if (window.matchMedia?.("(prefers-color-scheme: light)").matches) {
+  applyTheme("light");
+}
 themeBtn.addEventListener("click", () => {
-  const root = document.documentElement;
-  const isDark = root.getAttribute("data-theme") !== "light";
-  root.setAttribute("data-theme", isDark ? "light" : "dark");
-  themeBtn.textContent = isDark ? "Dark mode" : "Light mode";
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  applyTheme(next);
+  try { localStorage.setItem("tvac-theme", next); } catch {}
 });
 
 const TAU_POINTS = [
@@ -1264,14 +1375,24 @@ const CM_META = {
   }
 };
 document.querySelectorAll("#cmBtns .pill").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#cmBtns .pill").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    const m = CM_META[btn.dataset.cm] || CM_META.v8_L;
-    document.getElementById("cmImg").src = m.src;
-    document.getElementById("cmCap").innerHTML = m.cap;
-  });
+  btn.addEventListener("click", () => setCmTier(btn.dataset.cm));
 });
+
+const navLinks = Array.from(document.querySelectorAll(".nav-links a"));
+const navSections = navLinks
+  .map(a => document.querySelector(a.getAttribute("href")))
+  .filter(Boolean);
+if ("IntersectionObserver" in window && navSections.length) {
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = "#" + entry.target.id;
+        navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === id));
+      }
+    });
+  }, { rootMargin: "-20% 0px -65% 0px" });
+  navSections.forEach(sec => observer.observe(sec));
+}
 
 document.querySelectorAll(".copy-btn").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -1286,6 +1407,7 @@ document.querySelectorAll(".copy-btn").forEach(btn => {
 renderPca("adapted");
 selectStage(0);
 setQsTier("gpu");
+setContextMode("causal");
 renderTau(4);
 render();
 </script>
