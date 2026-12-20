@@ -206,3 +206,29 @@ def test_evaluate_ssl_knn_ood_probe() -> None:
         enc, id_ref, id_eval, ood_eval, k=3, device="cpu", batch_size=4
     )
     assert 0.8 <= auroc <= 1.0
+
+
+def test_patch_hw6_and_asymmetric_pair_and_isotropy() -> None:
+    import dataclasses
+
+    torch.manual_seed(4)
+    cfg6 = dataclasses.replace(ssl_lib.SSL_CONFIGS["tiny"], patch_hw=6)
+    assert cfg6.grid == 8
+    assert cfg6.n_tokens == 1024
+    model = ssl_lib.ThermalJEPA(cfg6)
+
+    x = torch.rand(4, 32, 3, 48, 48)
+    x_ctx, x_tgt = ssl_lib.augment_thermal_pair(x)
+    # Channel 2 (warmth) is identical across geometrically aligned pair.
+    assert torch.allclose(x_ctx[:, :, 2], x_tgt[:, :, 2])
+    assert not torch.allclose(x_ctx[:, :, :2], x_tgt[:, :, :2])
+
+    out = model(x_ctx, x_target=x_tgt, mask_ratio=0.75, n_blocks=4)
+    assert torch.isfinite(out.loss)
+
+    # Low-rank tokens must incur strictly higher isotropy_loss than full-rank.
+    low_rank_tok = torch.randn(8, 16, 2) @ torch.randn(2, 32)
+    full_rank_tok = torch.randn(8, 16, 32)
+    assert float(
+        ssl_lib.isotropy_loss(low_rank_tok, low_rank_tok.mean(dim=1))
+    ) > float(ssl_lib.isotropy_loss(full_rank_tok, full_rank_tok.mean(dim=1)))

@@ -31,12 +31,14 @@ import pandas as pd
 import torch
 
 from tvac import device as device_lib
+from tvac.data import ssl_shards
 from tvac.models import augment
 from tvac.models import vjepa
 from tvac.models import vjepa_ssl
 
 UNRECORDED = {
     "run",
+    "shards",
     "out",
     "log_every",
     "save_every",
@@ -100,7 +102,9 @@ def _save_last(
 def main() -> None:
     """Runs continued V-JEPA 2.1 masked latent prediction on thermal tubes."""
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--run", type=pathlib.Path, required=True)
+    src_group = ap.add_mutually_exclusive_group(required=True)
+    src_group.add_argument("--run", type=pathlib.Path, default=None)
+    src_group.add_argument("--shards", type=pathlib.Path, default=None)
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument(
         "--size", choices=sorted(vjepa.CHECKPOINTS), default="large"
@@ -152,28 +156,46 @@ def main() -> None:
     amp_dtype = torch.bfloat16 if dev.type == "cuda" else torch.float32
     use_amp = dev.type == "cuda"
 
-    tracks = pd.read_parquet(args.run / "tracks.parquet")
-    tube_rows = np.load(args.run / "tube_rows.npy")
-    vjepa_ssl.pretraining_rows(tracks, tube_rows)
-    tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
-    lengths = np.load(args.run / "tube_len.npy")
-    valid = np.flatnonzero(lengths > 0)
-    if len(valid) < args.batch_size:
-        ap.error(
-            f"only {len(valid)} valid tubes, fewer than batch {args.batch_size}"
+    if args.shards is not None:
+        shard_ds = ssl_shards.ShardTubeDataset(args.shards, max_cached_shards=2)
+        sampler = ssl_shards.ShardShuffleSampler(
+            shard_ds, window_shards=2, seed=args.seed
         )
+        loader: torch.utils.data.DataLoader[torch.Tensor] = (
+            torch.utils.data.DataLoader(
+                shard_ds,
+                batch_size=min(args.batch_size, len(shard_ds)),
+                sampler=sampler,
+                drop_last=len(shard_ds) >= args.batch_size,
+                num_workers=args.workers,
+                pin_memory=dev.type == "cuda",
+            )
+        )
+    else:
+        assert args.run is not None
+        tracks = pd.read_parquet(args.run / "tracks.parquet")
+        tube_rows = np.load(args.run / "tube_rows.npy")
+        vjepa_ssl.pretraining_rows(tracks, tube_rows)
+        tubes = np.load(args.run / "tubes.npy", mmap_mode="r")
+        lengths = np.load(args.run / "tube_len.npy")
+        valid = np.flatnonzero(lengths > 0)
+        if len(valid) < args.batch_size:
+            ap.error(
+                f"only {len(valid)} valid tubes, fewer than batch "
+                f"{args.batch_size}"
+            )
 
-    ds = vjepa_ssl.TubeClips(tubes, lengths, valid)
-    gen = torch.Generator().manual_seed(args.seed)
-    loader = torch.utils.data.DataLoader(
-        ds,
-        batch_size=args.batch_size,
-        shuffle=True,
-        drop_last=True,
-        num_workers=args.workers,
-        pin_memory=dev.type == "cuda",
-        generator=gen,
-    )
+        ds = vjepa_ssl.TubeClips(tubes, lengths, valid)
+        gen = torch.Generator().manual_seed(args.seed)
+        loader = torch.utils.data.DataLoader(
+            ds,
+            batch_size=args.batch_size,
+            shuffle=True,
+            drop_last=True,
+            num_workers=args.workers,
+            pin_memory=dev.type == "cuda",
+            generator=gen,
+        )
 
     encoder = vjepa.build_encoder(args.size, trainable=True)
     init_path = args.init_checkpoint or vjepa.checkpoint_path(args.size)
