@@ -525,7 +525,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
   <div class="nav-inner">
     <a class="brand" href="#top"><span class="dot"></span> TVAC v8.3</a>
     <div class="nav-links">
-      <a href="#latent-pca">Latent PCA</a>
+      <a href="#latent-pca">What V-JEPA Sees</a>
       <a href="#architecture">Architecture</a>
       <a href="#benchmarks">Benchmarks</a>
       <a href="#demos">Field Demos</a>
@@ -559,19 +559,19 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
   <div class="hero-strip">
     <div class="hero-clip">
       <img src="assets/v8_demo_mustelid.webp" alt="Mustelid thermal clip">
-      <div class="hero-clip-meta"><span><b>Mustelid</b> · held-out</span><span class="conf">atto · 0.93</span></div>
+      <div class="hero-clip-meta"><span><b>Mustelid</b> · held-out</span><span class="conf">atto · 0.90</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_kiwi.webp" alt="Kiwi thermal clip">
-      <div class="hero-clip-meta"><span><b>Kiwi</b> · held-out</span><span class="conf">atto · 0.82</span></div>
+      <div class="hero-clip-meta"><span><b>Kiwi</b> · held-out</span><span class="conf">atto · 0.90</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_cat.webp" alt="Feral cat thermal clip">
-      <div class="hero-clip-meta"><span><b>Cat</b> · held-out</span><span class="conf">atto · 0.82</span></div>
+      <div class="hero-clip-meta"><span><b>Cat</b> · held-out</span><span class="conf">atto · 0.81</span></div>
     </div>
     <div class="hero-clip">
       <img src="assets/v8_demo_hedgehog.webp" alt="Hedgehog thermal clip">
-      <div class="hero-clip-meta"><span><b>Hedgehog</b> · held-out</span><span class="conf">atto · 0.83</span></div>
+      <div class="hero-clip-meta"><span><b>Hedgehog</b> · held-out</span><span class="conf">atto · 0.85</span></div>
     </div>
   </div>
 
@@ -602,35 +602,36 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
     <b>Geographic-agnostic evaluation:</b> Core models omit GPS/geographic priors so predictions generalize safely to unseen cameras and biosecurity incursions; all 38,308 test tracks are strictly excluded from training and scored at untuned Bayes prior <code>τ = 1.0</code>.
   </div>
 
-  <!-- Interactive Latent-Space Patch-Token PCA Section (DINOv2 / V-JEPA signature) -->
-  <h2 id="latent-pca">What V-JEPA Sees: Unsupervised Thermal Patch-Token PCA</h2>
+  <!-- Interactive Lossless 1024-D Cosine Tracking & Latent PCA Showcase -->
+  <h2 id="latent-pca">What V-JEPA Sees: Lossless 1024-D Tracking &amp; Thermal SSL</h2>
   <p>
-    Projecting each frame's self-supervised patch embeddings onto their top 3 principal components (RGB) reveals what the backbone represents <em>before any species labels</em>. Continued thermal SSL on V-JEPA 2.1 clears away RGB-pretrained background confetti and locks cleanly onto moving nocturnal wildlife — including unseen overseas OOD species (<code>otter</code>, <code>bat</code>):
+    Compressing 768–1024-D embeddings (effective rank ~264–302) down to 3 PCA bands discards &gt;90% of the representation. The default view below probes <strong>exact, lossless 1024-D patch cosine similarity</strong> from a single Frame-0 anchor patch (green crosshair) across 32 frames — tracking moving wildlife without any dimensionality reduction. Switch tabs to compare unsupervised 3-band SSL PCA across ID &amp; OOD species:
   </p>
 
   <div class="pca-card">
     <div class="pca-head">
       <div class="pill-group" id="pcaBtns">
-        <button class="pill active" data-pca="adapted">V-JEPA 2.1 + Thermal SSL (14×14)</button>
-        <button class="pill" data-pca="zeroshot">V-JEPA 2.1 0-Shot RGB (14×14)</button>
-        <button class="pill" data-pca="scratch">ThermalJEPA Scratch (8×8 native 48px)</button>
+        <button class="pill active" data-pca="cosine">Lossless 1024-D Cosine (v8_L)</button>
+        <button class="pill" data-pca="adapted">V-JEPA 2.1 + Thermal SSL (PCA)</button>
+        <button class="pill" data-pca="zeroshot">V-JEPA 2.1 0-Shot RGB (PCA)</button>
+        <button class="pill" data-pca="scratch">ThermalJEPA Scratch (PCA)</button>
       </div>
-      <span class="chip" id="pcaBadge">v9 SSL Pilot · 311 Disjoint Sites</span>
+      <span class="chip" id="pcaBadge">v8.3 ViT-L · Zero Compression</span>
     </div>
     <div class="pca-img-wrap">
       <div class="pca-grid">
-        <div class="pca-col-headers">
-          <span>Possum <small style="opacity:.65">ID</small></span>
-          <span>Bird <small style="opacity:.65">ID</small></span>
-          <span>Mouse <small style="opacity:.65">ID</small></span>
-          <span>Otter<span class="ood-tag">OOD</span></span>
-          <span>Bat<span class="ood-tag">OOD</span></span>
+        <div class="pca-col-headers" id="pcaColHeaders">
+          <span>Mustelid</span>
+          <span>Kiwi</span>
+          <span>Cat</span>
+          <span>Hedgehog</span>
+          <span>Possum</span>
         </div>
         <div class="pca-row-labels">
           <span>Input Thermal<br><small style="font-weight:500;opacity:.75">48×48 ΔT</small></span>
-          <span class="pca-row-model" id="pcaRowLabel">V-JEPA 2.1<br>+ Thermal SSL</span>
+          <span class="pca-row-model" id="pcaRowLabel">1024-D Cosine<br>vs Frame 0</span>
         </div>
-        <img id="pcaImg" src="assets/v9_pca_vjepa_adapted.webp?v=2" alt="Input thermal vs V-JEPA 2.1 patch-token PCA">
+        <img id="pcaImg" src="assets/v8_cosine_correspondence.webp?v=1" alt="Input thermal vs lossless 1024-D V-JEPA patch cosine correspondence">
       </div>
       <div class="pca-mobile-legend" id="pcaMobileLegend"></div>
     </div>
@@ -886,7 +887,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="repair-meta">
         <span class="chip">True: <b>mustelid</b> · clip 1702700</span>
         <span class="chip ok">v8_L: mustelid (0.92)</span>
-        <span class="chip ok">atto Pi: mustelid (0.93)</span>
+        <span class="chip ok">atto Pi: mustelid (0.90)</span>
       </div>
       <p class="cap">Fast bounding gait across 32 frames lets both the 304M ViT-L teacher and 2.12M Pi student nail small stoats/weasels cleanly.</p>
     </div>
@@ -896,8 +897,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>kiwi</b> · clip 3043162</span>
-        <span class="chip ok">v8_L: kiwi (0.76)</span>
-        <span class="chip ok">atto Pi: kiwi (0.82)</span>
+        <span class="chip ok">v8_L: kiwi (0.89)</span>
+        <span class="chip ok">atto Pi: kiwi (0.90)</span>
       </div>
       <p class="cap">Foraging posture and ground-bird thermal profile cleanly separated from generic birds (94.7 F1 for <code>v8_L</code>, 93.1 for <code>atto</code> with Causal 5-min Visit).</p>
     </div>
@@ -907,8 +908,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>cat</b> · clip 1567282</span>
-        <span class="chip ok">v8_L: cat (0.73)</span>
-        <span class="chip ok">atto Pi: cat (0.82)</span>
+        <span class="chip ok">v8_L: cat (0.77)</span>
+        <span class="chip ok">atto Pi: cat (0.81)</span>
       </div>
       <p class="cap">Feral cat on a held-out test clip — both teacher and Raspberry Pi student agree cleanly (<code>v8_L</code> reaches 92.7 F1 across 1,050 test cats).</p>
     </div>
@@ -918,8 +919,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>hedgehog</b> · clip 1762651</span>
-        <span class="chip ok">v8_L: hedgehog (0.76)</span>
-        <span class="chip ok">atto Pi: hedgehog (0.83)</span>
+        <span class="chip ok">v8_L: hedgehog (0.82)</span>
+        <span class="chip ok">atto Pi: hedgehog (0.85)</span>
       </div>
       <p class="cap">Distinctive compact thermal silhouette and steady ground gait — both the 304M ViT-L teacher and 2.12M Pi student classify cleanly.</p>
     </div>
@@ -929,8 +930,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">Label: <b>bird</b> (site 2014) · clip 3227950</span>
-        <span class="chip bad">v8_L: penguin (0.70)</span>
-        <span class="chip bad">atto Pi: penguin (0.74)</span>
+        <span class="chip bad">v8_L: penguin (0.97)</span>
+        <span class="chip bad">atto Pi: penguin (0.98)</span>
       </div>
       <p class="cap"><b>Single-camera label mystery:</b> upright penguin-like silhouette on <code>site 2014</code> (which accounts for 286 of all 292 false penguin calls across both TVAC and the production baseline).</p>
     </div>
@@ -940,8 +941,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule);
       <div class="sub-lbl"><span>Ch 0: Fixed ΔT</span><span>Ch 1: Stretched ΔT</span></div>
       <div class="repair-meta">
         <span class="chip">True: <b>deer</b> · clip 988697</span>
-        <span class="chip bad">v8_L: sheep (0.47)</span>
-        <span class="chip bad">atto Pi: sheep (0.54)</span>
+        <span class="chip bad">v8_L: sheep (0.76)</span>
+        <span class="chip bad">atto Pi: sheep (0.91)</span>
       </div>
       <p class="cap"><b>Rarest-class failure mode:</b> <code>deer</code> has only 363 training tracks (0.09% of data) and 24 test tracks — half of test deer are confused with <code>sheep</code> in 160×120 thermal.</p>
     </div>
@@ -1074,10 +1075,27 @@ const DATA = [
   { cls: "false-positive", n: 9341, prod: 97.8, v8: 97.1, tiny: 97.1, nano: 97.0, atto: 97.0, r: 96.1, group: "other" },
 ];
 
-/* 1. Latent Patch-Token PCA Switcher */
+/* 1. Lossless 1024-D Cosine Tracking & Latent Patch-Token PCA Switcher */
+const PCA_SSL_COLS = `<span>Possum <small style="opacity:.65">ID</small></span><span>Bird <small style="opacity:.65">ID</small></span><span>Mouse <small style="opacity:.65">ID</small></span><span>Otter<span class="ood-tag">OOD</span></span><span>Bat<span class="ood-tag">OOD</span></span>`;
+const PCA_COS_COLS = `<span>Mustelid</span><span>Kiwi</span><span>Cat</span><span>Hedgehog</span><span>Possum</span>`;
 const PCA_VIEWS = {
+  cosine: {
+    src: "assets/v8_cosine_correspondence.webp?v=1",
+    badge: "v8.3 ViT-L · Zero Compression",
+    cols: PCA_COS_COLS,
+    rowLabel: "1024-D Cosine<br>vs Frame 0",
+    desc: "Exact full 1024-D cosine similarity from one Frame-0 anchor patch (green crosshair) to every 14×14 patch across all 32 frames (3.5 s). The white peak-similarity dot follows each moving animal cleanly through posture changes without discarding dimensions via PCA.",
+    metrics: [
+      { k: "Embedding Dimensionality", v: "1,024-D (100%)" },
+      { k: "Mean Peak Similarity", v: "0.746" },
+      { k: "Background p25 Similarity", v: "0.290" },
+      { k: "Held-Out Test Split", v: "5 Unseen Sites" }
+    ]
+  },
   adapted: {
     src: "assets/v9_pca_vjepa_adapted.webp?v=2",
+    badge: "v9 SSL Pilot · 311 Disjoint Sites",
+    cols: PCA_SSL_COLS,
     rowLabel: "V-JEPA 2.1<br>+ Thermal SSL",
     desc: "1,000 steps of continued thermal masked latent prediction (lr=3e-5) on Meta's V-JEPA 2.1 ViT-B clears RGB background confetti and isolates moving thermal silhouettes — including unseen OOD otters and flying bats.",
     metrics: [
@@ -1089,6 +1107,8 @@ const PCA_VIEWS = {
   },
   zeroshot: {
     src: "assets/v9_pca_vjepa_zeroshot.webp?v=2",
+    badge: "v9 SSL Pilot · 311 Disjoint Sites",
+    cols: PCA_SSL_COLS,
     rowLabel: "V-JEPA 2.1<br>0-Shot RGB",
     desc: "Pretrained V-JEPA 2.1 ViT-B before seeing any thermal video: strong 3D animal motion priors out of the box, but cold background pixels trigger high-variance RGB texture directions.",
     metrics: [
@@ -1100,6 +1120,8 @@ const PCA_VIEWS = {
   },
   scratch: {
     src: "assets/v9_pca_scratch_p6.webp?v=2",
+    badge: "v9 SSL Pilot · 311 Disjoint Sites",
+    cols: PCA_SSL_COLS,
     rowLabel: "ThermalJEPA<br>Scratch 8×8",
     desc: "22M ThermalJEPA ViT-Small trained from scratch on native 48×48 thermal tubes (6×6 patches → 8×8 grid) with 3D-RoPE, register tokens, and spectral SIGReg anti-collapse.",
     metrics: [
@@ -1111,8 +1133,10 @@ const PCA_VIEWS = {
   }
 };
 function renderPca(key) {
-  const v = PCA_VIEWS[key] || PCA_VIEWS.adapted;
+  const v = PCA_VIEWS[key] || PCA_VIEWS.cosine;
   document.getElementById("pcaImg").src = v.src;
+  document.getElementById("pcaBadge").textContent = v.badge;
+  document.getElementById("pcaColHeaders").innerHTML = v.cols;
   document.getElementById("pcaRowLabel").innerHTML = v.rowLabel;
   document.getElementById("pcaMobileLegend").innerHTML =
     `<span>Top: Input 48×48 ΔT</span><span>Bottom: <b>${v.rowLabel.replace("<br>", " ")}</b></span>`;
@@ -1404,7 +1428,7 @@ document.querySelectorAll(".copy-btn").forEach(btn => {
   });
 });
 
-renderPca("adapted");
+renderPca("cosine");
 selectStage(0);
 setQsTier("gpu");
 setContextMode("causal");
