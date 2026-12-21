@@ -50,3 +50,20 @@ def test_build_student_cosine_head_and_physics_reg_train_eval():
         e2, emb2 = mdl.forward_features(x, p)
     assert torch.allclose(e1, e2, atol=1e-6)
     assert torch.allclose(emb1, emb2, atol=1e-6)
+
+
+def test_cosine_classifier_bf16_autocast_and_min_scale():
+    head = student_lib.CosineClassifier(
+        in_features=32, n_classes=19, init_scale=16.0, min_scale=4.0
+    )
+    # Force log_scale well below log(min_scale) to verify lower clamp.
+    with torch.no_grad():
+        head.log_scale.fill_(-5.0)
+    x = torch.randn(4, 32) * 1e-4
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        logits = head(x)
+    assert logits.dtype == torch.float32
+    assert torch.isfinite(logits).all()
+    # Normalized cosine similarity with scale clamped to min_scale=4.0.
+    assert float(logits.abs().max()) <= 4.01
+    assert float(logits.abs().max()) > 0.1

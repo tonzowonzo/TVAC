@@ -183,6 +183,7 @@ class CosineClassifier(nn.Module):
         in_features: int,
         n_classes: int,
         init_scale: float = 16.0,
+        min_scale: float = 4.0,
         max_scale: float = 64.0,
     ) -> None:
         """Initializes the cosine prototype classifier.
@@ -191,22 +192,30 @@ class CosineClassifier(nn.Module):
             in_features: Input embedding dimension `D`.
             n_classes: Number of target species classes `C`.
             init_scale: Initial logit temperature scale (default `16.0`).
+            min_scale: Lower clamp for the learned scale (default `4.0`).
             max_scale: Upper clamp for the learned scale (default `64.0`).
         """
         super().__init__()
         self.weight = nn.Parameter(torch.empty(n_classes, in_features))
         nn.init.xavier_uniform_(self.weight)
         self.log_scale = nn.Parameter(
-            torch.tensor(float(math.log(max(init_scale, 1.0))))
+            torch.tensor(float(math.log(max(init_scale, min_scale))))
         )
+        self.min_scale = float(min_scale)
         self.max_scale = float(max_scale)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Computes scaled cosine similarities `(B, C)`."""
-        x_norm = F.normalize(x, p=2, dim=-1, eps=1e-6)
-        w_norm = F.normalize(self.weight, p=2, dim=-1, eps=1e-6)
-        scale = self.log_scale.exp().clamp(1.0, self.max_scale)
-        return F.linear(x_norm, w_norm) * scale
+        """Computes scaled cosine similarities `(B, C)` in fp32."""
+        # Disable autocast so F.normalize + F.linear stay strictly in fp32.
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            x_norm = F.normalize(x.float(), p=2, dim=-1, eps=1e-6)
+            w_norm = F.normalize(self.weight.float(), p=2, dim=-1, eps=1e-6)
+            scale = (
+                self.log_scale.float()
+                .exp()
+                .clamp(self.min_scale, self.max_scale)
+            )
+            return F.linear(x_norm, w_norm) * scale
 
 
 class _PhysicsEncoder(nn.Module):
