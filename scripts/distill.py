@@ -284,28 +284,45 @@ def main() -> None:
         persistent_workers=args.workers > 0,
         drop_last=True,
     )
+
+    def _split_decay(
+        params: list[torch.nn.Parameter], lr: float
+    ) -> list[dict[str, object]]:
+        decay = [p for p in params if p.ndim >= 2]
+        no_decay = [p for p in params if p.ndim < 2]
+        groups: list[dict[str, object]] = []
+        if decay:
+            groups.append(
+                {
+                    "params": decay,
+                    "lr": lr,
+                    "base_lr": lr,
+                    "weight_decay": args.weight_decay,
+                }
+            )
+        if no_decay:
+            groups.append(
+                {
+                    "params": no_decay,
+                    "lr": lr,
+                    "base_lr": lr,
+                    "weight_decay": 0.0,
+                }
+            )
+        return groups
+
     if isinstance(model, student_lib.PretrainedThermalStudent):
         bb_params = list(model.backbone.parameters())
         bb_ids = {id(p) for p in bb_params}
         head_params = [p for p in model.parameters() if id(p) not in bb_ids]
-        param_groups = [
-            {
-                "params": bb_params,
-                "lr": args.lr * args.backbone_lr_scale,
-                "base_lr": args.lr * args.backbone_lr_scale,
-            },
-            {"params": head_params, "lr": args.lr, "base_lr": args.lr},
-        ]
+        param_groups = _split_decay(
+            bb_params, args.lr * args.backbone_lr_scale
+        ) + _split_decay(head_params, args.lr)
     else:
-        param_groups = [
-            {
-                "params": list(model.parameters()),
-                "lr": args.lr,
-                "base_lr": args.lr,
-            }
-        ]
-    opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
+        param_groups = _split_decay(list(model.parameters()), args.lr)
+    opt = torch.optim.AdamW(param_groups)
     total_steps = max(1, args.epochs * len(loader))
+    warmup_steps = max(1, int(0.05 * total_steps))
     ema = ema_lib.Ema(model.parameters(), decay=0.999)
     run_model = torch.compile(model) if args.compile else model
     amp = (
@@ -321,7 +338,13 @@ def main() -> None:
         t_ep = time.time()
         for x, ph, y, tl in loader:
             step += 1
-            scale = 0.5 * (1.0 + math.cos(math.pi * step / max(total_steps, 1)))
+            if step <= warmup_steps:
+                scale = step / warmup_steps
+            else:
+                prog = (step - warmup_steps) / max(
+                    1, total_steps - warmup_steps
+                )
+                scale = 0.5 * (1.0 + math.cos(math.pi * prog))
             for pg in opt.param_groups:
                 pg["lr"] = pg["base_lr"] * scale
             x = x.to(dev, non_blocking=True)
