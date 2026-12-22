@@ -145,6 +145,36 @@ def main() -> None:
         help="Apply random H-flip, +-6 px spatial shift, and context-only "
         "radiometric jitter to prevent center-vignette shortcuts.",
     )
+    ap.add_argument(
+        "--fg-min-weight",
+        type=float,
+        default=0.0,
+        help="Foreground+motion token loss floor in (0, 1] (0 disables).",
+    )
+    ap.add_argument(
+        "--llrd",
+        type=float,
+        default=1.0,
+        help="Layer-wise LR decay per ViT block (e.g. 0.80; 1.0 disables).",
+    )
+    ap.add_argument(
+        "--stem-warmup",
+        type=int,
+        default=0,
+        help="Steps to freeze ViT blocks while patch_embed + predictor adapt.",
+    )
+    ap.add_argument(
+        "--future-mask-prob",
+        type=float,
+        default=0.0,
+        help="Probability of causal future-frame masking per clip.",
+    )
+    ap.add_argument(
+        "--byol-weight",
+        type=float,
+        default=0.0,
+        help="Direct cross-time BYOL cosine predictor weight (0 disables).",
+    )
     args = ap.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -215,7 +245,12 @@ def main() -> None:
     for p in target_encoder.parameters():
         p.requires_grad_(False)
 
-    n_tubelets = augment.N_FRAMES // vjepa.TUBELET
+    use_byol = args.byol_weight > 0.0
+    n_tubelets = (
+        (augment.N_FRAMES // 2) // vjepa.TUBELET
+        if use_byol
+        else augment.N_FRAMES // vjepa.TUBELET
+    )
     grid = args.res // vjepa.PATCH
     embed_dim = int(encoder.embed_dim)  # type: ignore[arg-type]
     predictor = vjepa_ssl.MaskedLatentPredictor(
@@ -226,18 +261,57 @@ def main() -> None:
         depth=args.pred_depth,
         num_heads=args.pred_heads,
     )
+    clip_pred = vjepa_ssl.ClipPredictor(embed_dim).to(dev) if use_byol else None
 
     encoder = encoder.to(dev)
     target_encoder = target_encoder.to(dev)
     predictor = predictor.to(dev)
 
-    opt = torch.optim.AdamW(
-        [
-            {"params": list(encoder.parameters()), "lr": args.lr},
-            {"params": list(predictor.parameters()), "lr": args.lr * 3.0},
-        ],
-        weight_decay=args.weight_decay,
+    blocks = getattr(encoder, "blocks", [])
+    n_blocks = len(blocks)
+    param_groups: list[dict[str, object]] = []
+    block_groups: dict[int, list[torch.nn.Parameter]] = {
+        i: [] for i in range(n_blocks)
+    }
+    stem_and_head: list[torch.nn.Parameter] = []
+    for name, param in encoder.named_parameters():
+        if name.startswith("blocks."):
+            b_idx = int(name.split(".")[1])
+            block_groups[b_idx].append(param)
+        else:
+            stem_and_head.append(param)
+    if stem_and_head:
+        param_groups.append(
+            {
+                "params": stem_and_head,
+                "lr": args.lr,
+                "lr_mult": 1.0,
+                "is_block": False,
+            }
+        )
+    for b_idx in range(n_blocks):
+        if block_groups[b_idx]:
+            mult = float(args.llrd ** (n_blocks - 1 - b_idx))
+            param_groups.append(
+                {
+                    "params": block_groups[b_idx],
+                    "lr": args.lr * mult,
+                    "lr_mult": mult,
+                    "is_block": True,
+                }
+            )
+    head_extra = list(predictor.parameters()) + (
+        list(clip_pred.parameters()) if clip_pred is not None else []
     )
+    param_groups.append(
+        {
+            "params": head_extra,
+            "lr": args.lr * 3.0,
+            "lr_mult": 3.0,
+            "is_block": False,
+        }
+    )
+    opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
 
     step = 0
     last_path = args.out / "last.pt"
@@ -261,8 +335,12 @@ def main() -> None:
 
     while step < args.steps:
         lr_scale = vjepa_ssl.wsd(step, args.steps, args.warmup)
-        opt.param_groups[0]["lr"] = args.lr * lr_scale
-        opt.param_groups[1]["lr"] = args.lr * 3.0 * lr_scale
+        in_stem_warmup = step < args.stem_warmup
+        for pg in opt.param_groups:
+            if in_stem_warmup and pg.get("is_block", False):
+                pg["lr"] = 0.0
+            else:
+                pg["lr"] = args.lr * float(pg["lr_mult"]) * lr_scale
         opt.zero_grad(set_to_none=True)
 
         acc_loss = 0.0
@@ -273,51 +351,133 @@ def main() -> None:
             except StopIteration:
                 it = iter(loader)
                 clips = next(it)
-            if args.augment:
-                x_f = clips.to(dev, non_blocking=True).float().div_(255.0)
-                x_ctx_f, x_tgt_f = ssl_lib.augment_thermal_pair(
-                    x_f, flip_prob=0.5, shift_px=6
+            if use_byol:
+                assert clip_pred is not None
+                v1_u8, v2_u8 = vjepa_ssl.sample_multiview_pair(
+                    clips.to(dev, non_blocking=True)
                 )
-                x_ctx_u8 = (x_ctx_f * 255.0).round().clamp_(0, 255).byte()
-                x_tgt_u8 = (x_tgt_f * 255.0).round().clamp_(0, 255).byte()
-                x = vjepa.input_clips(x_ctx_u8, args.res, dev).permute(
+                v1 = vjepa.input_clips(v1_u8, args.res, dev).permute(
                     0, 2, 1, 3, 4
                 )
-                x_tgt = vjepa.input_clips(x_tgt_u8, args.res, dev).permute(
+                v2 = vjepa.input_clips(v2_u8, args.res, dev).permute(
                     0, 2, 1, 3, 4
                 )
+                ctx1, tgt1 = vjepa_ssl.sample_tubelet_masks(
+                    len(v1),
+                    n_tubelets,
+                    grid,
+                    mask_ratio=args.mask_ratio,
+                    n_blocks=args.n_blocks,
+                    generator=mask_gen,
+                    device=dev,
+                )
+                ctx2, tgt2 = vjepa_ssl.sample_tubelet_masks(
+                    len(v2),
+                    n_tubelets,
+                    grid,
+                    mask_ratio=args.mask_ratio,
+                    n_blocks=args.n_blocks,
+                    generator=mask_gen,
+                    device=dev,
+                )
+                w1 = (
+                    vjepa_ssl.foreground_token_weights(
+                        v1_u8,
+                        n_tubelets,
+                        grid,
+                        min_weight=args.fg_min_weight,
+                    )
+                    if args.fg_min_weight > 0.0
+                    else None
+                )
+                w2 = (
+                    vjepa_ssl.foreground_token_weights(
+                        v2_u8,
+                        n_tubelets,
+                        grid,
+                        min_weight=args.fg_min_weight,
+                    )
+                    if args.fg_min_weight > 0.0
+                    else None
+                )
+                with torch.autocast(
+                    device_type=dev.type, dtype=amp_dtype, enabled=use_amp
+                ):
+                    loss, tgt_std, _ = vjepa_ssl.byol_vjepa_loss(
+                        run_enc,
+                        run_tgt,
+                        run_pred,
+                        clip_pred,
+                        v1,
+                        v2,
+                        ctx1,
+                        tgt1,
+                        ctx2,
+                        tgt2,
+                        byol_weight=args.byol_weight,
+                        w1=w1,
+                        w2=w2,
+                    )
             else:
-                x = vjepa.input_clips(clips, args.res, dev).permute(
-                    0, 2, 1, 3, 4
+                if args.augment:
+                    x_f = clips.to(dev, non_blocking=True).float().div_(255.0)
+                    x_ctx_f, x_tgt_f = ssl_lib.augment_thermal_pair(
+                        x_f, flip_prob=0.5, shift_px=6
+                    )
+                    x_ctx_u8 = (x_ctx_f * 255.0).round().clamp_(0, 255).byte()
+                    x_tgt_u8 = (x_tgt_f * 255.0).round().clamp_(0, 255).byte()
+                    x = vjepa.input_clips(x_ctx_u8, args.res, dev).permute(
+                        0, 2, 1, 3, 4
+                    )
+                    x_tgt = vjepa.input_clips(x_tgt_u8, args.res, dev).permute(
+                        0, 2, 1, 3, 4
+                    )
+                    raw_for_w = x_tgt_u8
+                else:
+                    x = vjepa.input_clips(clips, args.res, dev).permute(
+                        0, 2, 1, 3, 4
+                    )
+                    x_tgt = None
+                    raw_for_w = clips.to(dev, non_blocking=True)
+                tok_w = (
+                    vjepa_ssl.foreground_token_weights(
+                        raw_for_w,
+                        n_tubelets,
+                        grid,
+                        min_weight=args.fg_min_weight,
+                    )
+                    if args.fg_min_weight > 0.0
+                    else None
                 )
-                x_tgt = None
-            ctx_idx, tgt_idx = vjepa_ssl.sample_tubelet_masks(
-                len(x),
-                n_tubelets,
-                grid,
-                mask_ratio=args.mask_ratio,
-                n_blocks=args.n_blocks,
-                generator=mask_gen,
-                device=dev,
-            )
-            with torch.autocast(
-                device_type=dev.type, dtype=amp_dtype, enabled=use_amp
-            ):
-                loss, tgt_std = vjepa_ssl.ssl_loss(
-                    run_enc,
-                    run_tgt,
-                    run_pred,
-                    x,
-                    ctx_idx,
-                    tgt_idx,
-                    target_clips_bcthw=x_tgt,
+                ctx_idx, tgt_idx = vjepa_ssl.sample_tubelet_masks(
+                    len(x),
+                    n_tubelets,
+                    grid,
+                    mask_ratio=args.mask_ratio,
+                    n_blocks=args.n_blocks,
+                    future_prob=args.future_mask_prob,
+                    generator=mask_gen,
+                    device=dev,
                 )
+                with torch.autocast(
+                    device_type=dev.type, dtype=amp_dtype, enabled=use_amp
+                ):
+                    loss, tgt_std = vjepa_ssl.ssl_loss(
+                        run_enc,
+                        run_tgt,
+                        run_pred,
+                        x,
+                        ctx_idx,
+                        tgt_idx,
+                        target_clips_bcthw=x_tgt,
+                        token_weights=tok_w,
+                    )
             (loss / args.accumulate).backward()
             acc_loss += float(loss.detach()) / args.accumulate
             acc_std += float(tgt_std.detach()) / args.accumulate
 
         torch.nn.utils.clip_grad_norm_(
-            list(encoder.parameters()) + list(predictor.parameters()),
+            list(encoder.parameters()) + head_extra,
             args.clip_grad,
         )
         opt.step()

@@ -130,6 +130,64 @@ def test_ssl_loss_uses_separate_clean_target_clips():
     assert not torch.allclose(loss_same, loss_pair)
 
 
+def test_byol_vjepa_hybrid_loss_and_fg_weights():
+    n_t, grid, dim = 4, 4, 32
+    enc = _TinyVideoEncoder(n_t * grid * grid, embed_dim=dim)
+    tgt_enc = copy.deepcopy(enc).eval()
+    for p in tgt_enc.parameters():
+        p.requires_grad_(False)
+    pred = vjepa_ssl.MaskedLatentPredictor(
+        embed_dim=dim,
+        n_tubelets=n_t,
+        grid=grid,
+        pred_dim=16,
+        depth=1,
+        num_heads=4,
+    )
+    cp = vjepa_ssl.ClipPredictor(dim)
+    raw = torch.randint(0, 256, (3, 16, 3, 16, 16), dtype=torch.uint8)
+    v1_u8, v2_u8 = vjepa_ssl.sample_multiview_pair(raw)
+    assert v1_u8.shape == (3, 8, 3, 16, 16)
+    assert v2_u8.shape == (3, 8, 3, 16, 16)
+    w1 = vjepa_ssl.foreground_token_weights(v1_u8, n_t, grid, min_weight=0.2)
+    w2 = vjepa_ssl.foreground_token_weights(v2_u8, n_t, grid, min_weight=0.2)
+    assert w1.shape == (3, n_t * grid * grid)
+    assert torch.allclose(w1.mean(dim=1), torch.ones(3), atol=1e-4)
+    v1 = v1_u8.float().permute(0, 2, 1, 3, 4) / 255.0
+    v2 = v2_u8.float().permute(0, 2, 1, 3, 4) / 255.0
+    g = torch.Generator().manual_seed(0)
+    c1, t1 = vjepa_ssl.sample_tubelet_masks(
+        3, n_t, grid, mask_ratio=0.5, future_prob=0.5, generator=g
+    )
+    c2, t2 = vjepa_ssl.sample_tubelet_masks(
+        3, n_t, grid, mask_ratio=0.5, generator=g
+    )
+    loss, tgt_std, b_loss = vjepa_ssl.byol_vjepa_loss(
+        enc,
+        tgt_enc,
+        pred,
+        cp,
+        v1,
+        v2,
+        c1,
+        t1,
+        c2,
+        t2,
+        byol_weight=0.5,
+        w1=w1,
+        w2=w2,
+    )
+    assert (
+        torch.isfinite(loss)
+        and torch.isfinite(tgt_std)
+        and torch.isfinite(b_loss)
+    )
+    loss.backward()
+    assert any(p.grad is not None for p in enc.parameters())
+    assert any(p.grad is not None for p in cp.parameters())
+    assert all(p.grad is None for p in tgt_enc.parameters())
+
+
 def test_saved_ema_checkpoint_loads_with_vjepa_load_pretrained(tmp_path):
     enc = _TinyVideoEncoder(16, embed_dim=16)
     ckpt = tmp_path / "step_10.pt"
