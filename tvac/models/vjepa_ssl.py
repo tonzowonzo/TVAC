@@ -125,6 +125,7 @@ def sample_tubelet_masks(
     *,
     mask_ratio: float = 0.75,
     n_blocks: int = 4,
+    future_prob: float = 0.0,
     generator: torch.Generator | None = None,
     device: torch.device | str = "cpu",
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -140,6 +141,7 @@ def sample_tubelet_masks(
         grid: Spatial grid side (`res // 16`).
         mask_ratio: Fraction of tokens masked as prediction targets in (0, 1).
         n_blocks: Number of 3D spatiotemporal blocks sampled per clip.
+        future_prob: Probability of causal future-frame masking per clip.
         generator: Optional CPU random generator for reproducibility.
         device: Target torch device for returned index tensors.
 
@@ -158,6 +160,15 @@ def sample_tubelet_masks(
     ctx_list: list[torch.Tensor] = []
     tgt_list: list[torch.Tensor] = []
     for _ in range(batch):
+        if (
+            future_prob > 0.0
+            and float(torch.rand((1,), generator=generator).item())
+            < future_prob
+        ):
+            # Causal future-frame prediction: visible prefix -> masked suffix.
+            ctx_list.append(torch.arange(0, n_ctx, dtype=torch.long))
+            tgt_list.append(torch.arange(n_ctx, n_total, dtype=torch.long))
+            continue
         mask = torch.zeros((n_tubelets, grid, grid), dtype=torch.bool)
         for _ in range(n_blocks):
             t_len = max(
@@ -311,6 +322,32 @@ class MaskedLatentPredictor(nn.Module):
         return self.out_proj(self.norm(seq[:, n_ctx:]))
 
 
+def foreground_token_weights(
+    clips_btchw_u8: torch.Tensor,
+    n_tubelets: int,
+    grid: int,
+    *,
+    min_weight: float = 0.2,
+) -> torch.Tensor:
+    """Computes per-token foreground+motion weights `(B, n_tubelets*grid*grid)`.
+
+    Uses channel 1 (background-subtracted thermal) and channel 2 (temporal
+    frame delta) so masked prediction focuses on moving animal silhouettes
+    rather than empty background sensor noise. Mean weight per clip is 1.0.
+    """
+    x = clips_btchw_u8.float()  # (B, T, 3, H, W)
+    if x.shape[2] >= 3:
+        energy = (x[:, :, 1] - 128.0).abs() + (x[:, :, 2] - 128.0).abs()
+    else:
+        energy = x[:, :, 0]
+    pooled = F.adaptive_avg_pool3d(
+        energy.unsqueeze(1), (n_tubelets, grid, grid)
+    ).flatten(1)
+    hi = pooled.amax(dim=1, keepdim=True).clamp(min=1.0)
+    w = min_weight + (1.0 - min_weight) * (pooled / hi)
+    return w / w.mean(dim=1, keepdim=True).clamp(min=1e-6)
+
+
 def ssl_loss(
     encoder: nn.Module,
     target_encoder: nn.Module,
@@ -320,6 +357,7 @@ def ssl_loss(
     target_idx: torch.Tensor,
     *,
     target_clips_bcthw: torch.Tensor | None = None,
+    token_weights: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Computes V-JEPA smooth-L1 masked latent prediction loss.
 
@@ -332,6 +370,7 @@ def ssl_loss(
         target_idx: Masked target token indices `(B, N_tgt)`.
         target_clips_bcthw: Optional clean target video batch `(B, 3, T, H, W)`
             sharing geometry with `clips_bcthw`.
+        token_weights: Optional per-token loss weights `(B, N_total)`.
 
     Returns:
         `(loss, target_std)` where `target_std` is the mean per-dimension
@@ -347,5 +386,160 @@ def ssl_loss(
         gather_idx = target_idx.unsqueeze(-1).expand(b, -1, d)
         targets = torch.gather(full_tgt, 1, gather_idx)
         target_std = full_tgt.reshape(-1, d).std(dim=0).mean()
-    loss = F.smooth_l1_loss(pred.float(), targets, beta=1.0)
+    if token_weights is None:
+        loss = F.smooth_l1_loss(pred.float(), targets, beta=1.0)
+    else:
+        per_tok = F.smooth_l1_loss(
+            pred.float(), targets, beta=1.0, reduction="none"
+        ).mean(dim=-1)
+        w_tgt = torch.gather(token_weights.to(per_tok.device), 1, target_idx)
+        loss = (per_tok * w_tgt).sum() / w_tgt.sum().clamp(min=1e-6)
     return loss, target_std
+
+
+def sample_multiview_pair(
+    clips_btchw_u8: torch.Tensor,
+    *,
+    shift_px: int = 8,
+    flip_prob: float = 0.5,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Splits a 32-frame tube `(B, 32, C, H, W)` into two 16-frame views.
+
+    View 1 samples the first half (`0:16`) and View 2 samples the second half
+    (`16:32`), each with independent random horizontal flip, spatial shift,
+    random zoom crop (0.80x–1.15x), and mild radiometric jitter so the only
+    shared invariant is the animal's species, silhouette, and gait.
+    """
+    b, t, c, h, w = clips_btchw_u8.shape
+    half = max(2, t // 2)
+    v1_raw = clips_btchw_u8[:, :half].float().div_(255.0)
+    v2_raw = clips_btchw_u8[:, t - half :].float().div_(255.0)
+
+    def _aug(x: torch.Tensor, jitter: float) -> torch.Tensor:
+        dev = x.device
+        # Independent random horizontal flip per clip
+        flips = torch.rand(b, device=dev) < flip_prob
+        if flips.any():
+            x = x.clone()
+            x[flips] = x[flips].flip(-1)
+        # Random shift + mild zoom via affine_grid (fast GPU op)
+        scale = 1.0 + (torch.rand(b, device=dev) * 0.30 - 0.15)  # [0.85, 1.15]
+        tx = (torch.rand(b, device=dev) * 2.0 - 1.0) * (shift_px * 2.0 / w)
+        ty = (torch.rand(b, device=dev) * 2.0 - 1.0) * (shift_px * 2.0 / h)
+        theta = torch.zeros((b, 2, 3), device=dev, dtype=x.dtype)
+        theta[:, 0, 0] = scale
+        theta[:, 1, 1] = scale
+        theta[:, 0, 2] = tx
+        theta[:, 1, 2] = ty
+        grid = F.affine_grid(theta, [b, c, h, w], align_corners=False)
+        x_flat = x.reshape(b, half * c, h, w)
+        x_aug = F.grid_sample(
+            x_flat,
+            grid,
+            mode="bilinear",
+            padding_mode="border",
+            align_corners=False,
+        ).reshape(b, half, c, h, w)
+        # Radiometric jitter on channel 0 (thermal intensity)
+        if jitter > 0.0:
+            gain = (
+                1.0
+                + (torch.rand((b, 1, 1, 1), device=dev) * 2.0 - 1.0) * jitter
+            )
+            bias = (torch.rand((b, 1, 1, 1), device=dev) * 2.0 - 1.0) * (
+                jitter * 0.5
+            )
+            x_aug = x_aug.clone()
+            x_aug[:, :, 0] = (x_aug[:, :, 0] * gain + bias).clamp(0.0, 1.0)
+        return (x_aug * 255.0).round().clamp_(0, 255).byte()
+
+    return _aug(v1_raw, jitter=0.18), _aug(v2_raw, jitter=0.08)
+
+
+class ClipPredictor(nn.Module):
+    """Lightweight BYOL-style MLP predicting EMA clip embedding across time."""
+
+    def __init__(self, embed_dim: int) -> None:
+        """Initializes the cross-time clip predictor."""
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(embed_dim, embed_dim),
+            nn.LayerNorm(embed_dim),
+            nn.GELU(),
+            nn.Linear(embed_dim, embed_dim),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Predicts target view embedding `(B, D)` in fp32."""
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            return self.net(x.float())
+
+
+def byol_vjepa_loss(
+    encoder: nn.Module,
+    target_encoder: nn.Module,
+    predictor: MaskedLatentPredictor,
+    clip_pred: ClipPredictor,
+    v1_bcthw: torch.Tensor,
+    v2_bcthw: torch.Tensor,
+    ctx1: torch.Tensor,
+    tgt1: torch.Tensor,
+    ctx2: torch.Tensor,
+    tgt2: torch.Tensor,
+    *,
+    byol_weight: float = 0.5,
+    w1: torch.Tensor | None = None,
+    w2: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Hybrid V-JEPA masked patch loss + direct cross-time BYOL cosine loss.
+
+    Returns:
+        `(total_loss, target_std, byol_loss)`
+    """
+    s1_ctx = encoder(v1_bcthw, masks=ctx1)
+    s2_ctx = encoder(v2_bcthw, masks=ctx2)
+    pred1 = predictor(s1_ctx, ctx1, tgt1)
+    pred2 = predictor(s2_ctx, ctx2, tgt2)
+
+    p1 = F.normalize(clip_pred(s1_ctx.float().mean(dim=1)), dim=-1, eps=1e-6)
+    p2 = F.normalize(clip_pred(s2_ctx.float().mean(dim=1)), dim=-1, eps=1e-6)
+
+    with torch.no_grad():
+        t1_full = target_encoder(v1_bcthw).float()
+        t2_full = target_encoder(v2_bcthw).float()
+        t1_ln = F.layer_norm(t1_full, (t1_full.shape[-1],))
+        t2_ln = F.layer_norm(t2_full, (t2_full.shape[-1],))
+        b, _, d = t1_ln.shape
+        y1 = torch.gather(t1_ln, 1, tgt1.unsqueeze(-1).expand(b, -1, d))
+        y2 = torch.gather(t2_ln, 1, tgt2.unsqueeze(-1).expand(b, -1, d))
+        target_std = 0.5 * (
+            t1_ln.reshape(-1, d).std(dim=0).mean()
+            + t2_ln.reshape(-1, d).std(dim=0).mean()
+        )
+        z1 = F.normalize(t1_full.mean(dim=1), dim=-1, eps=1e-6)
+        z2 = F.normalize(t2_full.mean(dim=1), dim=-1, eps=1e-6)
+
+    if w1 is None or w2 is None:
+        loss_jepa = 0.5 * (
+            F.smooth_l1_loss(pred1.float(), y1, beta=1.0)
+            + F.smooth_l1_loss(pred2.float(), y2, beta=1.0)
+        )
+    else:
+        pt1 = F.smooth_l1_loss(
+            pred1.float(), y1, beta=1.0, reduction="none"
+        ).mean(dim=-1)
+        pt2 = F.smooth_l1_loss(
+            pred2.float(), y2, beta=1.0, reduction="none"
+        ).mean(dim=-1)
+        wt1 = torch.gather(w1.to(pt1.device), 1, tgt1)
+        wt2 = torch.gather(w2.to(pt2.device), 1, tgt2)
+        loss_jepa = 0.5 * (
+            (pt1 * wt1).sum() / wt1.sum().clamp(min=1e-6)
+            + (pt2 * wt2).sum() / wt2.sum().clamp(min=1e-6)
+        )
+    loss_byol = 0.5 * (
+        (1.0 - (p1 * z2).sum(dim=-1)).mean()
+        + (1.0 - (p2 * z1).sum(dim=-1)).mean()
+    )
+    total = loss_jepa + byol_weight * loss_byol
+    return total, target_std, loss_byol.detach()
